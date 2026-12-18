@@ -1,0 +1,97 @@
+name: windows-build
+# Private-repo friendly: read-only token, no secrets, no API keys; the token is never used for upstream lookups. Artifacts contain only the built package (no source).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  CARGO_INCREMENTAL: "0"
+  NO_COLOR: "1"
+jobs:
+  linux-tests:
+    name: Library tests (Linux host target)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Script checks (git modes, syntax, packager tests)
+        run: |
+          fail=0
+          for f in tools/build-windows.sh tools/ci/install-llvm-mingw.sh tools/ci/package_windows.py; do
+            m=$(git ls-files -s -- "$f" | cut -d' ' -f1)
+            [ "$m" = 100755 ] || { echo "::error::$f git mode is '$m', expected 100755 (fix: git update-index --chmod=+x $f)"; fail=1; }
+          done
+          [ "$fail" = 0 ]
+          sh -n tools/build-windows.sh && sh -n tools/ci/install-llvm-mingw.sh && sh -n tools/toolchain.env
+          python3 -m py_compile tools/ci/package_windows.py tools/ci/test_package_windows.py
+          python3 -m unittest discover -s tools/ci -p 'test_*.py' -v
+      - name: Install pinned Rust (official rustup)
+        run: |
+          set -a; . tools/toolchain.env; set +a
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
+          rustc -Vv; cargo -V
+      - name: cargo test --lib (explicit Linux target; .cargo/config.toml defaults to Windows)
+        run: |
+          set -a; . tools/toolchain.env; set +a
+          cargo test --lib --locked --target x86_64-unknown-linux-gnu 2>&1 | tee test.log
+          grep -E '^test result' test.log
+          N=$(grep -E '^test result: ok' test.log | sed -E 's/.* ([0-9]+) passed.*/\1/' | head -1)
+          [ -n "$N" ] || { echo "::error::no passing test summary found"; exit 1; }
+          [ "$N" = "$EXPECTED_LIB_TESTS" ] || echo "::warning::lib tests passed=$N, expected $EXPECTED_LIB_TESTS (update tools/toolchain.env if intentional)"
+  windows-build:
+    name: Cross-build x86_64-pc-windows-gnullvm
+    needs: linux-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Install pinned Rust + Windows target
+        run: |
+          set -a; . tools/toolchain.env; set +a
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update --target x86_64-pc-windows-gnullvm
+          echo "RUSTUP_TOOLCHAIN=$RUST_VERSION" >> "$GITHUB_ENV"
+      - name: Install GNU objdump (only for the build script's export-table parser)
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends binutils-mingw-w64-x86-64
+      - name: Install pinned llvm-mingw (verified)
+        run: |
+          sh tools/ci/install-llvm-mingw.sh "$RUNNER_TEMP/llvm-mingw" "$RUNNER_TEMP/llvm-mingw.info"
+          mkdir -p "$RUNNER_TEMP/shim"; ln -sf /usr/bin/x86_64-w64-mingw32-objdump "$RUNNER_TEMP/shim/x86_64-w64-mingw32-objdump"
+          echo "LLVM_MINGW_DIR=$RUNNER_TEMP/llvm-mingw" >> "$GITHUB_ENV"
+          echo "SHIM_DIR=$RUNNER_TEMP/shim" >> "$GITHUB_ENV"
+          echo "LLVM_MINGW_INFO=$RUNNER_TEMP/llvm-mingw.info" >> "$GITHUB_ENV"
+          echo "BOOSTOPIA_LIBUNWIND_DLL=$RUNNER_TEMP/llvm-mingw/x86_64-w64-mingw32/bin/libunwind.dll" >> "$GITHUB_ENV"
+      - name: cargo check (Windows target)
+        run: |
+          export PATH="$SHIM_DIR:$LLVM_MINGW_DIR/bin:$PATH"
+          cargo check --locked --bin boostopia --target x86_64-pc-windows-gnullvm
+      - name: Locked release build (sh tools/build-windows.sh, unchanged script)
+        run: |
+          export PATH="$SHIM_DIR:$LLVM_MINGW_DIR/bin:$PATH"
+          sh tools/build-windows.sh
+      - name: Inspect PE imports and package
+        run: |
+          export PATH="$SHIM_DIR:$LLVM_MINGW_DIR/bin:$PATH"
+          L=$(git rev-parse --short=8 HEAD)
+          python3 tools/ci/package_windows.py target/x86_64-pc-windows-gnullvm/release/boostopia.exe "$LLVM_MINGW_DIR/x86_64-w64-mingw32/bin" dist "$L"
+          (cd dist/Boostopia-$L-windows-x64-gnullvm && sha256sum -c SHA256SUMS.txt)
+          { echo "### Windows cross-build ($L)"; echo '```'; cat dist/Boostopia-$L-windows-x64-gnullvm/BUILD_INFO.txt dist/Boostopia-$L-windows-x64-gnullvm/IMPORTS.txt dist/Boostopia-$L-windows-x64-gnullvm/SHA256SUMS.txt; echo '```'; echo "**Native Windows runtime: UNVERIFIED.**"; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boostopia-windows-x64-gnullvm
+          path: |
+            dist/*.zip
+            dist/*.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
