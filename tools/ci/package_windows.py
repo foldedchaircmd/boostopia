@@ -1,3 +1,4 @@
+
 #!/usr/bin/env python3
 """Inspect the PE import table of boostopia.exe, ship every NON-system imported DLL found in the pinned llvm-mingw runtime,
 fail if any non-system import cannot be resolved, then write IMPORTS.txt, BUILD_INFO.txt, SHA256SUMS.txt and a portable ZIP + sidecar.
@@ -31,7 +32,7 @@ def check_amd64(path, want_dll):
 
 SYSTEM = {n.lower() for n in """kernel32.dll kernelbase.dll user32.dll gdi32.dll advapi32.dll shell32.dll ole32.dll oleaut32.dll ntdll.dll ucrtbase.dll
 msvcrt.dll comctl32.dll comdlg32.dll dwmapi.dll shlwapi.dll version.dll winmm.dll uxtheme.dll wevtapi.dll pdh.dll psapi.dll rpcrt4.dll
-sechost.dll bcrypt.dll crypt32.dll userenv.dll setupapi.dll wtsapi32.dll netapi32.dll imm32.dll ws2_32.dll secur32.dll shcore.dll
+sechost.dll bcrypt.dll bcryptprimitives.dll crypt32.dll userenv.dll setupapi.dll wtsapi32.dll netapi32.dll imm32.dll ws2_32.dll secur32.dll shcore.dll
 win32u.dll gdi32full.dll msimg32.dll propsys.dll wintrust.dll cfgmgr32.dll powrprof.dll""".split()}
 
 def dll_names(text): return re.findall(r"^\s*DLL Name:\s*(\S+)", text, re.M | re.I)
