@@ -1,0 +1,14 @@
+pub mod autoclean;
+pub mod cleanup;
+pub mod diag;
+pub mod instance;
+pub mod journal;
+pub mod kv;
+pub mod parse;
+pub mod profiles;
+pub mod trend;
+pub mod theme;
+pub mod shell;
+pub mod metric;
+pub mod pulse;
+pub mod collect;
