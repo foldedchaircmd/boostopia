@@ -183,3 +183,23 @@ Linux x86_64 sandbox, no display, no Windows. Checkout fast-forwarded `62c82a1` 
 
 ## Code changes this session
 None. No defect was confirmed by evidence, so nothing speculative was changed.
+
+---
+# Session 6 — Game Library UX (status: README + analysis done; UI redesign NOT started)
+
+## Scope actually completed
+- Start `d0aad22` (fast-forwarded, clean). README.md rewritten (15 required sections, 120 lines). Every claim was checked against source strings/code (option labels, presets, scanner sources, `Game` fields, journal/undo, data dir, no networking code found). Planned features are listed separately in section 15.
+- NOT done: the `src/pages_a.rs` card/tile redesign, Add Game button, source badges, selected-game panel. Reasons: (1) the Windows target could not be compiled in this environment (no Windows std/linker; Ubuntu `libstd-rust-dev-windows` unavailable), so GDI layout code could not even be type-checked, and nothing can be rendered or DPI-tested; (2) the HONE reference screenshot was not attached to the session. Per the "no speculative commits" rule, no UI code was changed. No tests were run (no Rust source changed).
+
+## Findings for the redesign (from source)
+- `pages_a.rs::games()` (lines ~386-702) already has: Scan libraries, Pick running…, add `.exe`, per-game toggles (`auto`, `above_normal`, `high_perf`, `lower_bg`, `dumps`), Project Zomboid -Xmx, empty state text. Game data: `profiles::Game {path, name, source, auto, above_normal, high_perf, lower_bg, dumps}`; `source` = `manual | steam:<id> | epic:<id> | gog:<id> | running | legacy`. Scanner (`worker.rs::scan_games`, `Cand {name, source, paths}`) returns multiple candidate paths; the user confirms the exe (no silent import). A "verified path" badge can be derived from: full path (not legacy bare `x.exe`) + file exists; no new backend needed.
+- Global Auto-Boost is `s.auto` (kv key `auto`, default on, toggled by `Act::Auto`); per-game is `Game.auto`. `find_game` requires both. They are already distinct in logic; the UI must label both.
+- Cover art: no art system exists. Use text tiles with source badge and a deterministic color/monogram placeholder; no external art dependency.
+
+## Known UX bug: Restore then immediate re-boost (confirmed in code)
+`Act::Restore` -> `boost_stop("you pressed Restore")` sets `s.boosted=false`. On the next tick, `if !s.boosted && s.auto { find_game(&ps) -> boost_start }` (main.rs ~320) finds the same still-running game (`g.auto` and exe match) and boosts it again.
+Proposed safe fix (not implemented, needs a test): add `restore_hold: Option<(u32 pid, u64 created)>` to state, set only by `Act::Restore` from `(s.gpid, s.gcreated)` before stopping; make `find_game` skip a process whose `(pid, creation time)` equals the hold (pid reuse is guarded by creation time); clear it when that process is no longer alive. Boost now (manual) clears it. This does not touch global or per-game Auto-Boost settings and does not affect other games or the same game after relaunch. Add a pure helper in `core` so it can be unit-tested on Linux.
+
+## Next recommended session
+1. Implement the `restore_hold` fix with a pure-logic unit test; verify via the Windows workflow.
+2. With the screenshot attached and the CI workflow as the compile check, do the library redesign in small commits (cards + badges first, then selected-game panel with basic/advanced split, then Add Game/Scan header), using existing primitives (`card`, `dt`, `chips`, `toggle`, `hit`). Verify visually on Windows at 100%/150% DPI.
