@@ -18,12 +18,12 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
     } else {
         "READY TO PLAY"
     };
-    card(dc, CX, y, CW, 88);
+    card(dc, CX, y, CW, 112);
     dt(
         dc,
         CX + 16,
         y + 8,
-        220,
+        520,
         18,
         status,
         if s.boosted { OK } else { MUTE },
@@ -37,7 +37,7 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
     } else {
         "No game running".into()
     };
-    dt(dc, CX + 16, y + 26, 430, 28, &identity, PLUM, F_TITLE, 4);
+    dt(dc, CX + 16, y + 26, 570, 28, &identity, PLUM, F_TITLE, 4);
     let detail = if s.boosted {
         format!(
             "Monitoring for {} · {} samples in rolling buffer",
@@ -53,14 +53,17 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
             if s.games.len() == 1 { "" } else { "s" }
         )
     };
-    dt(dc, CX + 16, y + 58, 500, 18, &detail, MUTE, F_SMALL, 4);
+    dt(dc, CX + 16, y + 58, 570, 20, &detail, MUTE, F_SMALL, 4);
+
+    // Reisen is part of the main content, not just a tiny navigation icon.
+    draw_mascot(dc, CX + CW - 118, y + 3, 106);
     if s.boosted {
         button(
             dc,
-            CX + CW - 138,
-            y + 28,
-            122,
-            32,
+            CX + CW - 276,
+            y + 38,
+            126,
+            34,
             "Restore",
             K::Hat,
             Act::Restore,
@@ -68,24 +71,16 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
     } else {
         button(
             dc,
-            CX + CW - 154,
-            y + 28,
-            138,
-            32,
-            if s.games.is_empty() {
-                "Add a game"
-            } else {
-                "Game Library"
-            },
+            CX + CW - 276,
+            y + 38,
+            126,
+            34,
+            if s.games.is_empty() { "Add a game" } else { "Game Library" },
             K::Fill,
-            if s.games.is_empty() {
-                Act::Tab(1)
-            } else {
-                Act::Tab(1)
-            },
+            Act::Tab(1),
         );
     }
-    y += 100;
+    y += 124;
 
     let mem_ready = s.avail_mb.is_some() && s.ram_total > 0.0;
     let cpu_ready = s.cpu.is_some();
@@ -442,56 +437,107 @@ unsafe fn library_tile(dc: HDC, g: &Game, index: usize, x: i32, y: i32, w: i32, 
     let _ = selected;
 }
 
-unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &St) -> i32 {
-    let h = 552;
+unsafe unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &St) -> i32 {
+    // Leave enough vertical room for wrapped names/descriptions at narrow widths.
+    let h = 720;
     card(dc, x, y, w, h);
-    dt(dc, x + 16, y + 12, w - 32, 24, "GLOBAL OPTIMIZATION", PLUM, F_BOLD, 4);
-    dt(dc, x + 16, y + 38, w - 32, 34, "Temporary changes while a game runs.", MUTE, F_SMALL, 4);
+    dt(dc, x + 16, y + 12, w - 88, 22, "GLOBAL OPTIONS", PLUM, F_BOLD, 4);
+    para(
+        dc,
+        x + 16,
+        y + 36,
+        w - 92,
+        "Reversible changes used while a game is running.",
+        MUTE,
+        F_TINY,
+    );
+    draw_mascot(dc, x + w - 68, y + 6, 56);
 
     let auto_y = y + 82;
-    rrect(dc, x + 12, auto_y, w - 24, 66, 8, Some(HAIR_T), Some(LINE));
+    rrect(dc, x + 12, auto_y, w - 24, 64, 8, Some(HAIR_T), Some(LINE));
     toggle(dc, x + w - 62, auto_y + 12, s.auto);
-    dt(dc, x + 24, auto_y + 7, w - 94, 22, "Auto-Boost", PLUM, F_BOLD, 4);
-    dt(dc, x + 24, auto_y + 31, w - 94, 20, if s.auto { "Enabled for listed games" } else { "Manual boosting only" }, MUTE, F_SMALL, 4);
-    hit(x + 12, auto_y, w - 24, 66, Act::Auto);
+    dt(dc, x + 24, auto_y + 6, w - 96, 22, "Auto-Boost", PLUM, F_BOLD, 4);
+    dt(
+        dc,
+        x + 24,
+        auto_y + 30,
+        w - 96,
+        20,
+        if s.auto { "On for listed games" } else { "Manual boosts only" },
+        MUTE,
+        F_SMALL,
+        4,
+    );
+    hit(x + 12, auto_y, w - 24, 64, Act::Auto);
 
-    let detect_y = auto_y + 78;
-    dt(dc, x + 16, detect_y, w - 32, 20, "DETECT WHEN", MUTE, F_TINY, 4);
+    let detect_y = auto_y + 76;
+    dt(dc, x + 16, detect_y, w - 32, 18, "DETECT WHEN", MUTE, F_TINY, 4);
     let chip_w = ((w - 42) / 2).max(72);
     chips(
         dc,
         x + 14,
-        detect_y + 24,
+        detect_y + 22,
         chip_w,
         &["Running", "In front"],
         opt(O_FOCUS) as usize,
         |i| Act::Focus(i == 1),
     );
 
-    let options_y = detect_y + 66;
-    dt(dc, x + 16, options_y, w - 32, 20, "BOOST BEHAVIOR", MUTE, F_TINY, 4);
+    let options_y = detect_y + 64;
+    dt(dc, x + 16, options_y, w - 32, 18, "BOOST BEHAVIOR", MUTE, F_TINY, 4);
     let options: [(usize, &str, &str); 6] = [
-        (O_POWER, "High-performance plan", "Restore afterwards"),
+        (O_POWER, "High-performance plan", "Restored after play"),
         (O_PRIO, "Above Normal priority", "Never High or Realtime"),
         (O_BG, "Lower background priority", "Browser and launcher apps"),
-        (O_SEARCH, "Pause Windows Search", "Requires Privileged mode"),
-        (O_CLOSEB, "Offer to close browsers", "Asks first; never closes automatically"),
-        (O_HEUR, "Suggest fullscreen apps", "Asks before adding an unknown app"),
+        (O_SEARCH, "Pause Windows Search", "Needs Privileged mode"),
+        (O_CLOSEB, "Offer to close browsers", "Asks first; never automatic"),
+        (O_HEUR, "Suggest fullscreen apps", "Asks before adding"),
     ];
-    for (i, (opt_id, label, desc)) in options.iter().enumerate() {
-        let row_y = options_y + 24 + i as i32 * 42;
-        toggle(dc, x + 16, row_y + 5, opt(*opt_id));
-        dt(dc, x + 64, row_y, w - 82, 20, label, PLUM, F_SMALL, 4);
-        dt(dc, x + 64, row_y + 20, w - 82, 18, desc, MUTE, F_TINY, 4);
-        hit(x + 10, row_y - 2, w - 20, 40, Act::Opt(*opt_id));
+    let mut row_y = options_y + 22;
+    for (opt_id, label, desc) in options {
+        const ROW_H: i32 = 64;
+        rrect(
+            dc,
+            x + 10,
+            row_y,
+            w - 20,
+            ROW_H,
+            7,
+            Some(SURFACE_ALT),
+            Some(BORDER_SUBTLE),
+        );
+        toggle(dc, x + 16, row_y + 12, opt(opt_id));
+        let text_w = w - 82;
+        let title_h = para(dc, x + 64, row_y + 4, text_w, label, PLUM, F_SMALL);
+        para(
+            dc,
+            x + 64,
+            row_y + 4 + title_h,
+            text_w,
+            desc,
+            MUTE,
+            F_TINY,
+        );
+        hit(x + 10, row_y, w - 20, ROW_H, Act::Opt(opt_id));
+        row_y += ROW_H + 4;
     }
 
-    button(dc, x + 14, y + h - 46, w - 28, 32, "Advanced tweaks", K::Soft, Act::Tab(4));
+    button(
+        dc,
+        x + 14,
+        y + h - 46,
+        w - 28,
+        32,
+        "Advanced tweaks",
+        K::Soft,
+        Act::Tab(4),
+    );
     h
 }
 
 unsafe fn draw_selected_game_panel(dc: HDC, x: i32, y: i32, w: i32, g: &Game, index: usize, user: &str) -> i32 {
-    let h = 286;
+    let stacked = w < 500;
+    let h = if stacked { 350 } else { 286 };
     card(dc, x, y, w, h);
     dt(dc, x + 16, y + 10, w - 32, 24, &g.display(), PLUM, F_BOLD, 4);
     dt(
@@ -500,7 +546,11 @@ unsafe fn draw_selected_game_panel(dc: HDC, x: i32, y: i32, w: i32, g: &Game, in
         y + 34,
         w - 32,
         18,
-        &if g.name_only() { format!("{} · name-only profile", g.path) } else { redact(&g.path, user) },
+        &if g.name_only() {
+            format!("{} · name-only profile", g.path)
+        } else {
+            redact(&g.path, user)
+        },
         MUTE,
         F_TINY,
         4,
@@ -510,16 +560,23 @@ unsafe fn draw_selected_game_panel(dc: HDC, x: i32, y: i32, w: i32, g: &Game, in
         ("Auto-boost this game", 0),
         ("High-performance plan", 1),
         ("Above Normal priority", 2),
-        ("Lower browser/launcher priority", 3),
+        ("Lower background priority", 3),
         ("Save crash dumps", 4),
     ];
     let col_gap = 18;
     let col_w = (w - 42) / 2;
     for (k, (label, flag)) in options.iter().enumerate() {
-        let col = (k % 2) as i32;
-        let row = (k / 2) as i32;
-        let rx = x + 16 + col * (col_w + col_gap);
-        let ry = y + 68 + row * 38;
+        let (rx, ry, row_w) = if stacked {
+            (x + 16, y + 66 + k as i32 * 36, w - 32)
+        } else {
+            let col = (k % 2) as i32;
+            let row = (k / 2) as i32;
+            (
+                x + 16 + col * (col_w + col_gap),
+                y + 68 + row * 38,
+                col_w,
+            )
+        };
         let on = match *flag {
             0 => g.auto,
             1 => g.high_perf,
@@ -528,8 +585,8 @@ unsafe fn draw_selected_game_panel(dc: HDC, x: i32, y: i32, w: i32, g: &Game, in
             _ => g.dumps,
         };
         toggle(dc, rx, ry + 4, on);
-        dt(dc, rx + 48, ry, col_w - 52, 30, label, PLUM, F_SMALL, 4);
-        hit(rx - 4, ry - 2, col_w, 34, Act::GameFlag(index, *flag));
+        dt(dc, rx + 48, ry, row_w - 52, 32, label, PLUM, F_SMALL, 4);
+        hit(rx - 4, ry - 2, row_w, 34, Act::GameFlag(index, *flag));
     }
 
     let button_y = y + h - 42;
@@ -538,14 +595,12 @@ unsafe fn draw_selected_game_panel(dc: HDC, x: i32, y: i32, w: i32, g: &Game, in
         button(dc, x + 16, button_y, 132, 30, "Choose cover", K::Soft, Act::Artwork(id));
         button(dc, x + 156, button_y, 132, 30, "Open folder", K::Soft, Act::OpenGameFolder(index));
         button(dc, x + 296, button_y, 116, 30, "Launch game", K::Fill, Act::LaunchGame(id));
+    } else if !g.name_only() {
+        button(dc, x + 16, button_y - 38, 132, 30, "Launch game", K::Fill, Act::LaunchGame(id));
+        button(dc, x + 16, button_y, 132, 30, "Choose cover", K::Soft, Act::Artwork(id));
+        button(dc, x + 156, button_y, 132, 30, "Open folder", K::Soft, Act::OpenGameFolder(index));
     } else {
-        if !g.name_only() {
-            button(dc, x + 16, button_y - 38, 132, 30, "Launch game", K::Fill, Act::LaunchGame(id));
-            button(dc, x + 16, button_y, 132, 30, "Choose cover", K::Soft, Act::Artwork(id));
-            button(dc, x + 156, button_y, 132, 30, "Open folder", K::Soft, Act::OpenGameFolder(index));
-        } else {
-            button(dc, x + 16, button_y, 132, 30, "Choose cover", K::Soft, Act::Artwork(id));
-        }
+        button(dc, x + 16, button_y, 132, 30, "Choose cover", K::Soft, Act::Artwork(id));
     }
     h
 }
@@ -608,12 +663,30 @@ pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
     let (top, bottom) = s.clip.unwrap_or((i32::MIN, i32::MAX));
     let user = crate::win::user_name();
 
-    // This page replaces the old list/grid treatment in-place; navigation ID 1 is unchanged.
+    // Keep the page identity and bundled Reisen mascot visible above the launcher layout.
     s.content_transform = false;
-    dt(dc, gx, y, gw - 150, 34, "Games Library", PLUM, F_TITLE, 4);
-    dt(dc, gx, y + 34, gw - 150, 20, &format!("{} games · local collection", s.games.len()), MUTE, F_SMALL, 4);
-    button(dc, gx + gw - 138, y + 4, 124, 34, "＋ Add game", K::Fill, Act::AddGame);
-    y += 56;
+    let mascot_size = if gw >= 700 { 88 } else { 64 };
+    let hero_h = mascot_size + 16;
+    let mascot_x = gx + gw - mascot_size - 12;
+    let add_w = if gw >= 700 { 124 } else { 104 };
+    let add_x = mascot_x - add_w - 14;
+    let title_w = (add_x - gx - 28).max(120);
+    card(dc, gx, y, gw, hero_h);
+    dt(dc, gx + 16, y + 12, title_w, 30, "Games Library", PLUM, F_TITLE, 4);
+    dt(
+        dc,
+        gx + 16,
+        y + 44,
+        title_w,
+        18,
+        &format!("{} game{} · local collection", s.games.len(), if s.games.len() == 1 { "" } else { "s" }),
+        MUTE,
+        F_SMALL,
+        4,
+    );
+    button(dc, add_x, y + (hero_h - 34) / 2, add_w, 34, "＋ Add game", K::Fill, Act::AddGame);
+    draw_mascot(dc, mascot_x, y + 8, mascot_size);
+    y += hero_h + 14;
 
     let gap = 18;
     let left_w = ((gw * 29) / 100).clamp(210, 330).min(gw - 210);

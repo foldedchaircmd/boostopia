@@ -364,6 +364,26 @@ pub unsafe fn toggle(dc: HDC, x: i32, y: i32, on: bool) {
         None,
     );
 }
+
+/// Draw the bundled Reisen mascot at a design-pixel position.
+/// The shared HICON is created once per DPI refresh and released with the other UI resources.
+pub unsafe fn draw_mascot(dc: HDC, x: i32, y: i32, size: i32) {
+    let icon = st().icon;
+    if icon == 0 || size <= 0 {
+        return;
+    }
+    DrawIconEx(
+        dc,
+        d(rx(x)),
+        d(y),
+        icon,
+        d(rw(size)),
+        d(size),
+        0,
+        0,
+        3,
+    );
+}
 pub unsafe fn card(dc: HDC, x: i32, y: i32, wd: i32, ht: i32) {
     let m = design_tokens().metrics;
     rrect(dc, x, y, wd, ht, m.radius_lg, Some(CARD), Some(BORDER_SUBTLE));
@@ -821,7 +841,7 @@ pub unsafe fn paint(hw: HWND) {
     let _ = ptr::null::<u8>();
 }
 
-/// (Re)creates fonts + header icon for the current DPI and size preset; destroys the old ones.
+/// (Re)creates fonts + mascot icon for the current DPI and size preset; destroys the old ones.
 pub unsafe fn refresh_layout(hw: HWND) {
     let s = st();
     let mut rc: RECT = mem::zeroed();
@@ -865,8 +885,8 @@ pub unsafe fn apply_size(_resize: bool) {
         windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null()),
         101 as *const u16,
         1,
-        d(88),
-        d(88),
+        d(160),
+        d(160),
         0,
     );
     refresh_layout(s.hwnd);

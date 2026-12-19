@@ -121,4 +121,4 @@ Settings, the journal, logs and session CSVs are stored locally in `%LOCALAPPDAT
 - Windows 64-bit only. Native Windows behavior has been verified only partly; treat results as experimental.
 - Detection depends on the exact `.exe`; launchers other than Steam, Epic and GOG need manual adding. Bulk import is not available.
 - Per-game tuning exists only for the options listed in section 6 and the Project Zomboid heap setting.
-- **Planned, not available:** cover art, a redesigned card-style library, animations, FPS estimation, hardware recommendations.
+- **Planned, not available:** library search and filtering, animations, FPS estimation, hardware recommendations.
