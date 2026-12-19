@@ -59,15 +59,16 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
     let art_x = CX + CW - 178;
     poly(dc, &[(art_x + 18, y + 1), (CX + CW - 2, y + 1),
         (CX + CW - 2, y + 132), (art_x - 18, y + 132)], Some(HAIR_T), None);
-    crescent(dc, CX + CW - 92, y + 48, 36, MOON, HAIR_T);
+    // Keep the crescent in its own left-side pocket so it remains visible at windowed widths.
+    crescent(dc, CX + CW - 158, y + 64, 22, MOON, HAIR_T);
     if cfg(3) == 1 {
-        draw_mascot(dc, CX + CW - 180, y + 3, 126);
+        draw_mascot(dc, CX + CW - 116, y + 12, 108);
     }
     accent_strip(dc, art_x + 3, y + 122, 138, 4, 12, HAIR_D);
     if s.boosted {
         button(
             dc,
-            CX + CW - 300,
+            CX + CW - 316,
             y + 43,
             128,
             34,
@@ -78,7 +79,7 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
     } else {
         button(
             dc,
-            CX + CW - 300,
+            CX + CW - 316,
             y + 43,
             128,
             34,
@@ -471,13 +472,12 @@ unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &St) -> 
     let h = 720;
     card(dc, x, y, w, h);
     accent_strip(dc, x + 4, y + 10, 4, 24, 4, HAIR_D);
-    accent_strip(dc, x + w - 70, y + 8, 40, 3, 8, VIOLET);
-    dt(dc, x + 18, y + 12, w - 88, 22, "GLOBAL OPTIONS", PLUM, F_BOLD, 4);
+    dt(dc, x + 18, y + 12, w - 36, 22, "GLOBAL OPTIONS", PLUM, F_BOLD, 4);
     para(
         dc,
         x + 16,
         y + 36,
-        w - 92,
+        w - 32,
         "Reversible changes used while a game is running.",
         MUTE,
         F_TINY,
@@ -742,7 +742,7 @@ pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
         shelf_header.subtitle.y,
         shelf_header.subtitle.w,
         shelf_header.subtitle.h,
-        if s.games.is_empty() { "Add or scan games to build your collection." } else { "Installed and manually added games" },
+        if s.games.is_empty() { "Add or scan games to build your collection." } else { "Installed games and profiles" },
         MUTE,
         F_SMALL,
         4,

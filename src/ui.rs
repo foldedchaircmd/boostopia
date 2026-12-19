@@ -644,7 +644,7 @@ pub unsafe fn spark(
 unsafe fn nav_pen(color: u32) -> HPEN {
     // Geometric pens give consistent thickness with rounded caps and joins at Windows DPI scales.
     let brush = LOGBRUSH { lbStyle: 0, lbColor: col(color, false), lbHatch: 0 };
-    ExtCreatePen(0x0001_1200, d(2).max(1) as u32, &brush, 0, ptr::null())
+    ExtCreatePen(0x0001_0000, d(2).max(1) as u32, &brush, 0, ptr::null())
 }
 
 unsafe fn nav_poly<const N: usize>(dc: HDC, x: i32, y: i32, points: [(i32, i32); N], color: u32) {
@@ -782,9 +782,13 @@ pub unsafe fn draw_all(dc: HDC) {
     let sw = l.sidebar_w;
     poly(dc, &[(0, 0), (sw, 0), (sw - 18, l.client_h), (0, l.client_h)], Some(SURFACE_ALT), None);
     poly(dc, &[(0, 0), (sw, 0), (sw - 16, 76), (0, 76)], Some(HAIR_D), None);
-    dt(dc, 22, 10, sw - 66, 31, "BOOSTOPIA", WHITE, F_TITLE, 4);
-    dt(dc, 24, 41, sw - 70, 17, "LUNAR PERFORMANCE", WHITE, F_TINY, 4);
-    crescent(dc, sw - 34, 30, 12, MOON, HAIR_D);
+    if s.brand_icon != 0 {
+        DrawIconEx(dc, d(13), d(13), s.brand_icon, d(48), d(48), 0, 0, 3);
+    } else {
+        crescent(dc, 38, 38, 19, MOON, HAIR_D);
+    }
+    dt(dc, 70, 11, sw - 82, 30, "BOOSTOPIA", WHITE, F_TITLE, 4);
+    dt(dc, 72, 42, sw - 84, 16, "LUNAR PERFORMANCE", WHITE, F_TINY, 4);
     accent_strip(dc, 18, 78, sw - 54, 2, 8, HAIR_D);
 
     fillr(dc, l.sidebar_w, 0, l.client_w - l.sidebar_w, HEAD, CARD);
@@ -1012,6 +1016,17 @@ pub unsafe fn apply_size(_resize: bool) {
         font(17, 600, "Segoe UI Semibold"),
         font(metrics.font_tiny, 400, "Segoe UI"),
     ];
+    if s.brand_icon != 0 {
+        DestroyIcon(s.brand_icon);
+    }
+    s.brand_icon = LoadImageW(
+        windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null()),
+        101 as *const u16,
+        1,
+        d(48),
+        d(48),
+        0,
+    );
     if s.icon != 0 {
         DestroyIcon(s.icon);
     }
