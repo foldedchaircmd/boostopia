@@ -24,8 +24,16 @@ pub const WHITE: u32 = rgb(255, 255, 255);
 pub const HAT: u32 = rgb(222, 58, 58);
 pub const HAT_T: u32 = rgb(253, 231, 231);
 pub const AMBER: u32 = rgb(226, 150, 30);
-pub const OK: u32 = rgb(40, 160, 100);
+pub const OK: u32 = 0xFF00_000E;
 pub const ACCENT_TEXT: u32 = 0xFF00_0009;
+pub const SURFACE_ALT: u32 = 0xFF00_000A;
+pub const SURFACE_RAISED: u32 = 0xFF00_000B;
+pub const SURFACE_HOVER: u32 = 0xFF00_000C;
+pub const BORDER_SUBTLE: u32 = 0xFF00_000D;
+pub const BORDER_FOCUS: u32 = 0xFF00_000F;
+pub const WARN: u32 = 0xFF00_0010;
+pub const ERROR: u32 = 0xFF00_0011;
+pub const INFO: u32 = 0xFF00_0012;
 // bg, card, ink, mute, line, header, accent, accent light, tint, header text
 pub const THEMES: [(&str, [u32; 10]); 5] = [
     (
@@ -108,30 +116,10 @@ pub fn col(c: u32, text: bool) -> u32 {
     if c >> 24 != 0xFF {
         return c;
     }
-    let s = st();
-    let mode = match s.theme_mode.min(2) {
-        1 => Mode::Dark,
-        2 => Mode::FollowSystem,
-        _ => Mode::Light,
-    };
-    let accent = match s.accent.min(5) {
-        0 => Accent::Discord,
-        1 => Accent::GitHub,
-        2 => Accent::Reddit,
-        3 => Accent::Monochrome,
-        4 => Accent::Ocean,
-        _ => Accent::Custom,
-    };
-    let t = theme::tokens(mode, accent, s.custom_accent, s.system_dark);
+    let t = st().resolved_theme;
     match c & 0xFF {
         0 => t.bg,
-        1 => {
-            if text {
-                t.ink
-            } else {
-                t.header
-            }
-        }
+        1 => if text { t.ink } else { t.header },
         2 => t.accent_soft,
         3 => t.accent,
         4 => t.tint,
@@ -139,10 +127,19 @@ pub fn col(c: u32, text: bool) -> u32 {
         6 => t.line,
         7 => t.header_text,
         9 => t.accent_text,
+        10 => t.surface_alt,
+        11 => t.surface_raised,
+        12 => t.surface_hover,
+        13 => t.border_subtle,
+        14 => t.success,
+        15 => t.border_focus,
+        16 => t.warning,
+        17 => t.error,
+        18 => t.info,
         _ => t.card,
     }
 }
-pub fn design_tokens() -> theme::Tokens {
+pub fn refresh_theme() {
     let s = st();
     let mode = match s.theme_mode.min(2) {
         1 => Mode::Dark,
@@ -157,7 +154,10 @@ pub fn design_tokens() -> theme::Tokens {
         4 => Accent::Ocean,
         _ => Accent::Custom,
     };
-    theme::tokens(mode, accent, s.custom_accent, s.system_dark)
+    s.resolved_theme = theme::tokens(mode, accent, s.custom_accent, s.system_dark);
+}
+pub fn design_tokens() -> theme::Tokens {
+    st().resolved_theme
 }
 pub fn gap(v: i32) -> i32 {
     theme::spacing(v, st().density == 1)
@@ -426,7 +426,7 @@ pub unsafe fn button(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, label: &str, k: 
         K::Hat => (if h { rgb(240, 84, 84) } else { HAT }, None, WHITE),
         K::Ghost => (if h { HAIR_D } else { PLUM }, Some(HAIR), WHITE),
     };
-    rrect(dc, x, y, wd, ht, 6, Some(fill), line);
+    rrect(dc, x, y, wd, ht, design_tokens().metrics.radius_md, Some(fill), line);
     dt(dc, x + 4, y, wd - 8, ht, label, tc, F_BOLD, 5);
     hit(x, y, wd, ht, a);
 }
@@ -453,7 +453,8 @@ pub unsafe fn toggle(dc: HDC, x: i32, y: i32, on: bool) {
     );
 }
 pub unsafe fn card(dc: HDC, x: i32, y: i32, wd: i32, ht: i32) {
-    rrect(dc, x, y, wd, ht, 10, Some(CARD), Some(LINE));
+    let m = design_tokens().metrics;
+    rrect(dc, x, y, wd, ht, m.radius_lg, Some(CARD), Some(BORDER_SUBTLE));
 }
 pub unsafe fn badge(dc: HDC, x: i32, y: i32, s: &str, c: u32) -> i32 {
     let wd = 12 + s.chars().count() as i32 * 6;
@@ -555,194 +556,276 @@ pub unsafe fn spark(
     }
 }
 
+
+unsafe fn nav_poly<const N: usize>(dc: HDC, x: i32, y: i32, points: [(i32, i32); N], color: u32) {
+    if N < 2 { return; }
+    let pts: [POINT; N] = std::array::from_fn(|i| POINT {
+        x: d(x + points[i].0),
+        y: d(y + points[i].1),
+    });
+    let pen = CreatePen(0, d(2).max(1), col(color, false));
+    if pen == 0 { return; }
+    let old = SelectObject(dc, pen);
+    Polyline(dc, pts.as_ptr(), N as i32);
+    SelectObject(dc, old);
+    DeleteObject(pen);
+}
+
+unsafe fn nav_circle(dc: HDC, x: i32, y: i32, radius: i32, color: u32) {
+    let pen = CreatePen(0, d(2).max(1), col(color, false));
+    if pen == 0 { return; }
+    let old_pen = SelectObject(dc, pen);
+    let old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+    Ellipse(dc, d(x), d(y), d(x + radius * 2), d(y + radius * 2));
+    SelectObject(dc, old_brush);
+    SelectObject(dc, old_pen);
+    DeleteObject(pen);
+}
+
+/// Small native vector glyphs for the fixed navigation rail.
+unsafe fn draw_nav_icon(dc: HDC, page: usize, x: i32, y: i32, color: u32) {
+    match page {
+        // Overview — home / system hub.
+        0 => {
+            nav_poly(dc, x, y, [(3, 11), (12, 3), (21, 11), (21, 21), (3, 21), (3, 11)], color);
+            nav_poly(dc, x, y, [(9, 21), (9, 14), (15, 14), (15, 21)], color);
+        }
+        // Game Library — controller.
+        1 => {
+            nav_poly(dc, x, y, [(3, 9), (5, 6), (19, 6), (21, 9), (22, 16), (18, 20), (14, 17), (10, 17), (6, 20), (2, 16), (3, 9)], color);
+            nav_poly(dc, x, y, [(6, 11), (10, 11)], color);
+            nav_poly(dc, x, y, [(8, 9), (8, 13)], color);
+            nav_circle(dc, x + 15, y + 9, 1, color);
+            nav_circle(dc, x + 18, y + 12, 1, color);
+        }
+        // Live Session — monitor with a live trace.
+        2 => {
+            nav_poly(dc, x, y, [(3, 4), (21, 4), (21, 17), (3, 17), (3, 4)], color);
+            nav_poly(dc, x, y, [(7, 21), (17, 21)], color);
+            nav_poly(dc, x, y, [(12, 17), (12, 21)], color);
+            nav_poly(dc, x, y, [(5, 11), (8, 11), (10, 7), (13, 14), (16, 9), (19, 9)], color);
+        }
+        // Diagnostics — magnifier and finding marker.
+        6 => {
+            nav_circle(dc, x + 3, y + 2, 7, color);
+            nav_poly(dc, x, y, [(15, 16), (21, 22)], color);
+            nav_poly(dc, x, y, [(8, 11), (10, 13), (14, 8)], color);
+        }
+        // Tweaks — adjustable sliders.
+        4 => {
+            nav_poly(dc, x, y, [(3, 6), (21, 6)], color);
+            nav_poly(dc, x, y, [(3, 12), (21, 12)], color);
+            nav_poly(dc, x, y, [(3, 18), (21, 18)], color);
+            nav_circle(dc, x + 6, y + 3, 3, color);
+            nav_circle(dc, x + 14, y + 9, 3, color);
+            nav_circle(dc, x + 9, y + 15, 3, color);
+        }
+        // Maintenance — wrench.
+        3 => {
+            nav_poly(dc, x, y, [(5, 4), (9, 8), (7, 11), (4, 8), (3, 5), (5, 4)], color);
+            nav_poly(dc, x, y, [(8, 10), (18, 20), (21, 17), (11, 7)], color);
+            nav_circle(dc, x + 16, y + 15, 2, color);
+        }
+        // PC & Hardware — processor.
+        7 => {
+            nav_poly(dc, x, y, [(6, 6), (18, 6), (18, 18), (6, 18), (6, 6)], color);
+            nav_poly(dc, x, y, [(9, 9), (15, 9), (15, 15), (9, 15), (9, 9)], color);
+            nav_poly(dc, x, y, [(9, 2), (9, 6)], color);
+            nav_poly(dc, x, y, [(15, 2), (15, 6)], color);
+            nav_poly(dc, x, y, [(9, 18), (9, 22)], color);
+            nav_poly(dc, x, y, [(15, 18), (15, 22)], color);
+            nav_poly(dc, x, y, [(2, 9), (6, 9)], color);
+            nav_poly(dc, x, y, [(2, 15), (6, 15)], color);
+            nav_poly(dc, x, y, [(18, 9), (22, 9)], color);
+            nav_poly(dc, x, y, [(18, 15), (22, 15)], color);
+        }
+        // Startup & Apps — launch arrow.
+        5 => {
+            nav_poly(dc, x, y, [(4, 19), (7, 11), (15, 3), (20, 2), (19, 7), (11, 15), (4, 19)], color);
+            nav_poly(dc, x, y, [(7, 17), (5, 21), (10, 19)], color);
+            nav_circle(dc, x + 12, y + 6, 2, color);
+        }
+        // Change Journal — document and entries.
+        8 => {
+            nav_poly(dc, x, y, [(5, 3), (15, 3), (20, 8), (20, 21), (5, 21), (5, 3)], color);
+            nav_poly(dc, x, y, [(15, 3), (15, 8), (20, 8)], color);
+            nav_poly(dc, x, y, [(8, 12), (17, 12)], color);
+            nav_poly(dc, x, y, [(8, 16), (17, 16)], color);
+        }
+        // Settings — gear-like ring with hub.
+        9 => {
+            nav_circle(dc, x + 6, y + 6, 6, color);
+            nav_circle(dc, x + 10, y + 10, 2, color);
+            nav_poly(dc, x, y, [(12, 1), (12, 5)], color);
+            nav_poly(dc, x, y, [(12, 19), (12, 23)], color);
+            nav_poly(dc, x, y, [(1, 12), (5, 12)], color);
+            nav_poly(dc, x, y, [(19, 12), (23, 12)], color);
+        }
+        // Appearance — palette.
+        10 => {
+            nav_circle(dc, x + 2, y + 2, 9, color);
+            nav_circle(dc, x + 6, y + 6, 1, color);
+            nav_circle(dc, x + 11, y + 5, 1, color);
+            nav_circle(dc, x + 13, y + 10, 1, color);
+            nav_poly(dc, x, y, [(16, 14), (19, 14), (21, 12)], color);
+        }
+        _ => nav_circle(dc, x + 6, y + 6, 6, color),
+    }
+}
+
 pub unsafe fn draw_all(dc: HDC) {
+    refresh_theme();
     let s = st();
+    s.content_transform = false;
+    s.clip = None;
     let l = s.layout;
     fillr(dc, 0, 0, l.client_w, l.client_h, BG);
-    let launcher_page = s.page == 1 && !s.welcome;
-    if launcher_page {
-        fillr(dc, 0, 0, l.client_w, HEAD, BG);
-        fillr(dc, 0, HEAD - 1, l.client_w, 1, LINE);
+
+    // Persistent application shell: compact header + fixed icon rail.
+    fillr(dc, 0, 0, l.sidebar_w, l.client_h, SURFACE_ALT);
+    fillr(dc, l.sidebar_w, 0, l.client_w - l.sidebar_w, HEAD, CARD);
+    fillr(dc, l.sidebar_w, HEAD - 1, l.client_w - l.sidebar_w, 1, BORDER_SUBTLE);
+    fillr(dc, l.sidebar_w - 1, 0, 1, l.client_h, BORDER_SUBTLE);
+
+    // Use the application mark in the rail. The optional mascot remains user-controlled.
+    if cfg(3) == 1 && s.icon != 0 {
+        DrawIconEx(dc, d(14), d(8), s.icon, d(40), d(40), 0, 0, 3);
     } else {
-        for i in 0..((l.client_w + 19) / 20) {
-            fillr(
-                dc,
-                i * 20,
-                0,
-                20,
-                HEAD,
-                mix(
-                    col(PLUM, false),
-                    col(HAIR_D, false),
-                    (i as u32 * 3 / 2).min(100),
-                ),
-            );
-        }
+        rrect(dc, 14, 8, 40, 40, 12, Some(HAIR_D), None);
+        dt(dc, 14, 8, 40, 40, "B", WHITE, F_TITLE, 5);
     }
-    let tx = if cfg(3) == 1 { 116 } else { 24 };
+
+    let page_title = if s.welcome {
+        "Welcome to Boostopia"
+    } else {
+        shell::nav_item_for_page(s.page).map(|item| item.label).unwrap_or("Overview")
+    };
     let now = windows_sys::Win32::System::SystemInformation::GetTickCount64();
-    let l1 = if launcher_page {
-        "Boostopia".into()
-    } else if s.boosted {
-        format!("Playing {}", s.gname)
-    } else if s.welcome {
-        "Welcome to Boostopia".into()
-    } else if s.auto {
-        "Waiting for a game.".into()
-    } else {
-        "Auto-boost is off.".into()
-    };
     let msg_on = now < s.msg_until;
-    let l2 = if msg_on {
+    let subtitle = if msg_on {
         s.msg.clone()
-    } else if launcher_page && s.boosted {
-        format!("Playing {} · Black Box recording · RAM {} · CPU {}", s.gname, s.ram_txt(), s.cpu_txt())
-    } else if launcher_page {
-        "Local game library · reversible optimization · no telemetry upload".into()
-    } else if s.boosted && s.browsers_open && opt(O_CLOSEB) {
-        "A browser is open - it can cause black squares on the iGPU.".into()
     } else if s.boosted {
-        format!(
-            "Black Box recording · RAM {} · CPU {} · Ctrl+Alt+B marks lag",
-            s.ram_txt(), s.cpu_txt()
-        )
+        format!("LIVE SESSION  ·  {}  ·  CPU {}  ·  RAM {}", s.gname, s.cpu_txt(), s.ram_txt())
     } else {
-        format!(
-            "RAM {} · CPU {} · {}",
-            s.ram_txt(),
-            s.cpu_txt(),
-            if s.ac.enabled {
-                "Auto-Clean armed"
-            } else {
-                "Auto-Clean off"
-            }
-        )
-    };
-    let tw = if s.boosted { 324 } else { 620 };
-    dt(dc, tx, 16, tw, 36, &l1, WHITE, F_TITLE, 4);
-    dt(
-        dc,
-        tx,
-        54,
-        if s.boosted { tw } else { l.client_w - tx - 190 },
-        22,
-        &l2,
-        if !msg_on && s.boosted && s.browsers_open {
-            rgb(246, 196, 100)
-        } else {
-            SOFT
-        },
-        F_SMALL,
-        4,
-    );
-    if s.boosted {
-        button(dc, l.client_w - 470, 28, 120, 36, "Mark lag", K::Ghost, Act::MarkLag);
-        if s.browsers_open && opt(O_CLOSEB) {
-            button(
-                dc,
-                l.client_w - 340,
-                28,
-                140,
-                36,
-                "Close browsers",
-                K::Ghost,
-                Act::CloseBrowsers,
-            );
+        match s.page {
+            0 => "System overview and optimization status".to_string(),
+            1 => "Your installed games and per-game optimization profiles".to_string(),
+            2 => "Live performance telemetry and session markers".to_string(),
+            3 => "Review cleanup operations and their impact".to_string(),
+            4 => "Review available system tweaks and safeguards".to_string(),
+            5 => "Manage applications that start with Windows".to_string(),
+            6 => "Crash evidence and diagnostic findings".to_string(),
+            7 => "Hardware inventory and system information".to_string(),
+            8 => "A record of changes and restoration history".to_string(),
+            9 => "Application behavior and safety preferences".to_string(),
+            10 => "Themes, density and visual preferences".to_string(),
+            _ => "Set up your local gaming optimization workspace".to_string(),
         }
-        button(
-            dc,
-            l.client_w - 190,
-            28,
-            166,
-            36,
-            "Restore normal",
-            K::Hat,
-            Act::Restore,
-        );
+    };
+    let title_x = l.content_x;
+    let subtitle_w = if s.boosted {
+        l.client_w - title_x - 430
     } else {
-        button(dc, l.client_w - 166, 28, 142, 36, "Boost now", K::Ghost, Act::Boost);
+        l.client_w - title_x - 190
+    };
+    dt(dc, title_x, 6, 460, 27, page_title, PLUM, F_TITLE, 4);
+    dt(dc, title_x, 32, subtitle_w.max(100), 17, &subtitle, MUTE, F_SMALL, 4);
+
+    if s.boosted {
+        let mut right = l.client_w - 12;
+        button(dc, right - 126, 10, 114, 36, "Restore", K::Hat, Act::Restore);
+        right -= 134;
+        if s.browsers_open && opt(O_CLOSEB) {
+            button(dc, right - 132, 10, 124, 36, "Close browsers", K::Soft, Act::CloseBrowsers);
+            right -= 142;
+        }
+        button(dc, right - 94, 10, 86, 36, "Mark lag", K::Ghost, Act::MarkLag);
+    } else {
+        button(dc, l.client_w - 146, 10, 132, 36, "Boost now", K::Fill, Act::Boost);
     }
-    // sidebar
-    fillr(dc, 0, HEAD, l.sidebar_w, l.client_h - HEAD, HAIR_T);
-    button(
-        dc,
-        8,
-        94,
-        l.sidebar_w - 16,
-        24,
-        if l.compact_nav { "Expand" } else { "Compact nav" },
-        K::Soft,
-        Act::NavCompact,
-    );
+
+    // Draw the icon rail without group headings or permanent text labels.
     let nav_saved = SaveDC(dc);
     IntersectClipRect(dc, d(0), d(l.nav_top), d(l.sidebar_w), d(l.nav_bottom));
     s.clip = Some((l.nav_top, l.nav_bottom));
     let mut y = l.nav_top - s.nav_scroll;
-    let mut group_ix = 0u8;
+    let mut group_index = 0u8;
+    let mut tooltip: Option<(&'static str, i32)> = None;
+
     for group in shell::NavGroup::ORDER {
-        if !shell::NAV_ITEMS.iter().any(|item| item.group == group) { continue; }
-        let heading_y = y;
-        let heading = if l.compact_nav { group.label().chars().take(2).collect::<String>() } else { group.label().to_string() };
-        if hot(8, heading_y, l.sidebar_w - 16, 20) {
-            rrect(dc, 8, heading_y, l.sidebar_w - 16, 20, 5, Some(CARD), None);
+        if group_index > 0 {
+            let divider_y = y + shell::NAV_GAP_H / 2;
+            fillr(dc, 22, divider_y, l.sidebar_w - 44, 1, BORDER_SUBTLE);
+            y += shell::NAV_GAP_H;
         }
-        dt(dc, if l.compact_nav { 22 } else { 16 }, heading_y, l.sidebar_w - 32, 20, &heading, MUTE, F_TINY, if l.compact_nav { 5 } else { 4 });
-        dt(dc, l.sidebar_w - 28, heading_y, 16, 20, if s.nav_collapsed & (1 << group as u8) != 0 { "+" } else { "−" }, MUTE, F_TINY, 5);
-        hit(8, heading_y, l.sidebar_w - 16, 20, Act::NavGroupToggle(group as u8));
         y += shell::NAV_GROUP_H;
-        if s.nav_collapsed & (1 << group as u8) == 0 {
-            for item in shell::NAV_ITEMS.iter().filter(|item| item.group == group) {
-                let row_y = y;
-                let on = s.page == item.page_id;
-                if on || hot(8, row_y, l.sidebar_w - 16, 32) {
-                    rrect(dc, 8, row_y, l.sidebar_w - 16, 32, 9, Some(if on { HAIR_D } else { CARD }), None);
-                }
-                if l.compact_nav {
-                    dt(dc, 12, row_y, l.sidebar_w - 24, 32, item.icon, if on { WHITE } else { PLUM }, if on { F_BOLD } else { F_SMALL }, 5);
-                } else {
-                    dt(dc, 18, row_y, l.sidebar_w - 58, 32, item.label, if on { WHITE } else { PLUM }, if on { F_BOLD } else { F_BODY }, 4);
-                    if let Some(key) = shell::page_shortcut(item.page_id) {
-                        dt(dc, l.sidebar_w - 36, row_y, 20, 32, &key.to_string(), if on { SOFT } else { MUTE }, F_TINY, 2 | 4);
-                    }
-                }
-                hit(8, row_y, l.sidebar_w - 16, 32, Act::Tab(item.page_id));
-                y = row_y + if l.compact_nav { 34 } else { shell::NAV_ITEM_H };
+
+        for item in shell::NAV_ITEMS.iter().filter(|item| item.group == group) {
+            let row_y = y;
+            let row_x = (l.sidebar_w - 52) / 2;
+            let row_w = 52;
+            let row_h = 44;
+            let active = s.page == item.page_id && !s.welcome;
+            let hovered = hot(row_x, row_y, row_w, row_h);
+
+            if active {
+                rrect(dc, row_x, row_y, row_w, row_h, 12, Some(HAIR_T), Some(BORDER_SUBTLE));
+                fillr(dc, 0, row_y + 11, 3, 22, HAIR_D);
+            } else if hovered {
+                rrect(dc, row_x, row_y, row_w, row_h, 12, Some(SURFACE_HOVER), None);
             }
+
+            draw_nav_icon(
+                dc,
+                item.page_id,
+                (l.sidebar_w - 24) / 2,
+                row_y + 10,
+                if active { HAIR_D } else { MUTE },
+            );
+            hit(row_x, row_y, row_w, row_h, Act::Tab(item.page_id));
+            if hovered {
+                tooltip = Some((item.label, row_y + 7));
+            }
+            y += shell::NAV_ITEM_H;
         }
-        if group_ix > 0 { y += shell::NAV_GAP_H; }
-        group_ix = group_ix.saturating_add(1);
+        group_index = group_index.saturating_add(1);
     }
+
     s.clip = None;
     RestoreDC(dc, nav_saved);
-    let nav_max = shell::nav_scroll_max(l, s.nav_collapsed);
+    let nav_max = shell::nav_scroll_max(l, 0);
     s.nav_scroll = s.nav_scroll.clamp(0, nav_max);
     if nav_max > 0 {
         let track = (l.nav_bottom - l.nav_top).max(1);
-        let thumb = (track * track / (track + nav_max)).max(20);
+        let thumb = (track * track / (track + nav_max)).max(22);
         let top = l.nav_top + s.nav_scroll * (track - thumb).max(0) / nav_max;
-        fillr(dc, l.sidebar_w - 5, l.nav_top, 3, track, LINE);
-        fillr(dc, l.sidebar_w - 5, top, 3, thumb, HAIR_D);
+        fillr(dc, l.sidebar_w - 4, l.nav_top, 2, track, BORDER_SUBTLE);
+        fillr(dc, l.sidebar_w - 4, top, 2, thumb, HAIR_D);
     }
-    let mode = if s.elevated {
-        "Privileged mode"
-    } else {
-        "Standard mode"
-    };
-    dt(dc, 16, l.footer_y, l.sidebar_w - 24, 18, if l.compact_nav { if s.elevated { "Privileged" } else { "Standard" } } else { mode }, MUTE, F_TINY, 4);
+
+    // A small pinned account/mode marker replaces the old two-line text footer.
+    rrect(dc, 25, l.footer_y + 3, 18, 18, 9, Some(if s.elevated { OK } else { SURFACE_RAISED }), Some(BORDER_SUBTLE));
     dt(
         dc,
-        16,
-        l.footer_y + 20,
-        l.sidebar_w - 24,
-        18,
-        &format!("v{} · no telemetry", env!("CARGO_PKG_VERSION")),
+        8,
+        l.footer_y + 22,
+        l.sidebar_w - 16,
+        14,
+        if s.elevated { "ADMIN" } else { "LOCAL" },
         MUTE,
         F_TINY,
-        4,
+        5,
     );
-    // page content, clipped + scrolled
+
+    // Existing pages still render through the same owner-drawn dispatch and hit-test path.
     let saved = SaveDC(dc);
-    IntersectClipRect(dc, d(l.content_x), d(l.content_y), d(l.client_w), d(l.content_bottom));
+    IntersectClipRect(
+        dc,
+        d(l.content_x),
+        d(l.content_y),
+        d(l.content_x + l.content_w),
+        d(l.content_bottom),
+    );
     s.clip = Some((l.content_y, l.content_bottom));
     s.content_transform = true;
     let pg = if s.welcome { P_WELCOME } else { s.page };
@@ -765,23 +848,41 @@ pub unsafe fn draw_all(dc: HDC) {
     s.content_transform = false;
     s.clip = None;
     RestoreDC(dc, saved);
+
     let view = (l.content_bottom - l.content_y).max(1);
     if s.content_h > view {
-        let th = (view * view / s.content_h).max(24);
-        let maxs = s.content_h - view;
+        let thumb = (view * view / s.content_h).max(24);
+        let max_scroll = s.content_h - view;
+        let bar_x = (l.content_x + l.content_w + 4).min(l.client_w - 6);
+        fillr(dc, bar_x, l.content_y, 3, view, BORDER_SUBTLE);
         fillr(
             dc,
-            l.client_w - 8,
-            l.content_y + s.scroll[pg] * (view - th) / maxs.max(1),
-            4,
-            th,
-            HAIR,
+            bar_x,
+            l.content_y + s.scroll[pg] * (view - thumb) / max_scroll.max(1),
+            3,
+            thumb,
+            HAIR_D,
         );
     }
-    if s.icon != 0 && cfg(3) == 1 {
-        DrawIconEx(dc, d(14), d(4), s.icon, d(88), d(88), 0, 0, 3);
+
+    // Native hover tooltip for the otherwise text-free navigation rail.
+    if let Some((label, tip_y)) = tooltip {
+        let tip_w = (label.chars().count() as i32 * 7 + 24).clamp(96, 180);
+        let tip_y = tip_y.clamp(HEAD + 4, l.client_h - 38);
+        rrect(
+            dc,
+            l.sidebar_w + 8,
+            tip_y,
+            tip_w,
+            30,
+            8,
+            Some(SURFACE_RAISED),
+            Some(BORDER_SUBTLE),
+        );
+        dt(dc, l.sidebar_w + 16, tip_y, tip_w - 16, 30, label, PLUM, F_SMALL, 4);
     }
 }
+
 pub fn clamp_scroll() {
     let s = st();
     let pg = if s.welcome { P_WELCOME } else { s.page };
@@ -826,6 +927,8 @@ pub unsafe fn refresh_layout(hw: HWND) {
 pub unsafe fn apply_size(_resize: bool) {
     let s = st();
     s.dpi = s.sys_dpi.max(96) * [100, 115, 130][cfg(2).min(2)] / 100;
+    refresh_theme();
+    let metrics = design_tokens().metrics;
     let font = |h: i32, wt: i32, face: &str| {
         CreateFontW(-d(h), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, w(face).as_ptr())
     };
@@ -835,13 +938,13 @@ pub unsafe fn apply_size(_resize: bool) {
         }
     }
     s.fonts = [
-        font(15, 400, "Segoe UI"),
-        font(13, 400, "Segoe UI"),
-        font(15, 600, "Segoe UI"),
-        font(24, 600, "Bahnschrift SemiCondensed"),
-        font(40, 600, "Bahnschrift SemiCondensed"),
-        font(18, 600, "Bahnschrift SemiCondensed"),
-        font(12, 400, "Segoe UI"),
+        font(metrics.font_body, 400, "Segoe UI"),
+        font(metrics.font_small, 400, "Segoe UI"),
+        font(metrics.font_body, 600, "Segoe UI"),
+        font(metrics.font_heading, 650, "Segoe UI Semibold"),
+        font(metrics.font_display, 650, "Bahnschrift SemiCondensed"),
+        font(17, 600, "Segoe UI Semibold"),
+        font(metrics.font_tiny, 400, "Segoe UI"),
     ];
     if s.icon != 0 {
         DestroyIcon(s.icon);
@@ -857,8 +960,9 @@ pub unsafe fn apply_size(_resize: bool) {
     refresh_layout(s.hwnd);
 }
 pub unsafe fn apply_caption() {
+    refresh_theme();
     let hw = st().hwnd;
-    let head = col(PLUM, false);
+    let head = col(BG, false);
     for (a, v) in [
         (20u32, 1u32),
         (35, head),
