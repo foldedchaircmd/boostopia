@@ -2,7 +2,7 @@
 use crate::app::*;
 use crate::ui::*;
 use boostopia::core::diag;
-use boostopia::core::gamegrid::{self, Expand, Grid, Launcher, Rect};
+use boostopia::core::gamegrid::{self, Launcher};
 use boostopia::core::metric::MetricId;
 use boostopia::core::reasons;
 use boostopia::core::parse::redact;

@@ -343,3 +343,75 @@ Test the downloaded artifact matching the executable SHA above:
 - No keyboard navigation for the new grid yet.
 - Session 9.2: redesign and polish the selected-game details panel after native QA.
 - Verify badge width with real text metrics.
+
+
+---
+
+# Session 10 — Game Library launcher redesign (implementation published; CI passed; native visual QA pending)
+
+## User-approved visual direction
+The user uploaded a HONE-style Game Library reference on 19 December 2026 and explicitly selected it as the design target. The reference shows a slim icon rail, a left optimization/profile column, and a right side with large cover-art cards in horizontally navigable game shelves. The implementation is guided by that composition while keeping Boostopia's own branding and actual capabilities. It does not copy the reference's proprietary branding or assets.
+
+## What changed
+- The existing Game Library navigation item (page ID 1) is redesigned in place. No additional navigation page was introduced.
+- `src/pages_a.rs` replaces the previous small grid with a two-column launcher layout:
+  - Left panel contains the real global Auto-Boost switch, foreground-only detection control, and existing global options for High-performance power plan, Above Normal priority, lowering browser/launcher priority, pausing Windows Search, offering to close browsers, and suggesting unknown fullscreen apps. These map to existing settings/actions; no fictitious optimization presets were added.
+  - Right panel contains a horizontally paged `My Games` shelf, large portrait cover-card areas, launcher/source labels, previous/next controls, Scan Libraries, Pick Running, and a meaningful empty state.
+  - Selecting a game opens a details panel with its executable path, the existing five per-game tuning flags, Choose Cover, Open Folder, and Launch Game.
+  - Existing Project Zomboid `-Xmx` assistant remains available below the library composition.
+- `src/app.rs`:
+  - Default window dimensions increased to 1240 × 720 logical pixels to accommodate the two-column composition.
+  - Added stable library shelf offset/page-size state and local artwork cache state.
+  - Added actions for local cover selection, previous/next shelf page, and launching the selected game's executable.
+  - New installations default to compact/icon-only navigation; an existing saved user preference remains respected.
+- `src/ui.rs`:
+  - Added native GDI BMP cover rendering with crop-to-fill behavior.
+  - Bitmap handles are cached for the session; missing cover files are cached too, avoiding repeated file loads/probes on every repaint.
+  - Cached GDI objects are released when a game profile is removed or its artwork is replaced.
+  - The header is simplified for the Game Library page.
+- `src/main.rs`:
+  - Cover selection accepts BMP files only (maximum 25 MB) and copies them to `%LOCALAPPDATA%\\Boostopia\\artwork\\<profile-hash>.bmp`.
+  - No artwork is downloaded; no network lookup or telemetry was added.
+  - Launch Game starts the exact registered executable using its installation directory as the working directory. It warns for legacy name-only profiles and reports missing executables. Store-managed games may still need their original store client; this is direct executable launch, not a Steam/Epic/GOG protocol integration.
+  - Removing a game also removes its local artwork and releases the cached bitmap.
+- `README.md` documents the new launcher layout, local BMP artwork constraints, and direct-launch limitations.
+- No changes were made to game scanning, stored profile format, reversible boost/restore engine, Change Journal, Restore Hold, Pulse provenance, or Auto-Clean policy.
+
+## Publication
+- Development branch: `session2-provenance`.
+- Implementation HEAD: `40fef97107686f4f31b63ea6ce68ba22b03e10b9`.
+- Main remains untouched at `f810f9b5e784d7ef2541d8c951dfbaf08398ff34`.
+- Implementation files changed over the Session 10 commits: `src/app.rs`, `src/main.rs`, `src/ui.rs`, `src/pages_a.rs`, and `README.md`.
+- No commits were pushed to `main`.
+
+## CI verification — passed
+- Workflow: [windows-build run #50442397429](https://github.com/foldedchaircmd/boostopia/actions/runs/50442397429).
+- Tested HEAD: `40fef97107686f4f31b63ea6ce68ba22b03e10b9`.
+- Pinned Linux library tests: **178 passed, 0 failed, 0 ignored** (Rust/cargo 1.100.1).
+- Windows target `x86_64-pc-windows-gnullvm`: `cargo check`, release build, PE inspection, package checksum verification, and artifact upload all succeeded.
+- Artifact: [boostopia-windows-x64-gnullvm](https://github.com/foldedchaircmd/boostopia/actions/runs/50442397429/artifacts/17290104395), artifact ID `17290104395`, size 555,844 bytes, expires `2027-01-02T04:18:54Z`.
+- Artifact SHA-256 digest: `dcf11ffb3cb67c90e1dc24aae98d2c6fd0386b3657102e04359684a89b64a3dd`.
+- `boostopia.exe` SHA-256: `e8edc428c7ad0386931412e8c911d11fb49e984af6567c690796892ee3943506`.
+- `BUILD_INFO.txt` SHA-256: `bfac845d0eda04434c5a74e4637e37d1555b5a215a59f4f7079e78a3b8d1bef9`.
+- `IMPORTS.txt` SHA-256: `af72453e716b43a5381dd75bf89346d2ff7f9fba16ce477402daadb828275e80`.
+- All shipped executable/DLL files were verified as PE32+ AMD64. Checksum verification reported all three package entries OK.
+- The current branch has an unused-import cleanup in `src/pages_a.rs` combined with this handoff refresh; it does not change runtime behavior.
+
+## Native Windows visual QA — NOT YET VERIFIED
+This workflow is a Windows cross-build from a GitHub-hosted Linux runner. It is not proof that the application has launched or rendered correctly on the user's Windows machine. Do not claim visual acceptance from CI alone.
+
+The user must run the artifact above and provide a screenshot of the Game Library at a normal desktop size. Compare it with the user-uploaded HONE-style reference and check:
+1. Overall split proportions, compact navigation rail, card sizes, vertical fit, title hierarchy, and scrolling.
+2. Cover imports: choose a BMP cover, restart Boostopia, confirm it persists, replace it, and remove a game with a cover.
+3. Horizontal paging with 1, 4, 5, and many games; verify arrow visibility and selection remains correct when paging.
+4. Per-game settings, global settings, Add EXE, Scan Libraries, Pick Running, direct launch, and Project Zomboid controls.
+5. 100%, 115%, and 130% DPI; resize; dark/light themes; old saved expanded-navigation preference.
+6. Restore Hold and reversible boost regression behavior.
+
+## Known limitations / next pass
+- Local artwork importer currently accepts BMP only (25 MB max); PNG/JPEG support and artwork selection from a built-in artwork manager are not implemented.
+- No online cover lookup, no automatic popular-games catalog, and no web feeds; those would require an explicit product/privacy decision.
+- Direct launch invokes the registered executable; some launcher-managed games need the launcher client or title-specific launch URI/adapter.
+- Search, sorting, favorites, keyboard navigation, hover animations, and more sophisticated game-shelf grouping remain future work.
+- Some global actions (such as Pause Windows Search) retain their pre-existing privilege requirements.
+- Visual acceptance remains dependent on native screenshot review. Do not advance to hardware matching or AI Insights until the user accepts the Game Library redesign.
