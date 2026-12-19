@@ -121,3 +121,13 @@ Run the new build on Windows during a game session and report what the "Why n/a"
 
 ## Next recommended session
 After pinned CI and Windows cross-build pass, test the status message on a real Windows machine with Auto-Clean enabled (Gentle and Gamer). Only then proceed to the next diagnostics/telemetry milestone.
+
+
+## Session 4 publication record
+- Implementation commit: `370d1a0ca11d04cef0547015945b3bdb2698c336` — [view commit](https://github.com/foldedchaircmd/boostopia/commit/370d1a0ca11d04cef0547015945b3bdb2698c336).
+- Pushed successfully to `session2-provenance`; the remote branch head was verified to match this commit immediately after publication.
+- Comparison after publication: `session2-provenance` is 3 commits ahead of `main`, 0 behind. `main` was not modified.
+- Commit checks queried after publication: zero check runs and no commit statuses. There is no Windows workflow run URL to record yet.
+- The `windows-build` workflow defines `workflow_dispatch`, `push` on `main` only, and `pull_request`. Therefore a push to `session2-provenance` does not start it. The available GitHub connection in this session can inspect runs but does not expose a workflow-dispatch action. Run it manually from [the windows-build Actions workflow](https://github.com/foldedchaircmd/boostopia/actions/workflows/windows-build.yml), select `session2-provenance`, and record its resulting run URL here.
+- CI validation remains pending: pinned Rust 1.100.1 `cargo test --lib --locked` (expected 157) and Windows cross-build. The prior 157/157 result was from Rust 1.75 in an unlocked scratch copy, not this published commit.
+- Native Windows runtime verification also remains pending.
