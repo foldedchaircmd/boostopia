@@ -312,11 +312,7 @@ pub unsafe fn rrect(
     fill: Option<u32>,
     line: Option<u32>,
 ) {
-    // Panels, chips and inputs share the angular language; pills, dots and thin bars stay round.
-    if rad >= 5 && rad * 2 < ht && wd > 16 {
-        slant_panel(dc, x, y, wd, ht, rad.min(10), fill, line);
-        return;
-    }
+    // Panels, chips and inputs share calm rounded geometry for a more polished native feel.
     let (x, wd) = (rx(x), rw(wd));
     match fill {
         Some(c) => {
@@ -402,15 +398,10 @@ pub unsafe fn button(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, label: &str, k: 
         K::Fill => (if h { HAIR } else { HAIR_D }, None, ACCENT_TEXT),
         K::Soft => (if h { HAIR_T } else { CARD }, Some(HAIR), PLUM),
         K::Danger => (if h { HAT_T } else { CARD }, Some(HAT), HAT),
-        K::Hat => (if h { rgb(240, 84, 84) } else { HAT }, None, WHITE),
+        K::Hat => (if h { HAIR } else { HAIR_D }, None, ACCENT_TEXT),
         K::Ghost => (if h { HAIR_D } else { PLUM }, Some(HAIR), WHITE),
     };
     slant_panel(dc, x, y, wd, ht, cut, Some(fill), line);
-    if h {
-        // Hover underline follows the bottom-left diagonal of the button silhouette.
-        let c = if matches!(k, K::Fill | K::Hat) { WHITE } else { HAIR_D };
-        poly(dc, &[(x + cut - 3, y + ht - 4), (x + wd - 6, y + ht - 4), (x + wd - 10, y + ht - 1), (x + cut, y + ht - 1)], Some(c), None);
-    }
     dt(dc, x + 4, y, wd - 8, ht, label, tc, F_BOLD, 5);
     hit_slant(x, y, wd, ht, cut, a);
 }
@@ -437,30 +428,12 @@ pub unsafe fn toggle(dc: HDC, x: i32, y: i32, on: bool) {
     );
 }
 
-/// Draw the bundled Reisen mascot at a design-pixel position.
-/// The shared HICON is created once per DPI refresh and released with the other UI resources.
-pub unsafe fn draw_mascot(dc: HDC, x: i32, y: i32, size: i32) {
-    let icon = st().icon;
-    if icon == 0 || size <= 0 {
-        return;
-    }
-    DrawIconEx(
-        dc,
-        d(rx(x)),
-        d(y),
-        icon,
-        d(size),
-        d(size),
-        0,
-        0,
-        3,
-    );
-}
 // ---- Lunar Phantom drawing primitives -------------------------------------------------------
 // All primitives take design coordinates and go through rx()/rw()/d(), exactly like rrect(),
 // so drawn shapes and the hit regions registered by hit()/hit_slant() stay aligned.
-pub const VIOLET: u32 = rgb(150, 122, 232);
-pub const MOON: u32 = rgb(226, 224, 240);
+// Secondary and moon accents follow the selected theme instead of staying purple.
+pub const VIOLET: u32 = HAIR;
+pub const MOON: u32 = MUTE;
 
 /// Filled/outlined polygon in design coordinates (x goes through the legacy canvas mapping).
 pub unsafe fn poly(dc: HDC, pts: &[(i32, i32)], fill: Option<u32>, line: Option<u32>) {
@@ -494,14 +467,24 @@ pub unsafe fn poly(dc: HDC, pts: &[(i32, i32)], fill: Option<u32>, line: Option<
 
 /// Sharp panel with the top-right and bottom-left corners cut at 45 degrees.
 pub unsafe fn slant_panel(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, cut: i32, fill: Option<u32>, line: Option<u32>) {
-    let (x, wd) = (x, wd);
-    let c = cut.min(wd / 3).min(ht / 3).max(0);
-    poly(
-        dc,
-        &[(x, y), (x + wd - c, y), (x + wd, y + c), (x + wd, y + ht), (x + c, y + ht), (x, y + ht - c)],
-        fill,
-        line,
-    );
+    // Retain panel hierarchy without clipped corners; the rounded profile is cleaner and less HUD-like.
+    let (x, wd) = (rx(x), rw(wd));
+    match fill {
+        Some(c) => {
+            SetDCBrushColor(dc, col(c, false));
+            SelectObject(dc, GetStockObject(DC_BRUSH));
+        }
+        None => { SelectObject(dc, GetStockObject(NULL_BRUSH)); }
+    }
+    match line {
+        Some(c) => {
+            SetDCPenColor(dc, col(c, false));
+            SelectObject(dc, GetStockObject(DC_PEN));
+        }
+        None => { SelectObject(dc, GetStockObject(NULL_PEN)); }
+    }
+    let diameter = d(cut.clamp(5, 10) * 2).max(8);
+    RoundRect(dc, d(x), d(y), d(x + wd), d(y + ht), diameter, diameter);
 }
 
 /// Diagonal accent strip (parallelogram) leaning right by `lean` pixels.
@@ -660,13 +643,19 @@ pub unsafe fn spark(
 }
 
 
+unsafe fn nav_pen(color: u32) -> HPEN {
+    // Geometric pens give consistent thickness with rounded caps and joins at Windows DPI scales.
+    let brush = LOGBRUSH { lbStyle: 0, lbColor: col(color, false), lbHatch: 0 };
+    ExtCreatePen(0x0001_0000, d(2).max(1) as u32, &brush, 0, ptr::null())
+}
+
 unsafe fn nav_poly<const N: usize>(dc: HDC, x: i32, y: i32, points: [(i32, i32); N], color: u32) {
     if N < 2 { return; }
     let pts: [POINT; N] = std::array::from_fn(|i| POINT {
         x: d(x + points[i].0),
         y: d(y + points[i].1),
     });
-    let pen = CreatePen(0, d(2).max(1), col(color, false));
+    let pen = nav_pen(color);
     if pen == 0 { return; }
     let old = SelectObject(dc, pen);
     Polyline(dc, pts.as_ptr(), N as i32);
@@ -675,7 +664,7 @@ unsafe fn nav_poly<const N: usize>(dc: HDC, x: i32, y: i32, points: [(i32, i32);
 }
 
 unsafe fn nav_circle(dc: HDC, x: i32, y: i32, radius: i32, color: u32) {
-    let pen = CreatePen(0, d(2).max(1), col(color, false));
+    let pen = nav_pen(color);
     if pen == 0 { return; }
     let old_pen = SelectObject(dc, pen);
     let old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
@@ -685,30 +674,7 @@ unsafe fn nav_circle(dc: HDC, x: i32, y: i32, radius: i32, color: u32) {
     DeleteObject(pen);
 }
 
-/// Small paired ears form Boostopia's subtle bunny motif. The semantic glyph below
-/// remains page-specific, so navigation stays recognizable rather than becoming decorative noise.
-unsafe fn draw_nav_ears(dc: HDC, x: i32, y: i32, color: u32) {
-    let ear_y = y - 7;
-    nav_poly(
-        dc,
-        x,
-        ear_y,
-        [(6, 7), (5, 4), (5, 2), (7, 0), (9, 4), (9, 7)],
-        color,
-    );
-    nav_poly(
-        dc,
-        x,
-        ear_y,
-        [(15, 7), (15, 4), (17, 0), (19, 2), (19, 4), (18, 7)],
-        color,
-    );
-    // Inner-ear detail uses the current accent tint and stays quiet in inactive navigation.
-    nav_poly(dc, x, ear_y, [(7, 5), (7, 2)], HAIR_T);
-    nav_poly(dc, x, ear_y, [(17, 5), (17, 2)], HAIR_T);
-}
-
-/// Small native vector glyphs for the fixed navigation rail, paired with the bunny-ear motif.
+/// Small native vector glyphs for the fixed navigation rail; each shape remains page-specific.
 unsafe fn draw_nav_icon(dc: HDC, page: usize, x: i32, y: i32, color: u32) {
     match page {
         // Overview — home / system hub.
@@ -813,16 +779,12 @@ pub unsafe fn draw_all(dc: HDC) {
     fillr(dc, l.sidebar_w, HEAD - 1, l.client_w - l.sidebar_w, 1, BORDER_SUBTLE);
     fillr(dc, l.sidebar_w - 1, 0, 1, l.client_h, BORDER_SUBTLE);
 
-    // Use the application mark in the rail. The optional mascot remains user-controlled.
-    // Logo plate: crimson wedge, rabbit-ear mark and crescent.
+    // A compact lunar app emblem replaces the character portrait and decorative logo plate.
     let sw = l.sidebar_w;
-    poly(dc, &[(0, 0), (sw, 0), (sw, 44), (sw - 14, 58), (0, 58)], Some(HAIR_D), None);
-    accent_strip(dc, 0, 50, sw - 16, 3, 6, VIOLET);
     if cfg(3) == 1 && s.icon != 0 {
         DrawIconEx(dc, d((sw - 36) / 2), d(8), s.icon, d(36), d(36), 0, 0, 3);
     } else {
-        ear_mark(dc, (sw - 26) / 2 - 4, 8, 28, WHITE);
-        crescent(dc, (sw - 26) / 2 + 28, 40, 6, MOON, HAIR_D);
+        crescent(dc, sw / 2, 28, 11, MUTE, SURFACE_ALT);
     }
 
     let page_title = if s.welcome {
@@ -858,11 +820,8 @@ pub unsafe fn draw_all(dc: HDC) {
     } else {
         l.client_w - title_x - 190
     };
-    // Header detailing: crimson/violet slashes along the bottom edge and HUD ticks at the corner.
-    accent_strip(dc, l.sidebar_w, HEAD - 4, 190, 4, 10, HAIR_D);
-    accent_strip(dc, l.sidebar_w + 204, HEAD - 4, 70, 4, 10, VIOLET);
-    accent_strip(dc, l.sidebar_w + 288, HEAD - 4, 14, 4, 10, MUTE);
-    accent_strip(dc, title_x - 14, 9, 5, 22, 4, HAIR_D);
+    // One restrained title marker keeps the header hierarchy without decorative slashes.
+    fillr(dc, title_x - 12, 10, 3, 22, HAIR_D);
     dt(dc, title_x, 6, 460, 27, &page_title.to_uppercase(), PLUM, F_TITLE, 4);
     dt(dc, title_x, 32, subtitle_w.max(100), 17, &subtitle, MUTE, F_SMALL, 4);
 
@@ -905,19 +864,15 @@ pub unsafe fn draw_all(dc: HDC) {
             let hovered = hot_slant(row_x, row_y, row_w, row_h, 12);
 
             if active {
-                slant_panel(dc, row_x, row_y, row_w, row_h, 12, Some(HAIR_T), Some(HAIR_D));
-                // Angular "blade" marker: a stepped wedge reads as a slash, not a plain bar.
-                fillr(dc, 0, row_y + 8, 4, 28, HAIR_D);
-                fillr(dc, 4, row_y + 12, 3, 20, HAIR_D);
-                fillr(dc, 7, row_y + 16, 2, 12, HAIR_D);
+                slant_panel(dc, row_x, row_y, row_w, row_h, 8, Some(HAIR_T), Some(BORDER_FOCUS));
+                rrect(dc, 4, row_y + 13, 3, 18, 2, Some(HAIR_D), None);
             } else if hovered {
-                slant_panel(dc, row_x, row_y, row_w, row_h, 12, Some(SURFACE_HOVER), None);
+                slant_panel(dc, row_x, row_y, row_w, row_h, 8, Some(SURFACE_HOVER), None);
             }
 
             let icon_x = (l.sidebar_w - 24) / 2;
             let icon_y = row_y + 10;
             let icon_color = if active { HAIR_D } else { MUTE };
-            draw_nav_ears(dc, icon_x, icon_y, icon_color);
             draw_nav_icon(dc, item.page_id, icon_x, icon_y, icon_color);
             hit_slant(row_x, row_y, row_w, row_h, 12, Act::Tab(item.page_id));
             if hovered {
@@ -1091,8 +1046,8 @@ pub unsafe fn apply_size(_resize: bool) {
         windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null()),
         101 as *const u16,
         1,
-        d(160),
-        d(160),
+        d(64),
+        d(64),
         0,
     );
     refresh_layout(s.hwnd);
