@@ -216,7 +216,7 @@ Pressing `Restore normal` stopped the current boost, but global Auto-Boost detec
 - `St.restore_hold` records only the process the user explicitly restored.
 - Automatic game detection skips only the exact held process. If the held PID cannot be queried, it fails closed for that PID rather than risking a re-boost.
 - The hold remains while the same process is alive or its state is unknown; it clears only after confirmed exit or when the PID is observed with a different creation time.
-- Explicit manual `Boost now` clears the hold. The global Auto-Boost and per-game Auto-Boost preferences are not modified. Other games remain eligible.
+- Explicit manual `Boost now` clears the hold only when it targets that same process; manually boosting another game does not release the first game's hold. The global Auto-Boost and per-game Auto-Boost preferences are not modified. Other games remain eligible.
 - No Windows settings, thresholds, process-priority rules, or cleanup behavior were changed.
 
 ## Tests

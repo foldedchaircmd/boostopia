@@ -203,6 +203,13 @@ fn find_game(ps: &[Proc]) -> Option<(u32, String, usize)> {
     }
     None
 }
+/// An explicit manual boost overrides a hold only for the exact process being requested.
+fn clear_restore_hold_for(pid: u32) {
+    let Some(hold) = st().restore_hold else { return; };
+    if proc_times(pid).map(|(created, _)| hold.blocks(pid, created)).unwrap_or(false) {
+        st().restore_hold = None;
+    }
+}
 /// Release a restore hold only when the original process has exited or its PID is reused.
 fn refresh_restore_hold() {
     let Some(hold) = st().restore_hold else { return; };
@@ -520,11 +527,11 @@ fn dispatch(a: Act) {
             unsafe { refresh_layout(s.hwnd); }
         }
         Act::Boost => {
-            // An explicit manual request overrides the previous Restore hold.
-            s.restore_hold = None;
             let ps = procs();
-            if let Some((pid, path, i)) = s.games.iter().enumerate().find_map(|(i, g)| ps.iter().find(|p| p.name.to_lowercase() == g.exe()).and_then(|p| { let path = proc_path(p.pid); if g.matches(path.as_deref(), &p.name.to_lowercase()) { Some((p.pid, path.unwrap_or_default(), i)) } else { None } })) { boost_start(pid, &path, Some(i)); }
-            else { unsafe { pick_running(true); } }
+            if let Some((pid, path, i)) = s.games.iter().enumerate().find_map(|(i, g)| ps.iter().find(|p| p.name.to_lowercase() == g.exe()).and_then(|p| { let path = proc_path(p.pid); if g.matches(path.as_deref(), &p.name.to_lowercase()) { Some((p.pid, path.unwrap_or_default(), i)) } else { None } })) {
+                clear_restore_hold_for(pid);
+                boost_start(pid, &path, Some(i));
+            } else { unsafe { pick_running(true); } }
         }
         Act::Restore => {
             if s.boosted {
@@ -662,7 +669,7 @@ unsafe fn pick_running(boost: bool) {
         profiles::add(&mut s.games, Game::new(&path, "", "running"));
         save_games();
         let gi = s.games.iter().position(|g| g.path == profiles::normalize(&path));
-        if boost { s.restore_hold = None; boost_start(pid, &path, gi); } else { say(format!("Added {}.", apps[i].1)); }
+        if boost { clear_restore_hold_for(pid); boost_start(pid, &path, gi); } else { say(format!("Added {}.", apps[i].1)); }
     }
 }
 fn self_test() {
