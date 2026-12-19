@@ -670,3 +670,12 @@ Do not claim native visual acceptance until screenshots from the actual Windows 
 - a933c6d: `shell::shelf_for` sizes shelf cards by actual game count (165-250px, centered, paged by slots). Files: src/core/shell.rs, src/pages_a.rs, tools/toolchain.env.
 - Tests: 183 passed on Linux (`EXPECTED_LIB_TESTS=183`). Windows cross-build/CI NOT run; native visual QA NOT done; pages_a.rs changes are uncompiled on Windows.
 - Not done: Steam/Epic local artwork, WIC PNG/JPEG, icon refinement, compact-window fixes, Overview redesign. Artwork today: BMP only, monogram fallback.
+
+
+## Session 11.3 follow-up — final shelf page alignment
+- Fixed a paging edge case discovered during review of Claude's shelf implementation.
+- Added `shell::page_start_for` so pages advance by page boundaries without overlapping most of the previous page when the total is not divisible by the number of visible slots. Example: 9 games with 8 slots now show cards 1–8, then card 9, rather than cards 2–9.
+- The Game Library now calculates the visible count on the current page before calling `shelf_for`, so short final pages are centered just like short first pages.
+- Added a pure test for forward/backward navigation, short final pages, stale offsets and empty collections.
+- This source change adds one library test; expected count becomes 184.
+- The accidental tracked Cargo `target/` cache from the previous handoff commit was removed in commit `aba2f474f4e4a22cbf530ca88e46c404464b350b`; root `.gitignore` now ignores `/target/`. No build cache remains tracked.

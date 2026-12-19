@@ -575,14 +575,12 @@ fn dispatch(a: Act) {
         // is stored as that path: neither depends on the game's position in the list.
         Act::SelGame(id) => { if let Some(i) = gamegrid::find_by_id(&s.games, id) { let k = gamegrid::key(&s.games[i]); s.sel_game = gamegrid::toggle(s.sel_game.as_deref(), &k); } }
         Act::LibraryMove(delta) => {
-            let page = s.library_page_size.max(1);
-            let max_start = s.games.len().saturating_sub(page);
-            let step = page.saturating_mul(delta.unsigned_abs() as usize);
-            s.library_offset = if delta < 0 {
-                s.library_offset.saturating_sub(step)
-            } else {
-                (s.library_offset + step).min(max_start)
-            };
+            s.library_offset = shell::page_start_for(
+                s.games.len(),
+                s.library_page_size,
+                s.library_offset,
+                delta,
+            );
         }
         Act::LaunchGame(id) => unsafe {
             let Some(game) = s.games.iter().find(|g| gamegrid::id_of(g) == id).cloned() else { return; };

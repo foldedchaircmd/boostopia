@@ -133,6 +133,21 @@ pub fn shelf_for(
     }
 }
 
+/** Return the page-aligned starting index after moving by whole shelf pages.
+ * A short final page starts at its own page boundary instead of overlapping the previous page.
+ */
+pub fn page_start_for(total: usize, page_size: usize, current: usize, delta_pages: i8) -> usize {
+    if total == 0 {
+        return 0;
+    }
+    let page_size = page_size.max(1);
+    let last_page = (total - 1) / page_size;
+    let current_page = (current / page_size).min(last_page);
+    let next_page = (current_page as i64 + delta_pages as i64)
+        .clamp(0, last_page as i64) as usize;
+    next_page * page_size
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 #[repr(u8)]
 pub enum NavGroup {
@@ -389,6 +404,24 @@ mod tests {
         assert_eq!(s.count, s.slots);
         assert!(s.slots < 12);
         assert_eq!(s.x_offset, 0);
+    }
+
+    #[test]
+    fn page_navigation_uses_non_overlapping_page_boundaries() {
+        // Eight slots: the ninth game is a one-card final page, not a seven-card overlap.
+        assert_eq!(page_start_for(9, 8, 0, 1), 8);
+        assert_eq!(page_start_for(9, 8, 8, 1), 8);
+        assert_eq!(page_start_for(9, 8, 8, -1), 0);
+
+        // Twelve games: the final page begins at index eight and displays four centered cards.
+        assert_eq!(page_start_for(12, 8, 0, 1), 8);
+        assert_eq!(page_start_for(12, 8, 8, -1), 0);
+        assert_eq!(page_start_for(12, 8, 8, 1), 8);
+
+        // Stale offsets and zero-sized libraries are safely clamped.
+        assert_eq!(page_start_for(4, 8, 80, 1), 0);
+        assert_eq!(page_start_for(0, 8, 0, 1), 0);
+        assert_eq!(page_start_for(20, 0, 0, 1), 1);
     }
 
     use super::*;
