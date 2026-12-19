@@ -1,40 +1,54 @@
 # BOOSTOPIA — NEXT CHAT HANDOFF
 Generated: 2026-12-19
-Purpose: Full context transfer to the next ChatGPT conversation. Read this before continuing implementation.
+Purpose: Current implementation handoff. This file is a snapshot; fetch the live branch before editing.
 
 ## 0. Current status at a glance
 
 - Repository: https://github.com/foldedchaircmd/boostopia
-- Working branch: session2-provenance
-- Verified application source checkpoint: f2e29535f3ce8027b75c6cf57a6c06e0f8b7b999
-Latest docs-only branch tip observed while preparing this file: f050d5f18e2179a822edb234588a94077d1d8dc5
-The next chat must fetch the remote HEAD again before editing; this handoff is a snapshot.
-- Main HEAD: f810f9b5e784d7ef2541d8c951dfbaf08398ff34 (untouched)
-- Cargo package version: 1.0.0 (Cargo.toml)
-- Latest changelog/engine lineage label: V12.1.4.1 (CHANGELOG.md; this is NOT the Cargo package version)
-- Current UI milestone: Session 11.1 — design system and app shell
-- Next milestone: Session 11.2 — full Game Library composition
-- Latest verified CI run: #50444232491 — SUCCESS
-- Native Windows visual QA for Session 11.1: NOT YET DONE
+- Working branch: `session2-provenance`
+- Latest source implementation commit: `ccba8c163674e565c5e67e8619fcfe11a24fb015`
+- Latest branch tip after handoff/config update: read the live branch head before editing.
+- Main HEAD: `f810f9b5e784d7ef2541d8c951dfbaf08398ff34` (untouched)
+- Cargo package version: 1.0.0.
+- Latest UI milestone: Session 11.2 continuation — responsive shell foundation, Game Library multi-column shelf and bunny navigation accent.
+- Latest verified CI run: #50449493598 — SUCCESS.
+- Linux library test baseline: 180 passed (was 178 before the new responsive geometry tests).
+- Native Windows visual QA: NOT YET DONE.
 
-Boostopia is a native Rust/Win32/GDI Windows x64 gaming optimization utility. The project is undergoing a complete application-wide UI/UX overhaul. The source implementation and package pass CI, but do not claim that the app has rendered correctly on the user's Windows desktop until the user runs it and supplies screenshots.
+Boostopia is a native Rust/Win32/GDI Windows x64 gaming optimization utility. Keep it native, local-first and lightweight. A successful Linux-hosted Windows cross-build does not prove native rendering.
 
 ### Latest Windows artifact
 
 Download:
-https://github.com/foldedchaircmd/boostopia/actions/runs/50444232491/artifacts/17291533677
+https://github.com/foldedchaircmd/boostopia/actions/runs/50449493598/artifacts/17293662962
 
-- Artifact ID: 17291533677
-- ZIP SHA-256: 03eedf858d64f3d93049f86b60034c556dfdfd949e86aae65d6b2e9b0810134e
-- boostopia.exe SHA-256: 461c525738b38a220c156ee5e189ea39c59b25d0b8eeef81c63d721568395462
-- BUILD_INFO.txt SHA-256: 3c93e07d7df5bc1f42c1ef89d613b7909df56fe1dbe47d21bfe26d332b4e5fb2
-- IMPORTS.txt SHA-256: af72453e716b43a5381dd75bf89346d2ff7f9fba16ce477402daadb828275e80
-- Size: 557,309 bytes
-- GitHub expiry: 2027-01-02T04:37:58Z
+- Artifact ID: 17293662962
+- ZIP SHA-256: 9bd30f7eee9e9bd8c81c5a485df2cc70638136245aa1b8867f814c4f93ffe67b
+- boostopia.exe SHA-256: 00f4d6221ce9214db583e39be571ce40797b2f51939feecff88a75532e1961ee
+- Size: 557,907 bytes
+- Expires: 2027-01-02T05:34:48Z
 
-Start the next chat by fetching the actual remote branch HEAD and reading this file plus SESSION_HANDOFF.md. Do not assume a local clone is current.
+Fetch the live `session2-provenance` HEAD before modifying anything. Read this file and `SESSION_HANDOFF.md`.
 
 ---
+
+## Latest update — responsive shell and bunny navigation
+
+Implementation commit: `ccba8c163674e565c5e67e8619fcfe11a24fb015`.
+
+- Full content width is no longer capped at 1080px.
+- Added Compact / Standard / Wide / UltraWide breakpoints and reusable responsive column geometry.
+- Older pages still use a centered compatibility canvas; do not claim every page has completed responsive reflow.
+- Game Library uses the full responsive content width and displays up to 8 covers depending on viewport class.
+- Navigation semantic icons use a shared subtle bunny-ear motif.
+- Tests: 180 passed, 0 failed; Windows type-check and release packaging passed.
+- Native fullscreen, DPI, icon and layout review still requires the user to run the build and share screenshots.
+
+Next steps:
+1. Run the artifact natively and check the six requested sizes and DPI matrix.
+2. Migrate Overview, Live Session, Diagnostics and Black Box from the compatibility canvas to width-aware layouts.
+3. Implement local Steam/Epic artwork discovery and WIC PNG/JPEG decoding only after reviewing existing manifest/profile matching and GDI/COM lifetime behavior.
+4. Keep work on `session2-provenance`; `main` is not a target.
 
 ## 1. User intent, product direction and working arrangement
 

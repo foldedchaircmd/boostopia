@@ -589,3 +589,78 @@ Do not describe native visual acceptance as complete until screenshots from the 
 - Existing accessibility gaps (Tab/focus rings, arrow-key navigation) remain.
 - Next stage: complete native QA for the shell/Game Library, then Session 11.3 artwork subsystem (WIC PNG/JPEG decoding and executable icon fallback) only after careful COM/GDI lifetime review.
 
+
+
+---
+
+# Session 11.2 continuation — responsive shell foundation and bunny navigation (CI passed)
+
+## Scope
+This continuation completes the interrupted responsive-layout/icon work that had been started in the prior Claude session. It uses the supplied HONE Game Library screenshot as a layout reference and the supplied Reisen images as character/icon-direction references. The HONE branding/artwork is not copied.
+
+## Implementation
+- `src/core/shell.rs`
+  - Removed the single `MAX_CONTENT_W = 1080` cap from the actual responsive content region.
+  - Added `WidthClass::{Compact, Standard, Wide, UltraWide}` based on logical 96-DPI client width, with breakpoints at 1120, 1600 and 2200.
+  - Added breakpoint-specific content gutters and shelf column limits (4/5/6/8).
+  - Added reusable pure `columns_for_width()` geometry.
+  - Split full available page bounds (`content_x/content_w`) from a centered compatibility canvas (`legacy_x/legacy_w`) for older page code that has not yet been migrated. This preserves drawing/hit-test alignment and prevents old pages from being naively stretched across the entire monitor.
+- `src/pages_a.rs`
+  - Game Library now lays out as many as 8 game covers depending on the available width and viewport class.
+  - Cover heights now follow a poster-like 4:3 height-to-width ratio, clamped to a practical range, instead of flattening every cover to a fixed 216px height.
+  - The existing game-profile/shelf paging and game actions remain in place.
+- `src/ui.rs`
+  - Added a small, reusable paired-ear accent above the existing semantic navigation glyphs. The rabbit motif is shared across the rail while each icon retains its recognizable page meaning.
+  - The ears use existing GDI vector helpers and theme tokens; no dependency or external icon package was added.
+- No launcher scanning, process optimization, restore behavior, profile schema, or network behavior was changed.
+
+## Responsive layout tests
+- Added explicit breakpoint coverage for 920, 1024, 1240, 1440, 1920 and 2560 logical pixels.
+- Added tests for full content bounds, centered legacy canvas transforms, hit-test geometry, and responsive shelf column calculation.
+- Library test count increased from 178 to **180**: two prior general geometry tests were replaced with four more focused tests (net +2).
+
+## Publication
+- Development branch: `session2-provenance`.
+- Source implementation commit: `ccba8c163674e565c5e67e8619fcfe11a24fb015`.
+- `main` remains untouched at `f810f9b5e784d7ef2541d8c951dfbaf08398ff34`.
+- Updated `tools/toolchain.env` expected library test count from 178 to 180 after the new tests were added. Rust and LLVM-MinGW pins were not changed.
+
+## CI verification — passed
+- Workflow: [windows-build run #69](https://github.com/foldedchaircmd/boostopia/actions/runs/50449493598).
+- Tested source HEAD: `ccba8c163674e565c5e67e8619fcfe11a24fb015`.
+- Linux library tests: **180 passed, 0 failed, 0 ignored**.
+- Windows `cargo check` for `x86_64-pc-windows-gnullvm`: passed.
+- Windows release build: passed.
+- PE inspection: `boostopia.exe` verified as PE32+ AMD64; no non-system runtime DLL was required/shipped.
+- Package SHA verification: `BUILD_INFO.txt`, `IMPORTS.txt`, and `boostopia.exe` all reported OK.
+- Packaged ZIP: `Boostopia-ccba8c16-windows-x64-gnullvm.zip`, SHA-256 `9bd30f7eee9e9bd8c81c5a485df2cc70638136245aa1b8867f814c4f93ffe67b`.
+- Executable SHA-256: `00f4d6221ce9214db583e39be571ce40797b2f51939feecff88a75532e1961ee`.
+- `BUILD_INFO.txt` SHA-256: `6c73733d4581fa6858f2dc19ba4f65b5bf85208aaac7c5251ab9bb4cf42bd570`.
+- `IMPORTS.txt` SHA-256: `af72453e716b43a5381dd75bf89346d2ff7f9fba16ce477402daadb828275e80`.
+- Artifact: [boostopia-windows-x64-gnullvm, ID 17293662962](https://github.com/foldedchaircmd/boostopia/actions/runs/50449493598/artifacts/17293662962), 557,907 bytes; uploaded ZIP digest `8b8f2fe85e13d2677e6963856c4fbbd25db61a38fd39906b0c7cefdafea4f963`; expires `2027-01-02T05:34:48Z`.
+- Toolchain: Rust 1.100.1 and pinned LLVM-MinGW 20260616.
+- The CI package helper emits Python `ResourceWarning` messages for unclosed files in `tools/ci/package_windows.py` and `tools/ci/test_package_windows.py`; these pre-existing packaging-test warnings are unrelated to the UI source. GitHub upload actions also emit Node.js deprecation notices. The Rust compile steps introduced no reported compiler warnings.
+
+## Native Windows QA — NOT YET VERIFIED
+The workflow is a Linux-hosted Windows cross-build. It does not demonstrate actual native rendering or fullscreen appearance.
+
+Run the artifact and inspect at:
+- 920 × 640, 1024 × 700, 1240 × 720, 1440 × 900, 1920 × 1080 and 2560 × 1440 where available.
+- 100%, 115% and 130% DPI.
+- Light, Dark and Follow System themes.
+
+Specifically inspect:
+- Fullscreen (F11) and maximize/restore transitions.
+- Game Library at 1920 × 1080 and 2560 × 1440: card count, poster crop, hit regions, selection and paging.
+- Bunny-ear accents at normal/hover/active states: ensure they remain subtle and do not collide with glyphs.
+- Small-window behavior and rail scroll/hover.
+- Existing launch/scan/add/remove/boost/restore/Change Journal/Auto-Clean behavior.
+
+Do not claim native visual acceptance until screenshots from the actual Windows build are reviewed.
+
+## Remaining work and next stage
+- The responsive engine now exposes full content bounds and width classes, but many older pages still use the centered compatibility canvas. Migrate their sections to width-aware columns rather than increasing fixed-coordinate scaling.
+- The current artwork importer is still BMP-only; local Steam/Epic artwork discovery and WIC PNG/JPEG decoding remain future work. No online fetching has been added.
+- Existing semantic rail glyphs now have a shared bunny-ear motif; a full individually redrawn icon family may still be refined after visual review.
+- Next: review native screenshots, then migrate Overview/Live Session/Diagnostics/Black Box to the fluid layout engine. After that, implement local launcher artwork discovery and WIC decoding with careful GDI/COM lifetime handling.
+
