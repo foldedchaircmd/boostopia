@@ -1,19 +1,20 @@
 //! Pure responsive-shell geometry and stable navigation IDs.
 //! Coordinates are 96-DPI logical client units; GDI and hit testing share these transforms.
 
-pub const BASE_CONTENT_X: i32 = 180;
-pub const BASE_CONTENT_W: i32 = 716;
-pub const HEADER_H: i32 = 92;
-pub const CONTENT_TOP: i32 = 104;
+pub const NAV_WIDTH: i32 = 68;
+pub const BASE_CONTENT_X: i32 = NAV_WIDTH + 16;
+pub const BASE_CONTENT_W: i32 = 900;
+pub const HEADER_H: i32 = 56;
+pub const CONTENT_TOP: i32 = 72;
 pub const MIN_CLIENT_W: i32 = 780;
 pub const MIN_CLIENT_H: i32 = 500;
-pub const NAV_TOP: i32 = 124;
-pub const NAV_FOOTER_H: i32 = 52;
-pub const NAV_ITEM_H: i32 = 36;
-pub const NAV_GROUP_H: i32 = 23;
-pub const NAV_GAP_H: i32 = 2;
-pub const COMPACT_BREAKPOINT: i32 = 860;
-pub const MAX_CONTENT_W: i32 = 1280;
+pub const NAV_TOP: i32 = 70;
+pub const NAV_FOOTER_H: i32 = 42;
+pub const NAV_ITEM_H: i32 = 48;
+pub const NAV_GROUP_H: i32 = 10;
+pub const NAV_GAP_H: i32 = 4;
+pub const COMPACT_BREAKPOINT: i32 = 1;
+pub const MAX_CONTENT_W: i32 = 1080;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 #[repr(u8)]
@@ -155,11 +156,12 @@ pub struct Layout {
 }
 
 impl Layout {
-    pub fn new(client_w: i32, client_h: i32, force_compact: bool) -> Self {
+    pub fn new(client_w: i32, client_h: i32, _force_compact: bool) -> Self {
         let client_w = client_w.max(1);
         let client_h = client_h.max(1);
-        let compact_nav = force_compact || client_w < COMPACT_BREAKPOINT;
-        let sidebar_w = if compact_nav { 72 } else { 164 };
+        // Session 11 shell: navigation is a permanent icon rail, not an expanding text sidebar.
+        let compact_nav = true;
+        let sidebar_w = NAV_WIDTH;
         let base_x = sidebar_w + 16;
         let available_w = (client_w - base_x - 24).max(1);
         let content_w = available_w.min(MAX_CONTENT_W);
@@ -279,6 +281,9 @@ mod tests {
         ] {
             let l = Layout::new(w, h, false);
             assert!(l.sidebar_w > 0 && l.sidebar_w <= w);
+            assert!(l.compact_nav);
+            assert_eq!(l.sidebar_w, NAV_WIDTH);
+            assert_eq!(l.content_y, CONTENT_TOP);
             assert!(l.content_x >= l.sidebar_w);
             assert!(l.content_x + l.content_w <= w - 24 || w < MIN_CLIENT_W);
             assert!(l.content_y <= l.content_bottom);
