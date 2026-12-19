@@ -155,13 +155,25 @@ fn sfx(kind: usize) {
     #[allow(static_mut_refs)]
     unsafe { PlaySoundW(ptr::null(), 0, 0); WAV = f; PlaySoundW(WAV.as_ptr(), 0, 7); }
 }
-unsafe fn pick_file(title: &str, filter: &str) -> Option<String> {
+unsafe fn pick_file_in(title: &str, filter: &str, initial_dir: Option<&str>) -> Option<String> {
     let mut f = [0u16; 520];
     let filt: Vec<u16> = filter.encode_utf16().collect();
     let t = w(title);
+    let initial = initial_dir.map(w);
     let mut o: OfnW = mem::zeroed();
-    o.l_struct_size = 152; o.hwnd_owner = st().hwnd; o.filter = filt.as_ptr(); o.filter_index = 1; o.file = f.as_mut_ptr(); o.max_file = 520; o.title = t.as_ptr(); o.flags = 0x81808;
+    o.l_struct_size = 152;
+    o.hwnd_owner = st().hwnd;
+    o.filter = filt.as_ptr();
+    o.filter_index = 1;
+    o.file = f.as_mut_ptr();
+    o.max_file = 520;
+    o.title = t.as_ptr();
+    o.initial_dir = initial.as_ref().map(|path| path.as_ptr()).unwrap_or(ptr::null());
+    o.flags = 0x81808;
     if GetOpenFileNameW(&mut o) != 0 { Some(from_w(&f)) } else { None }
+}
+unsafe fn pick_file(title: &str, filter: &str) -> Option<String> {
+    pick_file_in(title, filter, None)
 }
 /// Popup menu at the cursor; returns the chosen index.
 unsafe fn menu(items: &[String]) -> Option<usize> {
@@ -836,10 +848,47 @@ fn on_result(r: Res) {
             s.ac_hist.push(rec); if s.ac_hist.len() > 50 { s.ac_hist.remove(0); }
         }
         Res::Games(c) => unsafe {
-            if c.is_empty() { say("No Steam / Epic / GOG games found. Use Add .exe."); return; }
-            let mut items = vec![]; let mut map = vec![];
-            for g in &c { for p in g.paths.iter().take(2) { items.push(format!("{}  -  {}", g.name, p.rsplit('\\').next().unwrap_or(p))); map.push((g.name.clone(), g.source.clone(), p.clone())); } }
-            if let Some(i) = menu(&items) { let (n, src, p) = &map[i]; if profiles::add(&mut st().games, Game::new(p, n, src)) { save_games(); say(format!("Added {}.", n)); } }
+            if c.is_empty() {
+                say("No installed Steam / Epic / GOG manifests were found. Check that the store libraries are accessible, then open Boostopia's log for scan diagnostics.");
+                return;
+            }
+            let mut items = vec![];
+            let mut map = vec![];
+            for game in &c {
+                if game.paths.is_empty() {
+                    items.push(format!("{}  -  choose executable…", game.name));
+                    map.push((game.name.clone(), game.source.clone(), String::new(), game.install_dir.clone()));
+                } else {
+                    for path in game.paths.iter().take(2) {
+                        items.push(format!("{}  -  {}", game.name, path.rsplit('\\').next().unwrap_or(path)));
+                        map.push((game.name.clone(), game.source.clone(), path.clone(), game.install_dir.clone()));
+                    }
+                }
+            }
+            if let Some(i) = menu(&items) {
+                let (name, source, candidate, install_dir) = &map[i];
+                let selected_path = if candidate.is_empty() {
+                    pick_file_in(
+                        &format!("Choose {}'s game executable", name),
+                        "Programs (*.exe)\0*.exe\0\0",
+                        Some(install_dir),
+                    )
+                } else {
+                    Some(candidate.clone())
+                };
+                if let Some(path) = selected_path {
+                    if !path.to_ascii_lowercase().ends_with(".exe") {
+                        say("Choose the game's .exe file to register it.");
+                        return;
+                    }
+                    if profiles::add(&mut st().games, Game::new(&path, name, source)) {
+                        save_games();
+                        say(format!("Added {}.", name));
+                    } else {
+                        say(format!("{} is already in your collection.", name));
+                    }
+                }
+            }
         },
         Res::Clean(v) => { s.clean = v; s.clean_busy = false; }
         Res::CleanDone(m) => { s.clean_busy = false; s.clean_msg = m; }
@@ -929,8 +978,20 @@ unsafe fn restore_window_placement(hw: HWND) {
         (parsed("window_x"), parsed("window_y"), parsed("window_w"), parsed("window_h")) else {
             let mut r: RECT = mem::zeroed();
             GetWindowRect(hw, &mut r);
-            let sw = GetSystemMetrics(0); let sh = GetSystemMetrics(1);
-            SetWindowPos(hw, 0, (sw - (r.right-r.left))/2, (sh - (r.bottom-r.top))/3, 0, 0, 0x15);
+            let monitor = MonitorFromWindow(hw, 2);
+            let mut info: MONITORINFO = mem::zeroed();
+            info.cbSize = mem::size_of::<MONITORINFO>() as u32;
+            if monitor != 0 && GetMonitorInfoW(monitor, &mut info) != 0 {
+                let work = info.rcWork;
+                let work_w = (work.right - work.left).max(1);
+                let work_h = (work.bottom - work.top).max(1);
+                let win_w = (r.right - r.left).max(1).min(work_w);
+                let win_h = (r.bottom - r.top).max(1).min(work_h);
+                SetWindowPos(hw, 0, work.left + (work_w - win_w) / 2, work.top + (work_h - win_h) / 2, win_w, win_h, 0x14);
+            } else {
+                let sw = GetSystemMetrics(0); let sh = GetSystemMetrics(1);
+                SetWindowPos(hw, 0, (sw - (r.right-r.left))/2, (sh - (r.bottom-r.top))/3, 0, 0, 0x15);
+            }
             return;
         };
     w = w.clamp(shell::MIN_CLIENT_W, 5000);
@@ -953,6 +1014,15 @@ unsafe fn restore_window_placement(hw: HWND) {
     p.rcNormalPosition = bounds;
     if SetWindowPlacement(hw, &p) == 0 {
         SetWindowPos(hw, 0, x, y, w, h, 0x14);
+    }
+}
+
+unsafe fn enable_per_monitor_dpi_awareness() {
+    // PER_MONITOR_AWARE_V2; resolve dynamically so older Windows versions still start.
+    if let Some(set_context) = win::dynf::<unsafe extern "system" fn(isize) -> i32>(
+        "user32.dll", "SetProcessDpiAwarenessContext"
+    ) {
+        let _ = set_context(-4isize);
     }
 }
 
@@ -1021,6 +1091,20 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             SetWindowPos(hw, 0, suggested.left, suggested.top, suggested.right - suggested.left, suggested.bottom - suggested.top, 0x14);
             refresh_layout(hw);
             apply_caption();
+            redraw();
+            0
+        }
+        0x007E => {
+            if st().fullscreen.is_some() {
+                let monitor = MonitorFromWindow(hw, 2);
+                let mut info: MONITORINFO = mem::zeroed();
+                info.cbSize = mem::size_of::<MONITORINFO>() as u32;
+                if monitor != 0 && GetMonitorInfoW(monitor, &mut info) != 0 {
+                    let r = info.rcMonitor;
+                    SetWindowPos(hw, 0, r.left, r.top, r.right - r.left, r.bottom - r.top, 0x20 | 0x04 | 0x10);
+                }
+            }
+            refresh_layout(hw);
             redraw();
             0
         }
@@ -1157,6 +1241,7 @@ unsafe fn activate_existing(denied: bool, quiet: bool) {
 }
 
 fn main() {
+    unsafe { enable_per_monitor_dpi_awareness(); }
     let args: Vec<String> = std::env::args().collect();
     if let Some(i) = args.iter().position(|a| a == "--helper") { std::process::exit(exec::helper_main(args.get(i + 1).map(|s| s.as_str()).unwrap_or(""))); }
     std::panic::set_hook(Box::new(|i| log(&format!("PANIC: {}", i))));

@@ -372,19 +372,7 @@ fn library_art_path(game: &Game, id: u64) -> Option<String> {
     }
 
     let resolved = boostopia::core::steamart::steam_appid(&game.source).and_then(|appid| {
-        let steam_path = crate::win::reg_text(false, "Software\\Valve\\Steam", "SteamPath")
-            .map(|p| p.replace('/', "\\"))
-            .unwrap_or_else(|| String::from(r"C:\Program Files (x86)\Steam"));
-        let steam_root = std::path::PathBuf::from(steam_path);
-        let mut roots = vec![steam_root.clone()];
-        let vdf = steam_root.join("steamapps").join("libraryfolders.vdf");
-        if let Ok(contents) = std::fs::read_to_string(vdf) {
-            for root in boostopia::core::parse::steam_library_paths(&contents) {
-                let candidate = std::path::PathBuf::from(root);
-                let duplicate = roots.iter().any(|p| p.to_string_lossy().eq_ignore_ascii_case(&candidate.to_string_lossy()));
-                if !duplicate { roots.push(candidate); }
-            }
-        }
+        let roots = crate::win::steam_library_roots();
         boostopia::core::steamart::resolve(&roots, appid)
             .map(|(path, _variant)| path.to_string_lossy().into_owned())
     });
@@ -732,25 +720,26 @@ pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
     let left_h = draw_library_global_panel(dc, gx, y, left_w, s);
 
     let mut right_y = y;
+    let shelf_header = gamegrid::shelf_header_for(right_x, right_y, right_w, right_w >= 240);
     dt(dc, right_x, right_y, right_w - 82, 28, "My Games", PLUM, F_MID, 4);
-    button(dc, right_x + right_w - 66, right_y, 28, 28, "‹", K::Soft, Act::LibraryMove(-1));
-    button(dc, right_x + right_w - 34, right_y, 28, 28, "›", K::Soft, Act::LibraryMove(1));
+    button(dc, shelf_header.previous.x, shelf_header.previous.y, shelf_header.previous.w, shelf_header.previous.h, "‹", K::Soft, Act::LibraryMove(-1));
+    button(dc, shelf_header.next.x, shelf_header.next.y, shelf_header.next.w, shelf_header.next.h, "›", K::Soft, Act::LibraryMove(1));
     dt(
         dc,
-        right_x,
-        right_y + 26,
-        right_w - 240,
-        20,
+        shelf_header.subtitle.x,
+        shelf_header.subtitle.y,
+        shelf_header.subtitle.w,
+        shelf_header.subtitle.h,
         if s.games.is_empty() { "Add or scan games to build your collection." } else { "Installed and manually added games" },
         MUTE,
         F_SMALL,
         4,
     );
-    button(dc, right_x + right_w - 118, right_y + 24, 108, 28, "Scan libraries", K::Soft, Act::ScanGames);
-    if right_w >= 240 {
-        button(dc, right_x + right_w - 236, right_y + 24, 110, 28, "Pick running", K::Soft, Act::PickRunning);
+    button(dc, shelf_header.scan.x, shelf_header.scan.y, shelf_header.scan.w, shelf_header.scan.h, "Scan libraries", K::Soft, Act::ScanGames);
+    if let Some(running) = shelf_header.running {
+        button(dc, running.x, running.y, running.w, running.h, "Pick running", K::Soft, Act::PickRunning);
     }
-    right_y += 66;
+    right_y = shelf_header.content_y;
 
     if let Some((_, path)) = &s.heur {
         card(dc, right_x, right_y, right_w, 48);
@@ -808,9 +797,8 @@ pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
         );
         let end = (start + shelf.count).min(s.games.len());
         let card_w = shelf.item_width;
-        // Poster-style cover proportions remain stable as more cards fit on wider windows.
-        let cover_h = ((card_w * 4) / 3).clamp(166, 320);
-        let card_h = cover_h + 66;
+        // Use the compact portrait ratio; the tile footer and cover dimensions share one metric.
+        let card_h = gamegrid::library_tile_height(card_w);
         for index in start..end {
             let game = &s.games[index];
             let col = (index - start) as i32;

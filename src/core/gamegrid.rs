@@ -37,6 +37,43 @@ impl Rect {
     }
 }
 
+/// Game Library heading and action-row geometry. Paging controls stay on the title row;
+/// store scan actions occupy a separate row with clear space before the cover shelf.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShelfHeader {
+    pub previous: Rect,
+    pub next: Rect,
+    pub subtitle: Rect,
+    pub scan: Rect,
+    pub running: Option<Rect>,
+    pub content_y: i32,
+}
+
+pub fn shelf_header_for(x: i32, y: i32, width: i32, show_running: bool) -> ShelfHeader {
+    let width = width.max(160);
+    let right = x + width;
+    let scan = Rect { x: right - 118, y: y + 30, w: 108, h: 28 };
+    let running = show_running.then_some(Rect { x: right - 236, y: y + 30, w: 110, h: 28 });
+    let subtitle_end = running.map(|r| r.x - 10).unwrap_or(scan.x - 10);
+    ShelfHeader {
+        previous: Rect { x: right - 66, y, w: 28, h: 28 },
+        next: Rect { x: right - 34, y, w: 28, h: 28 },
+        subtitle: Rect { x, y: y + 32, w: (subtitle_end - x).max(0), h: 18 },
+        scan,
+        running,
+        content_y: y + 68,
+    }
+}
+
+/// Compact portrait cover dimensions; card height is derived from the same cover height.
+pub fn library_cover_height(card_width: i32) -> i32 {
+    (((card_width - 16).max(1) * 5) / 4).clamp(156, 280)
+}
+
+pub fn library_tile_height(card_width: i32) -> i32 {
+    library_cover_height(card_width) + 66
+}
+
 /// Space reserved below one row (the selected game's detail panel). Rows after `after_row`
 /// move down by `extra`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -578,5 +615,35 @@ mod t {
             hues.insert(a.hue);
         }
         assert!(hues.len() >= 8, "only {} hues", hues.len());
+    }
+}
+
+
+#[cfg(test)]
+mod library_geometry_tests {
+    use super::*;
+
+    #[test]
+    fn shelf_actions_never_overlap_each_other_or_the_cover_row() {
+        for width in [190, 230, 270, 420, 560, 900] {
+            let layout = shelf_header_for(40, 100, width, width >= 240);
+            assert!(!layout.previous.overlaps(&layout.scan), "previous overlaps scan at width {width}");
+            assert!(!layout.next.overlaps(&layout.scan), "next overlaps scan at width {width}");
+            if let Some(running) = layout.running {
+                assert!(!layout.previous.overlaps(&running), "previous overlaps running at width {width}");
+                assert!(!layout.next.overlaps(&running), "next overlaps running at width {width}");
+                assert!(!running.overlaps(&layout.scan), "toolbar buttons overlap at width {width}");
+            }
+            assert!(layout.content_y >= layout.scan.bottom() + 10, "cover row too close at width {width}");
+            assert!(layout.content_y >= layout.next.bottom(), "cover row overlaps paging at width {width}");
+        }
+    }
+
+    #[test]
+    fn library_cover_and_card_heights_use_compact_portrait_ratio() {
+        assert_eq!(library_cover_height(180), 205);
+        assert_eq!(library_tile_height(180), 271);
+        assert!(library_tile_height(180) < 306);
+        assert!(library_cover_height(250) <= 280);
     }
 }

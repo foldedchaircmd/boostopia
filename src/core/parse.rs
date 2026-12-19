@@ -9,12 +9,31 @@ pub fn vdf_val(l: &str, key: &str) -> Option<String> {
     if b <= a { return None; }
     Some(rest[a + 1..b].replace("\\\\", "\\"))
 }
+fn vdf_pair(l: &str) -> Option<(String, String)> {
+    let rest = l.trim().strip_prefix('"')?;
+    let key_end = rest.find('"')?;
+    let key = rest[..key_end].to_string();
+    let value_rest = &rest[key_end + 1..];
+    let a = value_rest.find('"')?;
+    let b = value_rest.rfind('"')?;
+    if b <= a { return None; }
+    Some((key, value_rest[a + 1..b].replace("\\\\", "\\")))
+}
+
 pub fn steam_library_paths(vdf: &str) -> Vec<String> {
     let mut v: Vec<String> = vec![];
-    for l in vdf.lines() {
-        if let Some(p) = vdf_val(l, "path") {
-            let p = p.trim_end_matches('\\').to_string();
-            if !v.iter().any(|x| x.eq_ignore_ascii_case(&p)) { v.push(p); }
+    for line in vdf.lines() {
+        let Some((key, raw)) = vdf_pair(line) else { continue };
+        let path = raw.trim_end_matches('\\').to_string();
+        // Modern format uses a nested "path" value. Older Steam clients wrote a
+        // direct numbered key/value pair ("1" "D:\\SteamLibrary").
+        let is_path = key.eq_ignore_ascii_case("path")
+            || (key.parse::<u32>().is_ok()
+                && (path.as_bytes().get(1) == Some(&b':') || path.starts_with("\\\\")));
+        if is_path && !path.is_empty()
+            && !v.iter().any(|existing| existing.eq_ignore_ascii_case(&path))
+        {
+            v.push(path);
         }
     }
     v
@@ -27,7 +46,15 @@ pub fn appmanifest(acf: &str) -> Option<(String, String, String)> {
         if name.is_empty() { if let Some(v) = vdf_val(l, "name") { name = v; } }
         if inst.is_empty() { if let Some(v) = vdf_val(l, "installdir") { inst = v; } }
     }
-    if name.is_empty() || inst.is_empty() { return None; }
+    let appid = id.parse::<u32>().ok()?;
+    if appid == 0 || name.trim().is_empty() || inst.trim().is_empty() { return None; }
+    let relative_inst = inst.replace('\\', "/");
+    if relative_inst.starts_with('/')
+        || relative_inst.contains(':')
+        || relative_inst.split('/').any(|part| part == "." || part == ".." || part.is_empty())
+    {
+        return None;
+    }
     let ln = name.to_lowercase();
     if ln.contains("redistributable") || ln.contains("steamworks") || ln.contains("runtime") || ln.starts_with("proton") { return None; }
     Some((id, name, inst))
@@ -291,6 +318,10 @@ mod t {
         let acf = "\"AppState\"\n{\n\t\"appid\"\t\t\"108600\"\n\t\"name\"\t\t\"Project Zomboid\"\n\t\"installdir\"\t\t\"ProjectZomboid\"\n}";
         assert_eq!(appmanifest(acf).unwrap(), ("108600".into(), "Project Zomboid".into(), "ProjectZomboid".into()));
         assert!(appmanifest("\"name\" \"Steamworks Common Redistributables\"\n\"installdir\" \"x\"").is_none());
+        assert!(appmanifest("\"appid\" \"0\"\n\"name\" \"Broken\"\n\"installdir\" \"Broken\"").is_none());
+        assert!(appmanifest("\"appid\" \"42\"\n\"name\" \"Traversal\"\n\"installdir\" \"..\\\\outside\"").is_none());
+        let old = "\"0\" \"C:\\\\Steam\"\n\"1\" \"D:\\\\SteamLibrary\"";
+        assert_eq!(steam_library_paths(old), vec!["C:\\Steam", "D:\\SteamLibrary"]);
     }
     #[test]
     fn exe_scoring_prefers_named_game_over_big_tool() {

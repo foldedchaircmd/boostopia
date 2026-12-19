@@ -4,7 +4,7 @@
 #![allow(clippy::missing_safety_doc)]
 use boostopia::core::journal::{RegVal, SvcState};
 use boostopia::core::parse;
-use std::{fs, io::Write, mem, ptr};
+use std::{fs, io::Write, mem, path::PathBuf, ptr};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Security::*;
 use windows_sys::Win32::Storage::FileSystem::*;
@@ -168,6 +168,87 @@ pub fn reg_delete_key_if_empty(hklm: bool, path: &str) -> Result<bool, u32> {
 }
 pub fn reg_dword(hklm: bool, path: &str, name: &str) -> Option<u32> { reg_read(hklm, path, name).ok()?.as_dword() }
 pub fn reg_text(hklm: bool, path: &str, name: &str) -> Option<String> { reg_read(hklm, path, name).ok()?.as_text() }
+
+fn reg_text_32(hklm: bool, path: &str, name: &str) -> Option<String> {
+    unsafe {
+        let mut key: HKEY = 0;
+        if RegOpenKeyExW(root(hklm), w(path).as_ptr(), 0, KEY_READ | 0x0200, &mut key) != 0 {
+            return None;
+        }
+        let value_name = w(name);
+        let mut ty = 0u32;
+        let mut size = 0u32;
+        if RegQueryValueExW(key, value_name.as_ptr(), ptr::null(), &mut ty, ptr::null_mut(), &mut size) != 0 {
+            RegCloseKey(key);
+            return None;
+        }
+        let mut data = vec![0u8; size as usize + 2];
+        let mut actual = size;
+        let result = RegQueryValueExW(key, value_name.as_ptr(), ptr::null(), &mut ty, data.as_mut_ptr(), &mut actual);
+        RegCloseKey(key);
+        if result != 0 { return None; }
+        data.truncate(actual as usize);
+        RegVal::Val { ty, data }.as_text()
+    }
+}
+
+fn push_steam_root(roots: &mut Vec<PathBuf>, raw: &str) {
+    let value = raw.trim().trim_matches('"').replace('/', "\\");
+    if value.is_empty() { return; }
+    let mut path = PathBuf::from(value);
+    if path.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case("steam.exe")).unwrap_or(false) {
+        path.pop();
+    }
+    if !path.is_dir() { return; }
+    let key = path.to_string_lossy().into_owned();
+    if !roots.iter().any(|p| p.to_string_lossy().eq_ignore_ascii_case(&key)) {
+        roots.push(path);
+    }
+}
+
+/// Locate Steam installations and all configured library roots, using both registry views,
+/// conventional per-user locations and the running Steam process. Results are local-only.
+pub fn steam_library_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    for (hklm, key) in [
+        (false, "Software\\Valve\\Steam"),
+        (true, "Software\\Valve\\Steam"),
+        (true, "SOFTWARE\\WOW6432Node\\Valve\\Steam"),
+    ] {
+        for value in ["SteamPath", "InstallPath", "SteamExe"] {
+            if let Some(path) = reg_text(hklm, key, value).or_else(|| reg_text_32(hklm, key, value)) {
+                push_steam_root(&mut roots, &path);
+            }
+        }
+    }
+
+    for variable in ["PROGRAMFILES(X86)", "PROGRAMFILES", "ProgramW6432"] {
+        if let Ok(base) = std::env::var(variable) {
+            push_steam_root(&mut roots, &format!("{}\\Steam", base.trim_end_matches(['\\', '/'])));
+        }
+    }
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        push_steam_root(&mut roots, &format!("{}\\Steam", local.trim_end_matches(['\\', '/'])));
+    }
+    if let Some(process) = procs().into_iter().find(|p| p.name.eq_ignore_ascii_case("steam.exe")) {
+        if let Some(exe) = proc_path(process.pid) { push_steam_root(&mut roots, &exe); }
+    }
+    push_steam_root(&mut roots, r"C:\Program Files (x86)\Steam");
+
+    let known_roots = roots.clone();
+    for root in known_roots {
+        let library_file = root.join("steamapps").join("libraryfolders.vdf");
+        if let Ok(contents) = fs::read_to_string(library_file) {
+            for raw in parse::steam_library_paths(&contents) {
+                let candidate = PathBuf::from(raw.replace('/', "\\"));
+                if candidate.join("steamapps").is_dir() {
+                    push_steam_root(&mut roots, &candidate.to_string_lossy());
+                }
+            }
+        }
+    }
+    roots
+}
 /// Returns the Windows application theme. Missing/unreadable values use the light default.
 /// AppsUseLightTheme=0 means dark application surfaces; 1 means light surfaces.
 pub fn system_dark() -> bool {

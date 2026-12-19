@@ -44,7 +44,14 @@ pub enum Job {
 #[derive(Clone, Debug, Default)]
 pub struct JView { pub active: usize, pub conflicts: usize, pub rows: Vec<(String, String, bool)>, pub groups: Vec<String> }
 #[derive(Clone, Debug)]
-pub struct Cand { pub name: String, pub source: String, pub paths: Vec<String> }
+pub struct Cand {
+    pub name: String,
+    pub source: String,
+    pub paths: Vec<String>,
+    /// Installed folder used only to seed the user's explicit EXE picker when discovery
+    /// cannot safely identify an executable automatically.
+    pub install_dir: String,
+}
 #[derive(Clone, Debug)]
 pub struct Ev { pub t: i64, pub level: u8, pub title: String, pub detail: String, pub during: String, pub kind: &'static str }
 #[derive(Clone, Debug, Default)]
@@ -324,33 +331,96 @@ fn candidates(dir: &str, inst: &str) -> Vec<String> {
 }
 fn scan_games() -> Vec<Cand> {
     let mut out: Vec<Cand> = vec![];
-    let sp = reg_text(false, "Software\\Valve\\Steam", "SteamPath").map(|p| p.replace('/', "\\")).unwrap_or_else(|| "C:\\Program Files (x86)\\Steam".into());
-    let mut libs = vec![sp.clone()];
-    if let Ok(t) = fs::read_to_string(format!("{}\\steamapps\\libraryfolders.vdf", sp)) { for p in parse::steam_library_paths(&t) { if !libs.iter().any(|x| x.eq_ignore_ascii_case(&p)) { libs.push(p); } } }
-    for lib in libs {
-        let dir = format!("{}\\steamapps", lib);
-        let Ok(rd) = fs::read_dir(&dir) else { continue };
-        for e in rd.flatten() {
-            let f = e.file_name().to_string_lossy().to_string();
-            if !(f.starts_with("appmanifest_") && f.ends_with(".acf")) { continue; }
-            let Some((id, name, inst)) = fs::read_to_string(e.path()).ok().and_then(|t| parse::appmanifest(&t)) else { continue };
-            let paths = candidates(&format!("{}\\common\\{}", dir, inst), &inst);
-            if !paths.is_empty() { out.push(Cand { name, source: format!("steam:{}", id), paths }); }
+    let roots = steam_library_roots();
+    let mut manifests_seen = 0usize;
+    let mut installed_games = 0usize;
+    let mut exe_candidates = 0usize;
+    let mut games_needing_selection = 0usize;
+
+    // Each returned path is a Steam root or a configured Steam library root.
+    // Check every steamapps folder rather than assuming the HKCU default location.
+    for root in &roots {
+        let steamapps = root.join("steamapps");
+        let Ok(rd) = fs::read_dir(&steamapps) else { continue };
+        for entry in rd.flatten() {
+            let file_name = entry.file_name().to_string_lossy().to_string();
+            if !(file_name.starts_with("appmanifest_") && file_name.ends_with(".acf")) {
+                continue;
+            }
+            manifests_seen += 1;
+            let Ok(contents) = fs::read_to_string(entry.path()) else { continue };
+            let Some((id, name, installdir)) = parse::appmanifest(&contents) else { continue };
+            let install_path = steamapps.join("common").join(&installdir);
+            if !install_path.is_dir() { continue; }
+
+            installed_games += 1;
+            let install_dir = install_path.to_string_lossy().into_owned();
+            let paths = candidates(&install_dir, &installdir);
+            if paths.is_empty() {
+                games_needing_selection += 1;
+            } else {
+                exe_candidates += paths.len();
+            }
+            let source = format!("steam:{}", id);
+            if !out.iter().any(|game| game.source.eq_ignore_ascii_case(&source)) {
+                out.push(Cand { name, source, paths, install_dir });
+            }
         }
     }
-    if let Ok(rd) = fs::read_dir("C:\\ProgramData\\Epic\\EpicGamesLauncher\\Data\\Manifests") {
-        for e in rd.flatten() {
-            if let Some((name, path, id)) = fs::read_to_string(e.path()).ok().and_then(|t| parse::epic_manifest(&t)) { out.push(Cand { name, source: format!("epic:{}", id), paths: vec![path] }); }
+
+    log(&format!(
+        "Steam scan: roots={} [{}], appmanifest files={}, installed games={}, EXE candidates={}, games needing EXE selection={}",
+        roots.len(),
+        roots.iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>().join("; "),
+        manifests_seen,
+        installed_games,
+        exe_candidates,
+        games_needing_selection
+    ));
+
+    let epic_dir = std::path::PathBuf::from(r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests");
+    if let Ok(rd) = fs::read_dir(epic_dir) {
+        for entry in rd.flatten() {
+            if let Some((name, path, id)) = fs::read_to_string(entry.path())
+                .ok()
+                .and_then(|text| parse::epic_manifest(&text))
+            {
+                let install_dir = std::path::Path::new(&path)
+                    .parent()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                out.push(Cand { name, source: format!("epic:{}", id), paths: vec![path], install_dir });
+            }
         }
     }
-    let gk = "SOFTWARE\\WOW6432Node\\GOG.com\\Games";
-    for k in reg_subkeys(true, gk) {
-        let p = format!("{}\\{}", gk, k);
-        if let (Some(name), Some(exe)) = (reg_text(true, &p, "gameName"), reg_text(true, &p, "exe")) {
-            let full = if exe.contains('\\') { exe } else { format!("{}\\{}", reg_text(true, &p, "path").unwrap_or_default().trim_end_matches('\\'), exe) };
-            if full.contains('\\') { out.push(Cand { name, source: format!("gog:{}", k), paths: vec![full] }); }
+
+    let gog_key = "SOFTWARE\\WOW6432Node\\GOG.com\\Games";
+    for key in reg_subkeys(true, gog_key) {
+        let registry_path = format!("{}\\{}", gog_key, key);
+        if let (Some(name), Some(exe)) = (
+            reg_text(true, &registry_path, "gameName"),
+            reg_text(true, &registry_path, "exe"),
+        ) {
+            let full = if exe.contains('\\') {
+                exe
+            } else {
+                format!(
+                    "{}\\{}",
+                    reg_text(true, &registry_path, "path").unwrap_or_default().trim_end_matches('\\'),
+                    exe
+                )
+            };
+            if let Some((install_dir, _)) = full.rsplit_once('\\') {
+                out.push(Cand {
+                    name,
+                    source: format!("gog:{}", key),
+                    paths: vec![full],
+                    install_dir: install_dir.to_string(),
+                });
+            }
         }
     }
+
     out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     out
 }
