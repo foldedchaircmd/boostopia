@@ -630,6 +630,7 @@ pub fn adapters() -> Vec<Adapter> {
 // ---------------- PDH (persistent query; only opened while a game/session is active) ----------------
 #[repr(C)]
 struct FmtVal { status: u32, pad: u32, v: f64 }
+use boostopia::core::collect::ReadStatus;
 type PdhOpen = unsafe extern "system" fn(*const u16, usize, *mut isize) -> u32;
 type PdhAdd = unsafe extern "system" fn(isize, *const u16, usize, *mut isize) -> u32;
 type PdhCollect = unsafe extern "system" fn(isize) -> u32;
@@ -667,46 +668,64 @@ impl Pdh {
             Some(p)
         }
     }
-    /// Runs PdhCollectQueryData and records the outcome. Returns false on failure; a failure invalidates all values until re-primed.
+    /// Runs PdhCollectQueryData and records the outcome (with its raw status code). Returns false on failure; a failure invalidates all values until re-primed.
     pub fn collect(&self) -> bool {
-        let ok = unsafe { (self.collect)(self.q) } == 0; // ERROR_SUCCESS
+        let r = unsafe { (self.collect)(self.q) }; // 0 = ERROR_SUCCESS
         let now = self.t0.elapsed().as_millis() as u64;
-        self.cs.lock().unwrap_or_else(|e| e.into_inner()).record(now, ok);
-        ok
+        self.cs.lock().unwrap_or_else(|e| e.into_inner()).record_code(now, if r == 0 { None } else { Some(r) });
+        r == 0
     }
     /// True only when the last two collections both succeeded (no failure since) and were >= MIN_INTERVAL_MS apart.
     pub fn interval_ok(&self) -> bool { self.cs.lock().unwrap_or_else(|e| e.into_inner()).interval_ok() }
     /// Actual interval between the last two successful collections.
     pub fn last_interval_ms(&self) -> Option<u64> { self.cs.lock().unwrap_or_else(|e| e.into_inner()).last_interval_ms() }
-    /// Some(true) once the LogicalDisk instance "X:" is seen in the live PDH instance list; None while not yet measurable; Some(false) if absent.
-    pub fn drive_verified(&self) -> Option<bool> {
+    /// Why counter `h` cannot be read now: NotOpened (handle 0), else the collection state (Priming / CollectFailed / AccessDenied).
+    fn gate(&self, h: isize) -> Result<(), ReadStatus> {
+        if h == 0 { return Err(ReadStatus::NotOpened); }
+        self.cs.lock().unwrap_or_else(|e| e.into_inner()).gate()
+    }
+    /// Ok once the LogicalDisk instance "X:" is seen in the live PDH instance list. Err says why not (UnknownVolume, NotOpened, Priming, CollectFailed, AccessDenied, InstanceUnverified, ...).
+    pub fn volume_gate(&self) -> Result<(), ReadStatus> {
         use std::sync::atomic::Ordering::Relaxed;
-        let d = self.drive?;
-        if !self.interval_ok() { return None; } // failed/unprimed collection: nothing is verified or fresh
-        if self.inst_ok.load(Relaxed) { return Some(true); }
-        let names = self.array(self.disk_inst)?;
-        if names.is_empty() { return None; }
+        let d = self.drive.ok_or(ReadStatus::UnknownVolume)?;
+        self.gate(self.disk_inst)?; // failed/unprimed collection: nothing is verified or fresh
+        if self.inst_ok.load(Relaxed) { return Ok(()); }
+        let names = self.array_st(self.disk_inst).map_err(|e| if e == ReadStatus::NoInstances { ReadStatus::InstanceUnverified } else { e })?;
         let want = format!("{}:", d);
-        let ok = names.iter().any(|(n, _)| n.eq_ignore_ascii_case(&want));
-        if ok { self.inst_ok.store(true, Relaxed); }
-        Some(ok)
+        if names.iter().any(|(n, _)| n.eq_ignore_ascii_case(&want)) { self.inst_ok.store(true, Relaxed); Ok(()) } else { Err(ReadStatus::InstanceUnverified) }
+    }
+    /// Some(true) = verified; Some(false) = instance list read but the drive is absent; None = not determinable now (see `volume_gate` for why).
+    pub fn drive_verified(&self) -> Option<bool> {
+        match self.volume_gate() { Ok(()) => Some(true), Err(ReadStatus::InstanceUnverified) => Some(false), Err(_) => None }
     }
     /// LogicalDisk counter value, only when the drive's PDH instance is verified.
-    pub fn dvalue(&self, h: isize) -> Option<f64> { if self.drive_verified() == Some(true) { self.value(h) } else { None } }
-    pub fn value(&self, h: isize) -> Option<f64> {
-        if h == 0 || !self.interval_ok() { return None; }
-        unsafe { let mut v = FmtVal { status: 0, pad: 0, v: 0.0 }; let mut t = 0u32; if (self.get)(h, 0x200, &mut t, &mut v) != 0 || !boostopia::core::collect::cstatus_usable(v.status) { None } else { Some(v.v) } }
+    pub fn dvalue_st(&self, h: isize) -> Result<f64, ReadStatus> { self.volume_gate()?; self.value_st(h) }
+    pub fn dvalue(&self, h: isize) -> Option<f64> { self.dvalue_st(h).ok() }
+    pub fn value_st(&self, h: isize) -> Result<f64, ReadStatus> {
+        self.gate(h)?;
+        unsafe {
+            let mut v = FmtVal { status: 0, pad: 0, v: 0.0 }; let mut t = 0u32;
+            let r = (self.get)(h, 0x200, &mut t, &mut v);
+            boostopia::core::collect::classify_read(r, v.status)?;
+            Ok(v.v)
+        }
     }
-    /// (instance name, value) for wildcard counters
-    pub fn array(&self, h: isize) -> Option<Vec<(String, f64)>> {
-        if h == 0 || !self.interval_ok() { return None; }
+    pub fn value(&self, h: isize) -> Option<f64> { self.value_st(h).ok() }
+    /// (instance name, value) for wildcard counters. Err carries the cause; instances with an unusable CStatus are skipped (all unusable -> InvalidCStatus).
+    pub fn array_st(&self, h: isize) -> Result<Vec<(String, f64)>, ReadStatus> {
+        self.gate(h)?;
         unsafe {
             let (mut sz, mut n) = (0u32, 0u32);
             let r = (self.arr)(h, 0x200, &mut sz, &mut n, ptr::null_mut());
-            if r != 0x8000_07D2 || sz == 0 { return None; }
+            if r == 0 { return Err(ReadStatus::NoInstances); }
+            if r != 0x8000_07D2 { return Err(boostopia::core::collect::classify_ret(r)); } // PDH_MORE_DATA is the expected answer to a size query
+            if sz == 0 { return Err(ReadStatus::NoInstances); }
             let mut buf = vec![0u8; sz as usize + 64];
-            if (self.arr)(h, 0x200, &mut sz, &mut n, buf.as_mut_ptr()) != 0 { return None; }
+            let r2 = (self.arr)(h, 0x200, &mut sz, &mut n, buf.as_mut_ptr());
+            if r2 != 0 { return Err(boostopia::core::collect::classify_ret(r2)); }
+            if n == 0 { return Err(ReadStatus::NoInstances); }
             let mut v = Vec::with_capacity(n as usize);
+            let mut bad: Option<u32> = None;
             for i in 0..n as usize {
                 let item = buf.as_ptr().add(i * 24);
                 let name_ptr = *(item as *const *const u16);
@@ -714,19 +733,24 @@ impl Pdh {
                 let mut len = 0usize;
                 while !name_ptr.is_null() && *name_ptr.add(len) != 0 && len < 512 { len += 1; }
                 let name = if name_ptr.is_null() { String::new() } else { String::from_utf16_lossy(std::slice::from_raw_parts(name_ptr, len)) };
-                if boostopia::core::collect::cstatus_usable(fv.status) { v.push((name, fv.v)); }
+                if boostopia::core::collect::cstatus_usable(fv.status) { v.push((name, fv.v)); } else if bad.is_none() { bad = Some(fv.status); }
             }
-            Some(v)
+            if v.is_empty() { return Err(ReadStatus::InvalidCStatus(bad.unwrap_or(0))); }
+            Ok(v)
         }
     }
-    pub fn max_core(&self) -> Option<f64> { self.array(self.cores)?.into_iter().filter(|(n, _)| !n.contains("_Total")).map(|x| x.1).fold(None, |a: Option<f64>, b| Some(a.map_or(b, |a| a.max(b)))) }
-    /// Sum of 3D-engine utilisation for one PID (GPU Engine instances "pid_1234_..._engtype_3D").
-    pub fn gpu_3d(&self, pid: u32) -> Option<f64> {
-        let tag = format!("pid_{}_", pid);
-        let v = self.array(self.gpu)?;
-        if v.is_empty() { return None; }
-        Some(v.iter().filter(|(n, _)| n.contains(&tag) && n.to_lowercase().contains("engtype_3d")).map(|x| x.1).sum::<f64>().min(100.0))
+    pub fn array(&self, h: isize) -> Option<Vec<(String, f64)>> { self.array_st(h).ok() }
+    pub fn max_core_st(&self) -> Result<f64, ReadStatus> {
+        self.array_st(self.cores)?.into_iter().filter(|(n, _)| !n.contains("_Total")).map(|x| x.1).fold(None, |a: Option<f64>, b| Some(a.map_or(b, |a| a.max(b)))).ok_or(ReadStatus::NoInstances)
     }
+    pub fn max_core(&self) -> Option<f64> { self.max_core_st().ok() }
+    /// Sum of 3D-engine utilisation for one PID (GPU Engine instances "pid_1234_..._engtype_3D").
+    pub fn gpu_3d_st(&self, pid: u32) -> Result<f64, ReadStatus> {
+        let tag = format!("pid_{}_", pid);
+        let v = self.array_st(self.gpu)?;
+        Ok(v.iter().filter(|(n, _)| n.contains(&tag) && n.to_lowercase().contains("engtype_3d")).map(|x| x.1).sum::<f64>().min(100.0))
+    }
+    pub fn gpu_3d(&self, pid: u32) -> Option<f64> { self.gpu_3d_st(pid).ok() }
 }
 impl Drop for Pdh { fn drop(&mut self) { unsafe { (self.close)(self.q); } } }
 

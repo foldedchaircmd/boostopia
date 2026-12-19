@@ -138,10 +138,18 @@ pub fn diagnose(w: &[Sample], th: &Thresholds) -> Vec<Finding> {
     if pr.2 > 0 && pr.0 >= th.min_frac && mem.0 < th.min_frac {
         out.push(Finding { title: "Possible hard-fault (paging) activity", evidence: format!("{}/{} samples with page reads >= {:.0}/s (avg {})", pr.1, pr.2, th.page_reads, nf(avg(w, |s| s.page_reads), 0, "/s")), hint: "Hard faults also read game files/DLLs, not only the pagefile. Check the disk card next." });
     }
-    let dk = frac(w, |s| s.disk_lat_ms.map(|l| l >= th.disk_ms));
+    // Disk findings need a VERIFIED volume (Sample.vol is only set when the PDH instance was confirmed). Latency from an unknown volume is
+    // never attributed to the game drive: it gets its own, explicitly unverified finding.
+    let dk = frac(w, |s| s.disk_lat_ms.and_then(|l| s.vol.map(|_| l >= th.disk_ms)));
     if dk.2 > 0 && dk.0 >= th.min_frac {
         let io = nf(avg(w, |s| s.game_io_kbs), 0, " KB/s");
-        out.push(Finding { title: "Possible storage stall", evidence: format!("{}/{} samples with read latency >= {:.0} ms on the game drive (avg {}, queue {}), game I/O avg {}", dk.1, dk.2, th.disk_ms, nf(avg(w, |s| s.disk_lat_ms), 1, " ms"), nf(avg(w, |s| s.disk_queue), 1, ""), io), hint: "If the game is on an HDD, try moving it to the SSD with Steam > Properties > Installed Files > Move." });
+        let drive = w.iter().rev().find_map(|s| s.vol).map(|v| format!("{}:", v)).unwrap_or_default();
+        out.push(Finding { title: "Possible storage stall", evidence: format!("{}/{} samples with read latency >= {:.0} ms on the verified game drive {} (avg {}, queue {}), game I/O avg {}", dk.1, dk.2, th.disk_ms, drive, nf(avg(w, |s| s.disk_lat_ms), 1, " ms"), nf(avg(w, |s| s.disk_queue), 1, ""), io), hint: "If the game is on an HDD, try moving it to the SSD with Steam > Properties > Installed Files > Move." });
+    } else {
+        let un = frac(w, |s| if s.vol.is_none() { s.disk_lat_ms.map(|l| l >= th.disk_ms) } else { None });
+        if un.2 > 0 && un.0 >= th.min_frac {
+            out.push(Finding { title: "Disk latency seen, game drive unverified", evidence: format!("{}/{} samples with read latency >= {:.0} ms, but the sampled volume was never verified as the game drive (avg {})", un.1, un.2, th.disk_ms, nf(avg(w, |s| s.disk_lat_ms), 1, " ms")), hint: "Not attributed to the game. Re-record with the game running so the drive can be verified." });
+        }
     }
     let core = frac(w, |s| s.max_core.map(|c| c >= th.core_pct && s.gpu_util.map(|g| g < 70.0).unwrap_or(true)));
     if core.2 > 0 && core.0 >= th.min_frac {
@@ -185,7 +193,7 @@ pub fn summarize(v: &[Sample]) -> Summary {
 #[cfg(test)]
 mod t {
     use super::*;
-    fn base(i: u64) -> Sample { Sample { t_ms: i * 1000, cpu: Some(30.0), max_core: Some(50.0), avail_mb: Some(6000), commit_pct: Some(50.0), page_reads: Some(5.0), disk_lat_ms: Some(2.0), gpu_util: Some(40.0), ..Default::default() } }
+    fn base(i: u64) -> Sample { Sample { t_ms: i * 1000, vol: Some('C'), cpu: Some(30.0), max_core: Some(50.0), avail_mb: Some(6000), commit_pct: Some(50.0), page_reads: Some(5.0), disk_lat_ms: Some(2.0), gpu_util: Some(40.0), ..Default::default() } }
     #[test]
     fn ring_is_bounded() {
         let mut r = Ring::new(60);
@@ -296,7 +304,7 @@ mod t {
         assert_eq!(f[0].title, "No sustained pressure in these counters");
         assert_eq!(f[0].evidence, "20 samples: avg CPU n/a, avail n/a, commit n/a");
         // Disk stall with no game I/O or queue counters: those fields must say n/a, the real latency stays numeric.
-        let w: Vec<Sample> = (0..20).map(|i| Sample { t_ms: i * 1000, disk_lat_ms: Some(60.0), ..Default::default() }).collect();
+        let w: Vec<Sample> = (0..20).map(|i| Sample { t_ms: i * 1000, disk_lat_ms: Some(60.0), vol: Some('D'), ..Default::default() }).collect();
         let e = diagnose(&w, &Thresholds::default()).into_iter().find(|f| f.title == "Possible storage stall").unwrap().evidence;
         assert!(e.contains("avg 60.0 ms, queue n/a") && e.ends_with("game I/O avg n/a"), "{e}");
         // CPU limit with no total/game CPU counters.
@@ -307,6 +315,17 @@ mod t {
     #[test] fn legitimate_zero_averages_still_print_as_zero() {
         let w: Vec<Sample> = (0..20).map(|i| Sample { t_ms: i * 1000, cpu: Some(0.0), avail_mb: Some(5000), commit_pct: Some(0.0), ..Default::default() }).collect();
         assert_eq!(diagnose(&w, &Thresholds::default())[0].evidence, "20 samples: avg CPU 0%, avail 5000 MB, commit 0%");
+    }
+    #[test] fn unverified_volume_never_yields_a_verified_disk_finding() {
+        let w: Vec<Sample> = (0..20).map(|i| Sample { t_ms: i * 1000, disk_lat_ms: Some(80.0), ..Default::default() }).collect(); // vol None
+        let f = diagnose(&w, &Thresholds::default());
+        assert!(!f.iter().any(|x| x.title == "Possible storage stall"));
+        let u = f.iter().find(|x| x.title == "Disk latency seen, game drive unverified").expect("explicit unverified finding");
+        assert!(u.evidence.contains("never verified") && u.hint.starts_with("Not attributed"));
+        let v: Vec<Sample> = w.iter().map(|s| Sample { vol: Some('D'), ..*s }).collect();
+        let fv = diagnose(&v, &Thresholds::default());
+        assert!(fv.iter().any(|x| x.title == "Possible storage stall" && x.evidence.contains("verified game drive D:")));
+        assert!(!fv.iter().any(|x| x.title.contains("unverified")));
     }
     #[test] fn fmt_mb_reports_unavailable_not_zero() { assert_eq!(fmt_mb(None), "unavailable"); assert_eq!(fmt_mb(Some(0)), "0 MB"); }
 }

@@ -57,6 +57,14 @@ impl PulseContext {
         let (m, q) = *cands.iter().find(|x| x.1 == best)?;
         Some(Reading { value: m.value?, quality: q })
     }
+    /// Why `id` has no usable reading in this context (None = at least one usable reading exists). Stale/Invalid stay distinct from Missing.
+    pub fn why_unavailable(&self, id: MetricId) -> Option<Unusable> {
+        let mut first = None;
+        for m in self.metrics.iter().filter(|m| m.id == id) {
+            match m.why_unusable(self.captured_ms) { None => return None, w => { if first.is_none() { first = w; } } }
+        }
+        first
+    }
     /// Strict read for decisions: Estimated or better. Suspect, stale, invalid, missing and conflicting data return None.
     pub fn decision(&self, id: MetricId, scope: &Scope) -> Option<f64> { self.decision_min(id, scope, Quality::Estimated) }
     /// Explicit lower bar (e.g. Quality::Suspect). Suspect data must never drive an automatic action.
@@ -127,8 +135,11 @@ pub fn find_contradictions(ms: &[Metric], now: u64) -> Vec<Contradiction> {
 /// Maps one diag::Sample to canonical metrics WITHOUT inventing data: None stays Missing, a real 0 stays a value.
 /// `game` = (pid, creation time) of the session's game process; without it process metrics are NotApplicable (no pid 0 placeholder).
 /// Disk counters carry the sample's volume; an unknown volume is UnknownVolume, never '?' or a guessed C:.
-pub fn from_sample(s: &Sample, game: Option<(u32, u64)>) -> Vec<Metric> {
+pub fn from_sample(s: &Sample, game: Option<(u32, u64)>) -> Vec<Metric> { from_sample_with(s, game, &Provenance::default()) }
+/// Like `from_sample`, but a missing PDH-backed metric carries the cause the collector recorded in `why` (default NotYetSampled when none was recorded).
+pub fn from_sample_with(s: &Sample, game: Option<(u32, u64)>, why: &Provenance) -> Vec<Metric> {
     let t = s.t_ms;
+    let opt = |id: MetricId, val: Option<f64>, scope: Scope, src: Source, t: u64| opt_why(id, val, scope, src, t, why.get(id));
     let mut v = Vec::new();
     let sysm = |id: MetricId, val: Option<f64>, src: Source, why: MissingReason| match val {
         Some(x) => Metric::present(id, x, Scope::System, src, t),
@@ -149,7 +160,7 @@ pub fn from_sample(s: &Sample, game: Option<(u32, u64)>) -> Vec<Metric> {
     ] {
         v.push(match s.vol {
             Some(letter) => opt(id, val.map(f64::from), Scope::Volume { letter }, src, t),
-            None => Metric::missing(id, MissingReason::UnknownVolume, Scope::UnknownVolume, src, Some(t)),
+            None => Metric::missing(id, why.get(id).unwrap_or(MissingReason::UnknownVolume), Scope::UnknownVolume, src, Some(t)),
         });
     }
     let na = |id, src| Metric::missing(id, MissingReason::NotApplicable, Scope::NotApplicable, src, Some(t));
@@ -197,14 +208,27 @@ pub fn extras_metrics(x: &Extras, t: u64) -> Vec<Metric> {
 }
 
 /// One production snapshot: slow facts (Arc, shared) + per-sample metrics from the live Windows readers.
-pub fn from_live(s: &Sample, game: Option<(u32, u64)>, x: &Extras, hw: Arc<HardwareFacts>) -> PulseContext {
-    let mut m = from_sample(s, game);
+pub fn from_live(s: &Sample, game: Option<(u32, u64)>, x: &Extras, hw: Arc<HardwareFacts>) -> PulseContext { from_live_with(s, game, x, &Provenance::default(), hw) }
+pub fn from_live_with(s: &Sample, game: Option<(u32, u64)>, x: &Extras, why: &Provenance, hw: Arc<HardwareFacts>) -> PulseContext {
+    let mut m = from_sample_with(s, game, why);
     m.extend(extras_metrics(x, s.t_ms));
     PulseContext::new(s.t_ms, hw, m)
 }
 
-fn opt(id: MetricId, val: Option<f64>, scope: Scope, src: Source, t: u64) -> Metric {
-    match val { Some(x) => Metric::present(id, x, scope, src, t), None => Metric::missing(id, MissingReason::NotYetSampled, scope, src, Some(t)) }
+/// A value always wins over a reason (a real 0 stays a value). With no value, the recorded cause is kept; with none recorded: NotYetSampled.
+fn opt_why(id: MetricId, val: Option<f64>, scope: Scope, src: Source, t: u64, why: Option<MissingReason>) -> Metric {
+    match val { Some(x) => Metric::present(id, x, scope, src, t), None => Metric::missing(id, why.unwrap_or(MissingReason::NotYetSampled), scope, src, Some(t)) }
+}
+
+/// Per-metric causes for readings the collector could not obtain this tick. Side struct beside `Extras`: `Sample` and CSV schema 2 are unchanged.
+/// Only metrics whose collection path reports a status appear here (PDH-backed ones); anything else defaults to NotYetSampled.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Provenance { reasons: Vec<(MetricId, MissingReason)> }
+impl Provenance {
+    pub fn set(&mut self, id: MetricId, r: MissingReason) { self.reasons.retain(|x| x.0 != id); self.reasons.push((id, r)); }
+    pub fn get(&self, id: MetricId) -> Option<MissingReason> { self.reasons.iter().find(|x| x.0 == id).map(|x| x.1) }
+    /// Records the outcome of one read; an Ok value records nothing (it needs no excuse).
+    pub fn note<T>(&mut self, id: MetricId, r: &Result<T, super::collect::ReadStatus>) { if let Err(e) = r { self.set(id, e.reason()); } }
 }
 
 /// Only co-occurrence is expressible. There is deliberately no causal variant.
@@ -366,5 +390,55 @@ mod tests {
         for id in [MemTotalBytes, MemLoadPct, CommitUsedBytes, CommitLimitBytes] { let m = find(&ctx.metrics, id); assert_eq!((m.value, m.avail), (None, Availability::Missing(MissingReason::SensorFailed))); }
         assert_eq!(find(&ctx.metrics, StandbyBytes).avail, Availability::Missing(MissingReason::NotCollected));
         assert_eq!(ctx.decision(MemTotalBytes, &Scope::System), None);
+    }
+    // ---- V12.1.5 provenance ----
+    use crate::core::collect::ReadStatus as RS;
+    fn empty(t: u64) -> Sample { Sample { t_ms: t, ..Default::default() } }
+    fn reason(v: &[Metric], id: MetricId) -> MissingReason { match find(v, id).avail { Availability::Missing(r) => r, a => panic!("{:?} is {:?}", id, a) } }
+    #[test] fn collector_causes_survive_into_pulse_metrics() {
+        let mut why = Provenance::default();
+        why.note::<f64>(CpuMaxCorePct, &Err(RS::Priming)); why.note::<f64>(PageReadsPerSec, &Err(RS::NotOpened));
+        why.note::<f64>(DpcTimePct, &Err(RS::CollectFailed(7))); why.note::<f64>(InterruptTimePct, &Err(RS::AccessDenied(5)));
+        why.note::<f64>(ProcGpu3dPct, &Err(RS::InvalidCStatus(2)));
+        why.note::<f64>(VolReadLatencyMs, &Err(RS::InstanceUnverified)); why.note::<f64>(VolQueueLength, &Err(RS::UnknownVolume));
+        let v = from_sample_with(&empty(10_000), Some((1, 1)), &why);
+        assert_eq!(reason(&v, CpuMaxCorePct), MissingReason::NotYetSampled);
+        assert_eq!(reason(&v, PageReadsPerSec), MissingReason::CounterNotOpened);
+        assert_eq!(reason(&v, DpcTimePct), MissingReason::CollectFailed);
+        assert_eq!(reason(&v, InterruptTimePct), MissingReason::AccessDenied);
+        assert_eq!(reason(&v, ProcGpu3dPct), MissingReason::InvalidStatus);
+        assert_eq!(reason(&v, VolReadLatencyMs), MissingReason::InstanceUnverified);
+        assert_eq!(reason(&v, VolQueueLength), MissingReason::UnknownVolume);
+        assert_eq!(reason(&v, VolWriteLatencyMs), MissingReason::UnknownVolume); // no cause recorded: legacy default, not a guess
+        for id in [CpuMaxCorePct, PageReadsPerSec, DpcTimePct, InterruptTimePct, ProcGpu3dPct, VolReadLatencyMs] { assert_eq!((find(&v, id).value, find(&v, id).usable(10_000)), (None, None)); } // never zero
+        // No cause recorded for a non-volume metric: the documented default stays NotYetSampled.
+        assert_eq!(reason(&from_sample_with(&empty(1), None, &Provenance::default()), PageReadsPerSec), MissingReason::NotYetSampled);
+    }
+    #[test] fn genuine_zero_stays_valid_even_if_a_reason_was_recorded() {
+        let mut why = Provenance::default(); why.note::<f64>(PageReadsPerSec, &Err(RS::CollectFailed(1)));
+        let smp = Sample { page_reads: Some(0.0), dpc_pct: Some(0.0), vol: Some('D'), disk_lat_ms: Some(0.0), ..empty(10_000) };
+        let v = from_sample_with(&smp, None, &why);
+        for (id, sc) in [(PageReadsPerSec, Scope::System), (DpcTimePct, Scope::System), (VolReadLatencyMs, Scope::Volume { letter: 'D' })] {
+            let m = find(&v, id); assert_eq!((m.avail, m.value, m.usable(10_000), &m.scope), (Availability::Present, Some(0.0), Some(0.0), &sc));
+        }
+    }
+    #[test] fn unverified_volume_gives_no_disk_measurement_at_all() {
+        // vol None = the drive was never verified (also: legacy CSV rows). Even if a latency number is present it is NOT promoted to a volume reading.
+        let mut why = Provenance::default(); why.note::<f64>(VolReadLatencyMs, &Err(RS::InstanceUnverified));
+        let smp = Sample { disk_lat_ms: Some(90.0), disk_queue: Some(4.0), vol: None, ..empty(10_000) };
+        let ctx = from_live_with(&smp, None, &Extras::default(), &why, Arc::new(HardwareFacts::default()));
+        for l in ['C', 'D', 'E'] { assert_eq!(ctx.decision(VolReadLatencyMs, &Scope::Volume { letter: l }), None); }
+        assert_eq!(ctx.decision(VolReadLatencyMs, &Scope::UnknownVolume), None);
+        assert_eq!(ctx.why_unavailable(VolReadLatencyMs), Some(Unusable::Missing(MissingReason::InstanceUnverified)));
+        assert_eq!(ctx.why_unavailable(VolQueueLength), Some(Unusable::Missing(MissingReason::UnknownVolume)));
+    }
+    #[test] fn stale_measurement_is_not_current_and_not_called_missing() {
+        let old = Metric::present(DpcTimePct, 1.0, Scope::System, Source::Pdh("x"), 1_000);
+        let ctx = PulseContext::new(1_000_000, Arc::new(HardwareFacts::default()), vec![old.clone()]);
+        assert_eq!(old.freshness(1_000_000), Freshness::Stale);
+        assert_eq!((old.usable(1_000_000), ctx.decision(DpcTimePct, &Scope::System), ctx.get(DpcTimePct, &Scope::System)), (None, None, None));
+        assert_eq!(ctx.why_unavailable(DpcTimePct), Some(Unusable::Stale));
+        let fresh = PulseContext::new(1_500, Arc::new(HardwareFacts::default()), vec![old]);
+        assert_eq!(fresh.why_unavailable(DpcTimePct), None); // usable now
     }
 }

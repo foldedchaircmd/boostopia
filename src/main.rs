@@ -18,7 +18,9 @@ use boostopia::core::diag::{self, Sample};
 use boostopia::core::instance::{classify_mutex, MutexOutcome};
 use boostopia::core::kv::Kv;
 use boostopia::core::parse;
-use boostopia::core::pulse::{Extras, HardwareFacts, VolumeFacts};
+use boostopia::core::pulse::{Extras, HardwareFacts, Provenance, VolumeFacts};
+use boostopia::core::collect::ReadStatus;
+use boostopia::core::metric::MetricId;
 use boostopia::core::profiles::{self, Game};
 use boostopia::core::shell;
 use exec::{Cmd, TWEAKS};
@@ -383,18 +385,26 @@ fn sample_game() {
         s.prev_cpu_map = cur; s.prev_cpu_ms = now;
         if dt > 0.0 { Some(best as f32) } else { None }
     };
+    // V12.1.5 provenance: read each PDH metric ONCE as Result<value, ReadStatus>; the Sample keeps the value, `why` keeps the cause.
+    let gpid = s.gpid;
+    let rd = |f: &dyn Fn(&Pdh) -> Result<f64, ReadStatus>| -> Result<f64, ReadStatus> { match pdh { Some(p) => f(p), None => Err(ReadStatus::NotOpened) } };
+    let (r_core, r_pr, r_dl, r_dq, r_dw) = (rd(&|p| p.max_core_st()), rd(&|p| p.value_st(p.page_reads)), rd(&|p| p.dvalue_st(p.disk_lat)), rd(&|p| p.dvalue_st(p.disk_q)), rd(&|p| p.dvalue_st(p.disk_wlat)));
+    let (r_gpu, r_dpc, r_int) = (rd(&|p| p.gpu_3d_st(gpid)), rd(&|p| p.value_st(p.dpc)), rd(&|p| p.value_st(p.intr)));
+    let mut why = Provenance::default();
+    for (id, r) in [(MetricId::CpuMaxCorePct, &r_core), (MetricId::PageReadsPerSec, &r_pr), (MetricId::VolReadLatencyMs, &r_dl), (MetricId::VolQueueLength, &r_dq), (MetricId::VolWriteLatencyMs, &r_dw),
+                    (MetricId::ProcGpu3dPct, &r_gpu), (MetricId::DpcTimePct, &r_dpc), (MetricId::InterruptTimePct, &r_int)] { why.note(id, r); }
     let mark = s.mark_next; s.mark_next = false;
     let smp = Sample {
-        t_ms: now - s.started_ms, cpu: s.cpu, max_core: pdh.and_then(|p| p.max_core()).map(|v| v as f32), game_cpu, avail_mb: s.avail_mb,
+        t_ms: now - s.started_ms, cpu: s.cpu, max_core: r_core.ok().map(|v| v as f32), game_cpu, avail_mb: s.avail_mb,
         commit_pct: s.commit.map(|c| (c.0 * 100.0 / c.1.max(0.1)) as f32), game_ws_mb: pm.map(|m| m.ws / 1048576), game_priv_mb: pm.map(|m| m.private / 1048576),
-        page_reads: pdh.and_then(|p| p.value(p.page_reads)).map(|v| v as f32), disk_lat_ms: pdh.and_then(|p| p.dvalue(p.disk_lat)).map(|v| (v * 1000.0) as f32), disk_queue: pdh.and_then(|p| p.dvalue(p.disk_q)).map(|v| v as f32),
-        gpu_util: pdh.and_then(|p| p.gpu_3d(s.gpid)).map(|v| v as f32), game_io_kbs: io_kbs, top_other_cpu: top_other, fg, mark,
+        page_reads: r_pr.ok().map(|v| v as f32), disk_lat_ms: r_dl.ok().map(|v| (v * 1000.0) as f32), disk_queue: r_dq.ok().map(|v| v as f32),
+        gpu_util: r_gpu.ok().map(|v| v as f32), game_io_kbs: io_kbs, top_other_cpu: top_other, fg, mark,
         // V12.1: DPC/interrupt are system-wide PDH percentages; write latency is seconds -> ms like read latency; vol None = unknown drive.
-        dpc_pct: pdh.and_then(|p| p.value(p.dpc)).map(|v| v as f32), int_pct: pdh.and_then(|p| p.value(p.intr)).map(|v| v as f32),
-        disk_write_ms: pdh.and_then(|p| p.dvalue(p.disk_wlat)).map(|v| (v * 1000.0) as f32), vol: if pdh.map_or(false, |p| p.drive_verified() == Some(true)) { s.gdrive } else { None },
+        dpc_pct: r_dpc.ok().map(|v| v as f32), int_pct: r_int.ok().map(|v| v as f32),
+        disk_write_ms: r_dw.ok().map(|v| (v * 1000.0) as f32), vol: if pdh.map_or(false, |p| p.drive_verified() == Some(true)) { s.gdrive } else { None },
     };
     s.ring.push(smp);
-    pulse_snapshot(&smp);
+    pulse_snapshot(&smp, &why);
     s.sess_n += 1;
     if s.sess_n % s.sess_stride == 0 { s.sess.push(smp); if s.sess.len() > 7200 { s.sess = s.sess.iter().step_by(2).copied().collect(); s.sess_stride *= 2; } }
     if opt(O_RECORD) && !s.sess_path.is_empty() { s.sess_buf.push_str(&smp.csv()); s.sess_buf.push('\n'); if s.sess_n % 30 == 0 { flush_session(); } }
@@ -411,14 +421,14 @@ fn pulse_hw(drive: Option<char>) -> HardwareFacts {
 const PULSE_HIST: usize = 30;
 /// Builds the canonical context for this tick from the live readers (Sample + same-tick Mem/Perf + Lists) and keeps a bounded history.
 /// Observation only: nothing here decides or changes anything. Contradictions are logged (max 5 lines per session) for field verification.
-fn pulse_snapshot(smp: &Sample) {
+fn pulse_snapshot(smp: &Sample, why: &Provenance) {
     let s = st();
     let lists = match (s.lists, s.lists_ms.and_then(|t| t.checked_sub(s.started_ms))) {
         (Some(l), Some(t)) => Some((t, l.free_mb << 20, l.standby_mb << 20, l.modified_mb << 20)),
         _ => None,
     };
     let x = Extras { mem_total: s.mem_raw.map(|m| m.0), mem_load_pct: s.mem_raw.map(|m| m.1), commit_used: s.commit_raw.map(|c| c.0), commit_limit: s.commit_raw.map(|c| c.1), lists };
-    let ctx = boostopia::core::pulse::from_live(smp, Some((s.gpid, s.gcreated)), &x, s.pulse_hw.clone());
+    let ctx = boostopia::core::pulse::from_live_with(smp, Some((s.gpid, s.gcreated)), &x, why, s.pulse_hw.clone());
     let c = ctx.contradictions();
     if !c.is_empty() && s.pulse_logged < 5 { s.pulse_logged += 1; log(&format!("pulse: data-quality contradiction at {} s: {:?}", smp.t_ms / 1000, c)); }
     if s.pulse.len() >= PULSE_HIST { s.pulse.pop_front(); }

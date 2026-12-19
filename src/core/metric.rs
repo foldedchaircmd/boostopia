@@ -26,7 +26,13 @@ pub enum Scope {
 pub enum Source { Win32(&'static str), Pdh(&'static str), Registry(&'static str), Derived(&'static str), Legacy(&'static str) }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum MissingReason { NotSupported, AccessDenied, SensorFailed, NotYetSampled, NotApplicable, NotCollected, LegacySentinel, UnknownVolume }
+pub enum MissingReason { NotSupported, AccessDenied, SensorFailed, NotYetSampled, NotApplicable, NotCollected, LegacySentinel, UnknownVolume,
+    /// V12.1.5 provenance: the counter could not be opened / collection or formatted read failed / CStatus not usable / drive instance not confirmed / wildcard counter empty.
+    CounterNotOpened, CollectFailed, InvalidStatus, InstanceUnverified, NoInstances }
+
+/// Why a metric cannot be used for a decision right now: absent (with the recorded cause), expired, or failed validation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unusable { Missing(MissingReason), Stale, Invalid }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Availability { Present, Missing(MissingReason) }
@@ -164,6 +170,14 @@ impl Metric {
             Freshness::Fresh => self.hint,
         }
     }
+    /// None if the metric is usable now; otherwise the specific reason. Stale and Invalid are NOT folded into Missing.
+    pub fn why_unusable(&self, now_ms: u64) -> Option<Unusable> {
+        match (self.quality(now_ms), self.avail) {
+            (Quality::Missing, Availability::Missing(r)) => Some(Unusable::Missing(r)),
+            (Quality::Missing, _) => Some(Unusable::Invalid),
+            (Quality::Invalid, _) => Some(Unusable::Invalid), (Quality::Stale, _) => Some(Unusable::Stale), _ => None,
+        }
+    }
     /// The only way to read a number for decisions: None unless present, valid and not stale.
     pub fn usable(&self, now_ms: u64) -> Option<f64> {
         if self.quality(now_ms) >= Quality::Suspect { self.value } else { None }
@@ -233,5 +247,16 @@ mod tests {
         use MetricId::*;
         for id in [DpcTimePct, InterruptTimePct] { assert_eq!((id.unit(), id.scope_class(), id.range()), (Unit::Percent, "system", (0.0, 100.0))); }
         assert_eq!((VolWriteLatencyMs.unit(), VolWriteLatencyMs.scope_class()), (Unit::Milliseconds, "volume"));
+    }
+    #[test] fn why_unusable_keeps_missing_stale_and_invalid_apart() {
+        let d = Source::Win32("x");
+        let miss = Metric::missing(MetricId::CpuTotalPct, MissingReason::AccessDenied, Scope::System, d, Some(1));
+        assert_eq!(miss.why_unusable(2), Some(Unusable::Missing(MissingReason::AccessDenied)));
+        let bad = Metric::present(MetricId::CpuTotalPct, 250.0, Scope::System, d, 1); // out of range
+        assert_eq!(bad.why_unusable(2), Some(Unusable::Invalid));
+        let old = Metric::present(MetricId::CpuTotalPct, 5.0, Scope::System, d, 1);
+        assert_eq!(old.why_unusable(10_000_000), Some(Unusable::Stale));
+        let zero = Metric::present(MetricId::CpuTotalPct, 0.0, Scope::System, d, 1);
+        assert_eq!((zero.why_unusable(2), zero.usable(2)), (None, Some(0.0))); // a genuine zero is usable
     }
 }
