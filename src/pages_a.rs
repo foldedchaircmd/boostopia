@@ -410,84 +410,67 @@ unsafe fn library_anim_progress() -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+fn library_console_tile_height(card_width: i32) -> i32 {
+    let art_h = ((card_width - 14).max(1) * 9 / 16).clamp(68, 122);
+    art_h + 62
+}
+
 unsafe fn library_tile(dc: HDC, g: &Game, index: usize, x: i32, y: i32, w: i32, h: i32, selected: bool) {
-    // A tiny focus-scale transition makes carousel selection feel like a console UI, without jitter.
+    // Landscape game capsules, like a console selection rail.
     let grow = if selected { (library_anim_progress() * 5.0).round() as i32 } else { 0 };
     let x = x - grow / 2;
     let y = y - grow / 2;
     let w = w + grow;
     let h = h + grow;
     let hovered = hot(x, y, w, h);
-    rrect(dc, x, y, w, h, 9,
+    rrect(dc, x, y, w, h, 10,
         Some(if selected { HAIR_T } else { CARD }),
         Some(if selected { HAIR_D } else if hovered { BORDER_FOCUS } else { BORDER_SUBTLE }));
 
-    let inset = 8;
-    let cover_x = x + inset;
-    let cover_y = y + inset;
-    let cover_w = w - inset * 2;
-    let cover_h = h - 66;
     let id = gamegrid::id_of(g);
+    let art_x = x + 7;
+    let art_y = y + 7;
+    let art_w = w - 14;
+    let art_h = (h - 62).max(1);
     let art_path = library_art_path(g, id);
-    if !art_path.as_deref().map(|path| draw_bitmap(dc, id, path, cover_x, cover_y, cover_w, cover_h)).unwrap_or(false) {
+    if !art_path.as_deref().map(|path| draw_bitmap(dc, id, path, art_x, art_y, art_w, art_h)).unwrap_or(false) {
         let art = gamegrid::tile_art(&g.path);
-        rrect(dc, cover_x, cover_y, cover_w, cover_h, 7, Some(c3(art.base)), None);
-        // Fallback art is intentionally understated; users can replace it with a local BMP cover.
-        dt(
-            dc,
-            cover_x + 4,
-            cover_y + 12,
-            cover_w - 8,
-            cover_h - 32,
-            &gamegrid::monogram(&g.display()),
-            c3(art.ink),
-            F_NUM,
-            5,
-        );
-        rrect(
-            dc,
-            cover_x + cover_w / 2 - 22,
-            cover_y + cover_h - 15,
-            44,
-            3,
-            2,
-            Some(c3(art.accent)),
-            None,
-        );
+        rrect(dc, art_x, art_y, art_w, art_h, 7, Some(c3(art.base)), None);
+        dt(dc, art_x + 8, art_y + 4, art_w - 16, art_h - 8,
+            &gamegrid::monogram(&g.display()), c3(art.ink), F_NUM, 5);
+        accent_strip(dc, art_x + art_w / 2 - 24, art_y + art_h - 8, 48, 3, 4, c3(art.accent));
     }
+    rrect(dc, art_x - 1, art_y - 1, art_w + 2, art_h + 2, 7, None,
+        Some(if selected { BORDER_FOCUS } else { BORDER_SUBTLE }));
 
-    rrect(dc, cover_x - 1, cover_y - 1, cover_w + 2, cover_h + 2, 5, None, Some(BORDER_SUBTLE));
-    // Keep the close/remove affordance separate from the card's selection target.
-    let remove_x = cover_x + cover_w - 29;
-    let remove_y = cover_y + 5;
-    let remove_hovered = hot(remove_x, remove_y, 22, 22);
-    rrect(dc, remove_x, remove_y, 22, 22, 6, Some(BG), Some(if remove_hovered { HAIR_D } else { BORDER_SUBTLE }));
-    dt(dc, remove_x, remove_y, 22, 22, "×", WHITE, F_MID, 5);
-    let title_y = cover_y + cover_h + 7;
-    dt(dc, x + 10, title_y, w - 20, 22, &g.display(), PLUM, F_BOLD, 4);
+    let remove_x = art_x + art_w - 26;
+    let remove_y = art_y + 5;
+    let remove_hovered = hot(remove_x, remove_y, 20, 20);
+    rrect(dc, remove_x, remove_y, 20, 20, 6,
+        Some(BG), Some(if remove_hovered { HAIR_D } else { BORDER_SUBTLE }));
+    dt(dc, remove_x, remove_y, 20, 20, "×", WHITE, F_SMALL, 5);
 
+    let title_y = art_y + art_h + 5;
+    dt(dc, x + 9, title_y, w - 18, 20, &g.display(), PLUM, F_SMALL, 4);
     let source = Launcher::from_source(&g.source);
-    let source_label = source.label();
-    let mut bx = x + 10;
-    let badge_width = (source_label.chars().count() as i32 * 6 + 14).min(w - 30);
-    rrect(dc, bx, title_y + 27, badge_width, 18, 6, Some(launcher_rgb(&g.source)), None);
-    dt(dc, bx, title_y + 27, badge_width, 18, source_label, WHITE, F_TINY, 5);
-    bx += badge_width + 6;
-
-    if !g.auto && bx + 52 < x + w - 8 {
-        badge(dc, bx, title_y + 27, "Auto off", AMBER);
-    }
+    let source_label = match source {
+        Launcher::Steam => "STEAM",
+        Launcher::Epic => "EPIC",
+        Launcher::Gog => "GOG",
+        Launcher::Manual => "MANUAL",
+    };
+    dt(dc, x + 9, title_y + 21, w - 18, 14, source_label,
+        if selected { HAIR_D } else { MUTE }, F_TINY, 4);
     hit(x, y, w, h, Act::SelGame(id));
-    hit(remove_x, remove_y, 22, 22, Act::RemoveGame(index));
-    // Register selection first, then the close button wins its overlapping hit region.
-    let _ = selected;
+    hit(remove_x, remove_y, 20, 20, Act::RemoveGame(index));
 }
 
 unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &St) -> i32 {
-    let columns = if w >= 900 { 3 } else { 2 };
+    let columns: usize = if w >= 900 { 3 } else { 2 };
     let gap = 10;
     let inner = w - 24;
-    let cell_w = ((inner - gap * (columns - 1)) / columns).max(1);
+    let columns_i32 = columns as i32;
+    let cell_w = ((inner - gap * (columns_i32 - 1)) / columns_i32).max(1);
     let row_h = 58;
     let options: [(usize, &str, &str); 6] = [
         (O_POWER, "High-performance plan", "Restored after play"),
@@ -540,7 +523,7 @@ unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &St) -> 
 }
 
 unsafe fn draw_selected_game_panel(dc: HDC, x: i32, y: i32, w: i32, g: &Game, index: usize, user: &str) -> i32 {
-    let columns = if w >= 620 { 2 } else { 1 };
+    let columns: usize = if w >= 620 { 2 } else { 1 };
     let gap = 8;
     let options: [(&str, u8); 5] = [
         ("Auto-boost this game", 0),
@@ -549,7 +532,8 @@ unsafe fn draw_selected_game_panel(dc: HDC, x: i32, y: i32, w: i32, g: &Game, in
         ("Lower background priority", 3),
         ("Save crash dumps", 4),
     ];
-    let cell_w = ((w - 32 - gap * (columns - 1)) / columns).max(1);
+    let columns_i32 = columns as i32;
+    let cell_w = ((w - 32 - gap * (columns_i32 - 1)) / columns_i32).max(1);
     let rows = options.len().div_ceil(columns);
     let row_h = 34;
     let h = 64 + rows as i32 * (row_h + 6) + 16;
@@ -671,7 +655,7 @@ pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
         let id = gamegrid::id_of(game);
         let source = Launcher::from_source(&game.source);
         let source_label = source.label();
-        let art_w = if gw < 620 { 158 } else if gw < 900 { 198 } else { 238 };
+        let art_w = if gw < 620 { 176 } else if gw < 900 { 278 } else { (gw * 38 / 100).clamp(320, 460) };
         let art_h = hero_h - 28;
         let progress = library_anim_progress();
         let scale = 0.94 + 0.06 * progress;
@@ -761,7 +745,7 @@ pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
     } else {
         const CARD_GAP: i32 = 12;
         let slots = boostopia::core::shell::columns_for_width(
-            gw, 116, CARD_GAP, s.layout.breakpoint.max_shelf_columns()
+            gw, 150, CARD_GAP, s.layout.breakpoint.max_shelf_columns()
         ).count;
         s.library_page_size = slots.max(1);
         s.library_offset = s.library_offset.min(s.games.len().saturating_sub(slots));
@@ -775,10 +759,10 @@ pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
         let start = s.library_offset;
         let count = s.games.len().saturating_sub(start).min(slots);
         let shelf = boostopia::core::shell::shelf_for(
-            gw, count, 116, 170, CARD_GAP, s.layout.breakpoint.max_shelf_columns()
+            gw, count, 150, 220, CARD_GAP, s.layout.breakpoint.max_shelf_columns()
         );
         let card_w = shelf.item_width;
-        let card_h = gamegrid::library_tile_height(card_w);
+        let card_h = library_console_tile_height(card_w);
         for offset in 0..shelf.count {
             let index = start + offset;
             let x = gx + shelf.x_offset + offset as i32 * (card_w + CARD_GAP);

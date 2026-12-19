@@ -894,8 +894,9 @@ pub unsafe fn draw_all(dc: HDC) {
         let track = (l.nav_bottom - l.nav_top).max(1);
         let thumb = (track * track / (track + nav_max)).max(24);
         let top = l.nav_top + s.nav_scroll * (track - thumb).max(0) / nav_max;
-        fillr(dc, l.sidebar_w - 10, l.nav_top, 2, track, BORDER_SUBTLE);
-        fillr(dc, l.sidebar_w - 10, top, 2, thumb, HAIR_D);
+        let nav_scrollbar_x = 14 + (l.sidebar_w - 40).min(300).max(150) + 8;
+        fillr(dc, nav_scrollbar_x, l.nav_top, 2, track, BORDER_SUBTLE);
+        fillr(dc, nav_scrollbar_x, top, 2, thumb, HAIR_D);
     }
     // Existing pages still render through the same owner-drawn dispatch and hit-test path.
     let saved = SaveDC(dc);
