@@ -1,55 +1,53 @@
 # BOOSTOPIA — NEXT CHAT HANDOFF
 Generated: 2026-12-19
-Purpose: Current implementation handoff. This file is a snapshot; fetch the live branch before editing.
+Purpose: Current implementation handoff. Fetch live branch before editing.
 
 ## 0. Current status at a glance
 
 - Repository: https://github.com/foldedchaircmd/boostopia
 - Working branch: `session2-provenance`
-- Latest source implementation commit: `a7999b651207e6d367848b9344c8d241699511ae`
-- Latest branch tip after handoff/config update: read the live branch head before editing.
-- Main HEAD: `f810f9b5e784d7ef2541d8c951dfbaf08398ff34` (untouched)
+- Latest source implementation: `0232c127367cd70a9bb5668b6dd5fd5a2d7d3a4b`
+- Latest branch tip: fetch remote HEAD before editing (handoff/config commits may follow this source commit).
+- Main HEAD: `f810f9b5e784d7ef2541d8c951dfbaf08398ff34` (untouched).
 - Cargo package version: 1.0.0.
-- Latest UI milestone: Session 11.2 continuation — responsive shell foundation, Game Library multi-column shelf and bunny navigation accent.
-- Latest verified CI run: see current workflow for source commit `a7999b651207e6d367848b9344c8d241699511ae` (pending at handoff update).
-- Linux library test baseline: 184 expected (180 after responsive-shell tests, +3 shelf tests, +1 final-page navigation test).
+- Latest milestone: Session 11.4 — local Steam artwork display (Steam App-ID resolver + WIC JPEG/PNG + GDI cache).
+- Latest verified CI: [windows-build run #50452568050](https://github.com/foldedchaircmd/boostopia/actions/runs/50452568050) — SUCCESS.
+- Linux library tests: **190 passed**.
+- Windows cargo check, release build, PE inspection, packaging and upload: passed.
 - Native Windows visual QA: NOT YET DONE.
 
-Boostopia is a native Rust/Win32/GDI Windows x64 gaming optimization utility. Keep it native, local-first and lightweight. A successful Linux-hosted Windows cross-build does not prove native rendering.
+Boostopia remains a native Rust/Win32/GDI Windows application. Do not treat cross-build success as native runtime validation.
 
 ### Latest Windows artifact
 
-Download:
-https://github.com/foldedchaircmd/boostopia/actions/runs/50449493598/artifacts/17293662962
+https://github.com/foldedchaircmd/boostopia/actions/runs/50452568050/artifacts/17294758262
 
-- Artifact ID: 17293662962
-- ZIP SHA-256: 9bd30f7eee9e9bd8c81c5a485df2cc70638136245aa1b8867f814c4f93ffe67b
-- boostopia.exe SHA-256: 00f4d6221ce9214db583e39be571ce40797b2f51939feecff88a75532e1961ee
-- Size: 557,907 bytes
-- Expires: 2027-01-02T05:34:48Z
+- Artifact ID: 17294758262
+- Size: 564,357 bytes
+- ZIP SHA-256: `2a3c900830717a197ca43f49b41335743665cdf2560cffd1af7db5a114f87462`
+- Executable SHA-256: `e32287b63c673facee32759ac19dabaed58315af18460a467b42314579d061e7`
+- Expiry: 2027-01-02T06:09:20Z
 
-Fetch the live `session2-provenance` HEAD before modifying anything. Read this file and `SESSION_HANDOFF.md`.
+### Session 11.4 implementation summary
 
----
+- The Game Library now tries a user-selected BMP cover first, followed by local Steam App-ID artwork, then monogram.
+- Local Steam lookup reads the existing Steam registry path and additional library folders; exact App ID only; offline-only.
+- Local Steam portrait/header/hero JPEG/PNG images are decoded through Windows Imaging Component and displayed through cached GDI DIB sections with alpha blending.
+- Manual BMP still uses LoadImageW.
+- Cache entries include source path + file metadata stamp and release old HBITMAPs on invalidation.
+- No added Cargo dependencies.
+- Epic artwork, manual PNG/JPEG picker, executable icon fallback and icon-family refinement are not implemented.
+- WIC decode currently occurs on first paint; measure perceived blocking with a large library.
+- Ask the user for sample filenames from their own Steam `appcache/librarycache` if artwork fails to appear; do not request the whole cache or private data.
 
-## Latest update — Game Library toolbar, shelf sizing, and final-page navigation
+### Next steps
 
-Implementation commits: `ccba8c163674e565c5e67e8619fcfe11a24fb015`, `98d6a96eea60b9341149e0110de9bf84daba85bd`, `a933c6d0534dc0ab034db392c3cb363371a07b96`, and `a7999b651207e6d367848b9344c8d241699511ae`.
-
-- Full content width is no longer capped at 1080px.
-- Added Compact / Standard / Wide / UltraWide breakpoints and reusable responsive column geometry.
-- Older pages still use a centered compatibility canvas; do not claim every page has completed responsive reflow.
-- Game Library uses the full responsive content width, sizes cover cards according to the actual game count, centers short rows, and displays up to 8 cards based on viewport class.
-- Navigation semantic icons use a shared subtle bunny-ear motif.
-- Tests: 184 expected after latest shelf/paging tests. Source commit `a933c6d` previously passed Windows cross-build; current latest source requires CI rerun.
-- Native fullscreen, DPI, icon and layout review still requires the user to run the build and share screenshots.
-
-Next steps:
-1. Verify CI for `a7999b651207e6d367848b9344c8d241699511ae`.
-2. Run the latest artifact natively; check 920x640, 1024x700, 1240x720, 1440x900, 1920x1080 and 2560x1440 where available.
-3. Implement local Steam/Epic artwork discovery and WIC PNG/JPEG decoding after reviewing manifest/profile matching and GDI/COM lifetime behavior.
-4. Migrate Overview, Live Session, Diagnostics and Black Box from the compatibility canvas to width-aware layouts.
-5. Keep work on `session2-provenance`; `main` is not a target.
+1. User runs artifact; verify actual Steam covers render and inspect filename patterns in their local librarycache.
+2. If Steam formats differ, extend the resolver with exact App-ID matching and tests.
+3. If first-paint decode causes blocking, move image decoding to a worker while keeping GDI handle creation/use on the UI thread or with correctly synchronized ownership.
+4. Add executable-icon fallback and Epic local artwork in separate tested stages.
+5. Refine the icon family and continue compact-window/Overview responsive QA.
+6. Keep work on `session2-provenance`; never change `main`.
 
 ## 1. User intent, product direction and working arrangement
 

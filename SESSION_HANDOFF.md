@@ -694,3 +694,44 @@ Do not claim native visual acceptance until screenshots from the actual Windows 
 - Cache entries now carry source path and file metadata stamp; source replacement or modification invalidates the previous HBITMAP. Failed-load results are tied to the specific source path/stamp.
 - Steam artwork paths are resolved once per game and refreshed when the user explicitly rescans libraries. Manual covers always take precedence.
 - Native Windows visual QA remains pending; verify actual file naming patterns on the user's Steam installation.
+
+
+---
+
+## Session 11.4 — Steam artwork display integration (CI passed; native visual QA pending)
+
+### Implementation
+- Integrated the existing `src/core/steamart.rs` offline App-ID artwork resolver into Game Library card rendering.
+- Artwork priority is now: user-selected BMP in `%LOCALAPPDATA%\\Boostopia\\artwork`, then automatically resolved local Steam artwork, then existing monogram fallback.
+- Steam lookup uses `steam:<appid>` source metadata, the locally registered Steam install root and paths parsed from `steamapps/libraryfolders.vdf`. It does not use game-name matching and makes no network requests.
+- Lookup supports the existing resolver's flat App-ID filenames and one-level hashed subfolder layout; variant preference is portrait library capsule, header, then hero. It does not use logos.
+- Added `src/wic.rs` with a small direct Windows Imaging Component COM decoder for local JPEG/PNG files. It converts to bounded top-down 32bpp premultiplied BGRA, which is copied into a cached GDI DIB section and drawn with `AlphaBlend`.
+- Existing BMP custom-cover loading continues through `LoadImageW` and `StretchBlt`.
+- Artwork bitmap cache now records path and file stamp, so a path change/file replacement invalidates the previous bitmap and cached failures are not pinned only to game identity.
+- Explicit Scan Libraries clears the Steam artwork association map. Removing a game and replacing a manual cover safely clear the cached HBITMAP.
+- No Cargo dependencies or Cargo.lock changes. No networking or online artwork services.
+
+### Build verification
+- Source implementation/fix commit: `0232c127367cd70a9bb5668b6dd5fd5a2d7d3a4b`.
+- Previous failed compile attempt: `f257f423cacfcb08d705068d9b6547fccc9e9e6b`; Windows compiler diagnostics exposed the nested cache struct placement, Windows GDI failure sentinel name and path separator replacement. These were fixed in `0232c127`.
+- Workflow: [windows-build run #50452568050](https://github.com/foldedchaircmd/boostopia/actions/runs/50452568050) — **SUCCESS**.
+- Linux library tests: **190 passed, 0 failed, 0 ignored**.
+- Windows `cargo check` for `x86_64-pc-windows-gnullvm`: passed.
+- Windows release build: passed.
+- PE inspection: `boostopia.exe` verified as PE32+ AMD64.
+- No non-system runtime DLLs were required; `MSIMG32.dll` and `OLE32.dll` are Windows system imports and are not shipped.
+- Package checksums: `BUILD_INFO.txt`, `IMPORTS.txt`, `boostopia.exe` all reported OK.
+- ZIP: `Boostopia-0232c127-windows-x64-gnullvm.zip`, SHA-256 `2a3c900830717a197ca43f49b41335743665cdf2560cffd1af7db5a114f87462`.
+- EXE SHA-256: `e32287b63c673facee32759ac19dabaed58315af18460a467b42314579d061e7`.
+- BUILD_INFO.txt SHA-256: `93a0a6d3a89b0bf5f40bb51329689bc81886c7be1cbd4fad871f955bcd87443e`.
+- IMPORTS.txt SHA-256: `cac8e8553b3df4fcd15521a47e1b6ee4a9946627e2ed62cc677719ed0f344eaf`.
+- GitHub artifact: [boostopia-windows-x64-gnullvm, ID 17294758262](https://github.com/foldedchaircmd/boostopia/actions/runs/50452568050/artifacts/17294758262), 564,357 bytes; artifact ZIP digest `10c67d204acf31ad8eab5c51f2666363f4340a54f598da2ae2219924c43d901b`; expires `2027-01-02T06:09:20Z`.
+- Toolchain remained Rust 1.100.1 and pinned LLVM-MinGW 20260616.
+
+### Limitations / native QA
+- This is a Linux-hosted Windows cross-build, not proof of native WIC decoding or correct visual rendering on the user's PC.
+- Steam filename variants are based on the current resolver assumptions. The user's real `Steam\\appcache\\librarycache` filenames have not yet been inspected; if covers are missing, ask for a directory listing/sample filenames (filenames only; no personal data) and extend the resolver with exact App-ID patterns.
+- PNG/JPEG decoding is connected for files returned by the resolver. Epic artwork discovery is not implemented. Manual Choose Cover still accepts BMP only.
+- Executable icon fallback is not implemented; when custom or Steam art is unavailable, the generated monogram remains.
+- WIC decode currently occurs on first paint for a given image on the UI thread; test startup/scroll responsiveness with a large library and consider moving decode to a worker if perceptible blocking occurs.
+- Native QA is pending: run the artifact on Windows and check several Steam games with local cached art, custom BMP precedence, missing/corrupt images, scrolling, DPI changes, repeated navigation, and GDI handle stability. Do not mark Steam artwork fully accepted until actual covers render on the user's installation.
