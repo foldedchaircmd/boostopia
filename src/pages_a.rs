@@ -9,40 +9,6 @@ use boostopia::core::parse::redact;
 use boostopia::core::profiles::Game;
 use windows_sys::Win32::Graphics::Gdi::HDC;
 
-unsafe fn stat(dc: HDC, x: i32, y: i32, label: &str, pct: Option<u32>, sub: &str) {
-    card(dc, x, y, 228, 100);
-    dt(dc, x + 16, y + 8, 200, 20, label, MUTE, F_SMALL, 4);
-    match pct {
-        Some(p) => {
-            dt(
-                dc,
-                x + 16,
-                y + 26,
-                200,
-                44,
-                &format!("{}%", p),
-                if p < 88 { PLUM } else { HAT },
-                F_NUM,
-                4,
-            );
-            rrect(dc, x + 16, y + 88, 196, 6, 3, Some(LINE), None);
-            if p > 2 {
-                rrect(
-                    dc,
-                    x + 16,
-                    y + 88,
-                    (p.min(100) as i32 * 196) / 100,
-                    6,
-                    3,
-                    Some(level(p)),
-                    None,
-                );
-            }
-        }
-        None => dt(dc, x + 16, y + 26, 200, 44, "n/a", MUTE, F_NUM, 4),
-    }
-    dt(dc, x + 16, y + 68, 200, 18, sub, MUTE, F_SMALL, 4);
-}
 pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
     let s = st();
     let now = windows_sys::Win32::System::SystemInformation::GetTickCount64();
@@ -392,7 +358,6 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
 // the original page mapping. Hit rectangles are registered from the same rectangles that are drawn.
 
 /// Name + path block at the top of the selected game's panel.
-const DETAIL_HEAD: i32 = 56;
 /// Height of the selected game's panel: header, five toggles, optional "Open folder" row.
 fn library_art_path(id: u64) -> String {
     format!("{}\\artwork\\{:016x}.bmp", crate::win::data_dir(), id)
@@ -706,20 +671,20 @@ pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
         button(dc, right_x + 230, right_y + 150, 142, 34, "Scan libraries", K::Soft, Act::ScanGames);
         right_y += 276;
     } else {
-        const card_gap: i32 = 12;
-        let visible = ((right_w + card_gap) / (166 + card_gap)).clamp(1, 4) as usize;
+        const CARD_GAP: i32 = 12;
+        let visible = ((right_w + CARD_GAP) / (166 + CARD_GAP)).clamp(1, 4) as usize;
         s.library_page_size = visible;
         let max_start = s.games.len().saturating_sub(visible);
         s.library_offset = s.library_offset.min(max_start);
         let start = s.library_offset;
         let end = (start + visible).min(s.games.len());
-        let card_w = (right_w - (visible as i32 - 1) * card_gap) / visible as i32;
+        let card_w = (right_w - (visible as i32 - 1) * CARD_GAP) / visible as i32;
         let cover_h = ((card_w * 13) / 10).clamp(166, 216);
         let card_h = cover_h + 66;
         for index in start..end {
             let game = &s.games[index];
             let col = (index - start) as i32;
-            let x = right_x + col * (card_w + card_gap);
+            let x = right_x + col * (card_w + CARD_GAP);
             if right_y + card_h <= top || right_y >= bottom {
                 continue;
             }
