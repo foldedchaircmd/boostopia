@@ -218,7 +218,7 @@ pub fn nav_height(collapsed_groups: u8, compact: bool) -> i32 {
             current = Some(item.group);
         }
         if collapsed_groups & (1 << item.group as u8) == 0 {
-            height += if compact { 34 } else { NAV_ITEM_H };
+            height += NAV_ITEM_H;
         }
     }
     height
