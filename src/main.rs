@@ -1055,7 +1055,7 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             let s = st();
             let x = pt.x * 96 / s.dpi.max(1); let y = pt.y * 96 / s.dpi.max(1);
             if x < s.layout.sidebar_w && y >= s.layout.nav_top && y < s.layout.nav_bottom {
-                let nav_max = shell::nav_scroll_max(s.layout, s.nav_collapsed);
+                let nav_max = shell::nav_scroll_max(s.layout, 0);
                 s.nav_scroll = (s.nav_scroll - delta).clamp(0, nav_max);
             } else {
                 let pg = if s.welcome { P_WELCOME } else { s.page };
