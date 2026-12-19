@@ -63,7 +63,7 @@ Boostopia does not change thresholds in your game, edit game files, or claim a s
 
 **Restore normal** ends the boost and puts temporary changes back. Changes are identity-checked, so only the process Boostopia boosted is touched. Every system change is written to the **Change Journal** before it happens, and **Undo everything** restores a value only if it still holds what Boostopia wrote.
 
-When you press **Restore normal** while the game is still running, Boostopia temporarily holds back automatic boosting for that exact process (PID plus process creation time). Your global and per-game Auto-Boost settings remain enabled. When that process exits, a later launch can be boosted normally. An explicit **Boost now** request for that same process overrides the hold.
+When you press **Restore normal** while a game is running, Boostopia holds back automatic boosting for that exact process (PID plus process creation time). Holds are saved locally, so restarting Boostopia does not immediately re-boost a still-running process. Each restored process has its own hold; a separate process using the same executable is treated independently. Your global and per-game Auto-Boost settings remain enabled. Once the held process exits (or its PID is reused), the hold is removed and a later launch can be boosted normally. An explicit **Boost now** request clears the matching hold only after that process successfully starts a new boost.
 
 If you close Boostopia with the window's X button and "Close button minimizes to tray" is off, it restores temporary changes and quits. If a Windows permission prompt for the restore is declined, remaining entries stay in the journal so you can undo them later.
 
