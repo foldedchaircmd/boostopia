@@ -669,95 +669,18 @@ unsafe fn nav_circle(dc: HDC, x: i32, y: i32, radius: i32, color: u32) {
     DeleteObject(pen);
 }
 
-/// Small native vector glyphs for the fixed navigation rail; each shape remains page-specific.
+/// Antialiased Windows system glyphs, replacing jagged hand-built polyline icons.
 unsafe fn draw_nav_icon(dc: HDC, page: usize, x: i32, y: i32, color: u32) {
-    match page {
-        // Overview — home / system hub.
-        0 => {
-            nav_poly(dc, x, y, [(3, 11), (12, 3), (21, 11), (21, 21), (3, 21), (3, 11)], color);
-            nav_poly(dc, x, y, [(9, 21), (9, 14), (15, 14), (15, 21)], color);
-        }
-        // Game Library — controller.
-        1 => {
-            nav_poly(dc, x, y, [(3, 9), (5, 6), (19, 6), (21, 9), (22, 16), (18, 20), (14, 17), (10, 17), (6, 20), (2, 16), (3, 9)], color);
-            nav_poly(dc, x, y, [(6, 11), (10, 11)], color);
-            nav_poly(dc, x, y, [(8, 9), (8, 13)], color);
-            nav_circle(dc, x + 15, y + 9, 1, color);
-            nav_circle(dc, x + 18, y + 12, 1, color);
-        }
-        // Live Session — monitor with a live trace.
-        2 => {
-            nav_poly(dc, x, y, [(3, 4), (21, 4), (21, 17), (3, 17), (3, 4)], color);
-            nav_poly(dc, x, y, [(7, 21), (17, 21)], color);
-            nav_poly(dc, x, y, [(12, 17), (12, 21)], color);
-            nav_poly(dc, x, y, [(5, 11), (8, 11), (10, 7), (13, 14), (16, 9), (19, 9)], color);
-        }
-        // Diagnostics — magnifier and finding marker.
-        6 => {
-            nav_circle(dc, x + 3, y + 2, 7, color);
-            nav_poly(dc, x, y, [(15, 16), (21, 22)], color);
-            nav_poly(dc, x, y, [(8, 11), (10, 13), (14, 8)], color);
-        }
-        // Tweaks — adjustable sliders.
-        4 => {
-            nav_poly(dc, x, y, [(3, 6), (21, 6)], color);
-            nav_poly(dc, x, y, [(3, 12), (21, 12)], color);
-            nav_poly(dc, x, y, [(3, 18), (21, 18)], color);
-            nav_circle(dc, x + 6, y + 3, 3, color);
-            nav_circle(dc, x + 14, y + 9, 3, color);
-            nav_circle(dc, x + 9, y + 15, 3, color);
-        }
-        // Maintenance — wrench.
-        3 => {
-            nav_poly(dc, x, y, [(5, 4), (9, 8), (7, 11), (4, 8), (3, 5), (5, 4)], color);
-            nav_poly(dc, x, y, [(8, 10), (18, 20), (21, 17), (11, 7)], color);
-            nav_circle(dc, x + 16, y + 15, 2, color);
-        }
-        // PC & Hardware — processor.
-        7 => {
-            nav_poly(dc, x, y, [(6, 6), (18, 6), (18, 18), (6, 18), (6, 6)], color);
-            nav_poly(dc, x, y, [(9, 9), (15, 9), (15, 15), (9, 15), (9, 9)], color);
-            nav_poly(dc, x, y, [(9, 2), (9, 6)], color);
-            nav_poly(dc, x, y, [(15, 2), (15, 6)], color);
-            nav_poly(dc, x, y, [(9, 18), (9, 22)], color);
-            nav_poly(dc, x, y, [(15, 18), (15, 22)], color);
-            nav_poly(dc, x, y, [(2, 9), (6, 9)], color);
-            nav_poly(dc, x, y, [(2, 15), (6, 15)], color);
-            nav_poly(dc, x, y, [(18, 9), (22, 9)], color);
-            nav_poly(dc, x, y, [(18, 15), (22, 15)], color);
-        }
-        // Startup & Apps — launch arrow.
-        5 => {
-            nav_poly(dc, x, y, [(4, 19), (7, 11), (15, 3), (20, 2), (19, 7), (11, 15), (4, 19)], color);
-            nav_poly(dc, x, y, [(7, 17), (5, 21), (10, 19)], color);
-            nav_circle(dc, x + 12, y + 6, 2, color);
-        }
-        // Change Journal — document and entries.
-        8 => {
-            nav_poly(dc, x, y, [(5, 3), (15, 3), (20, 8), (20, 21), (5, 21), (5, 3)], color);
-            nav_poly(dc, x, y, [(15, 3), (15, 8), (20, 8)], color);
-            nav_poly(dc, x, y, [(8, 12), (17, 12)], color);
-            nav_poly(dc, x, y, [(8, 16), (17, 16)], color);
-        }
-        // Settings — gear-like ring with hub.
-        9 => {
-            nav_circle(dc, x + 6, y + 6, 6, color);
-            nav_circle(dc, x + 10, y + 10, 2, color);
-            nav_poly(dc, x, y, [(12, 1), (12, 5)], color);
-            nav_poly(dc, x, y, [(12, 19), (12, 23)], color);
-            nav_poly(dc, x, y, [(1, 12), (5, 12)], color);
-            nav_poly(dc, x, y, [(19, 12), (23, 12)], color);
-        }
-        // Appearance — palette.
-        10 => {
-            nav_circle(dc, x + 2, y + 2, 9, color);
-            nav_circle(dc, x + 6, y + 6, 1, color);
-            nav_circle(dc, x + 11, y + 5, 1, color);
-            nav_circle(dc, x + 13, y + 10, 1, color);
-            nav_poly(dc, x, y, [(16, 14), (19, 14), (21, 12)], color);
-        }
-        _ => nav_circle(dc, x + 6, y + 6, 6, color),
-    }
+    let glyph = match page {
+        0 => 0xE80F, 1 => 0xE7FC, 2 => 0xE9D9, 3 => 0xE90F,
+        4 => 0xE9D9, 5 => 0xE7B8, 6 => 0xE721, 7 => 0xE7F4,
+        8 => 0xE8A5, 9 => 0xE713, 10 => 0xE790, _ => 0xE10F,
+    };
+    let text = [glyph as u16, 0];
+    SelectObject(dc, st().fonts[7]);
+    SetTextColor(dc, col(color, true));
+    let mut rect = RECT { left: d(rx(x)), top: d(y), right: d(rx(x + 24)), bottom: d(y + 24) };
+    DrawTextW(dc, text.as_ptr(), 1, &mut rect, 0x1 | 0x4 | 0x20 | 0x800 | 0x8000);
 }
 
 /// Draw Reisen only in the Overview hero; sidebar and app icon use the lunar brand mark.
@@ -827,18 +750,8 @@ pub unsafe fn draw_all(dc: HDC) {
     dt(dc, title_x, 6, 460, 27, &page_title.to_uppercase(), PLUM, F_TITLE, 4);
     dt(dc, title_x, 32, subtitle_w.max(100), 17, &subtitle, MUTE, F_SMALL, 4);
 
-    if s.boosted {
-        let mut right = l.client_w - 12;
-        button(dc, right - 126, 10, 114, 36, "Restore", K::Hat, Act::Restore);
-        right -= 134;
-        if s.browsers_open && opt(O_CLOSEB) {
-            button(dc, right - 132, 10, 124, 36, "Close browsers", K::Soft, Act::CloseBrowsers);
-            right -= 142;
-        }
-        button(dc, right - 94, 10, 86, 36, "Mark lag", K::Ghost, Act::MarkLag);
-    } else {
-        button(dc, l.client_w - 146, 10, 132, 36, "Boost now", K::Fill, Act::Boost);
-    }
+    // Session actions are consolidated in the persistent bottom dock.
+
 
     // Labeled navigation follows the broad, editorial side-panel layout.
     let nav_max = shell::nav_scroll_max(l, 0);
@@ -932,37 +845,29 @@ pub unsafe fn draw_all(dc: HDC) {
         fillr(dc, bar_x, l.content_y + s.scroll[pg] * (view - thumb) / max_scroll.max(1), 3, thumb, HAIR_D);
     }
 
-    // Full-width footer shelf echoes the angled action strip in the chosen wireframe.
-    fillr(dc, 0, l.footer_y, l.client_w, l.client_h - l.footer_y, BG);
+    // Persistent console-style session dock: status and useful actions, not duplicate navigation.
+    fillr(dc, 0, l.footer_y, l.client_w, l.client_h - l.footer_y, CARD);
     fillr(dc, 0, l.footer_y, l.client_w, 1, BORDER_SUBTLE);
     let footer_h = (l.client_h - l.footer_y - 14).max(40);
     let footer_y = l.footer_y + 7;
-    let tile_w = if l.client_w < 960 { 112 } else { 142 };
-    let tile_gap = 8;
-    for (i, (label, page)) in [("OVERVIEW", 0usize), ("GAME LIBRARY", 1usize), ("LIVE SESSION", 2usize)].iter().enumerate() {
-        let x = 18 + i as i32 * (tile_w + tile_gap);
-        let active = !s.welcome && s.page == *page;
-        poly(dc, &[(x + 12, footer_y), (x + tile_w, footer_y),
-            (x + tile_w - 12, footer_y + footer_h), (x, footer_y + footer_h)],
-            Some(if active { HAIR_T } else { SURFACE_ALT }), None);
-        draw_nav_icon(dc, *page, x + 14, footer_y + (footer_h - 24) / 2, if active { HAIR_D } else { MUTE });
-        dt(dc, x + 46, footer_y, tile_w - 52, footer_h, label,
-            if active { PLUM } else { MUTE }, F_TINY, 4);
-        hit(x, footer_y, tile_w, footer_h, Act::Tab(*page));
-    }
-    let action_w = if l.client_w < 960 { 124 } else { 144 };
-    let action_x = l.client_w - action_w - 20;
-    button(dc, action_x, footer_y + (footer_h - 34) / 2, action_w, 34,
-        if s.boosted { "RESTORE" } else { "BOOST NOW" },
-        if s.boosted { K::Hat } else { K::Fill },
-        if s.boosted { Act::Restore } else { Act::Boost });
-    let state_x = 18 + 3 * (tile_w + tile_gap);
-    let state_w = (action_x - state_x - 12).max(40);
-    if state_w >= 110 {
-        rrect(dc, state_x, footer_y + (footer_h - 24) / 2, 10, 10, 5,
-            Some(if s.elevated { OK } else { MUTE }), None);
-        dt(dc, state_x + 18, footer_y, state_w - 18, footer_h,
-            if s.elevated { "ADMINISTRATOR" } else { "LOCAL SESSION" }, MUTE, F_TINY, 4);
+    let mid_y = footer_y + (footer_h - 30) / 2;
+    rrect(dc, 22, mid_y + 10, 10, 10, 5, Some(if s.boosted { OK } else { MUTE }), None);
+    dt(dc, 42, footer_y + 1, 150, 16, "SESSION DOCK", MUTE, F_TINY, 4);
+    let state = if s.boosted {
+        format!("PLAYING  ·  {}", s.gname)
+    } else if s.games.is_empty() {
+        "READY  ·  NO GAMES CONFIGURED".to_string()
+    } else {
+        format!("READY  ·  {} GAMES IN LIBRARY", s.games.len())
+    };
+    let action_area = if s.boosted { 258 } else { 142 };
+    dt(dc, 42, footer_y + 17, (l.client_w - action_area - 70).max(100), 18,
+        &state, if s.boosted { PLUM } else { MUTE }, F_SMALL, 4);
+    if s.boosted {
+        button(dc, l.client_w - 264, mid_y, 112, 32, "MARK LAG", K::Soft, Act::MarkLag);
+        button(dc, l.client_w - 140, mid_y, 120, 32, "RESTORE", K::Hat, Act::Restore);
+    } else {
+        button(dc, l.client_w - 140, mid_y, 120, 32, "BOOST NOW", K::Fill, Act::Boost);
     }
 }
 
@@ -1028,6 +933,7 @@ pub unsafe fn apply_size(_resize: bool) {
         font(metrics.font_display, 650, "Bahnschrift SemiCondensed"),
         font(17, 600, "Segoe UI Semibold"),
         font(metrics.font_tiny, 400, "Segoe UI"),
+        font(22, 400, "Segoe MDL2 Assets"),
     ];
     if s.brand_icon != 0 {
         DestroyIcon(s.brand_icon);

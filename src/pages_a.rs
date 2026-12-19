@@ -62,9 +62,7 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
         (gx + gw - 2, y + hero_h - 2),
         (art_x - 2, y + hero_h - 2),
     ], Some(HAIR_T), None);
-    // The moon is deliberately beside the portrait, not behind or underneath it.
-    let moon_x = art_x + 22;
-    crescent(dc, moon_x, y + 65, 18, MOON, HAIR_T);
+    // The portrait is the sole decorative element in the empty-session banner.
     if cfg(3) == 1 {
         let mascot_size = (art_w - 48).clamp(72, 100);
         let mascot_x = gx + gw - mascot_size - 5;
@@ -376,7 +374,9 @@ unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &St) -> 
     let detect_x = auto_x + auto_w + 18;
     dt(dc, detect_x, auto_y - 2, 105, 16, "DETECT WHEN", MUTE, F_TINY, 4);
     let chips_w = (x + w - 14 - detect_x).max(120);
-    chips(dc, detect_x, auto_y + 16, chips_w, &["Running", "In front"],
+    // Give both choices a bounded intrinsic width so the second can never be pushed off-panel.
+    let detect_chip_w = ((chips_w - 6) / 2).clamp(84, 116);
+    chips(dc, detect_x, auto_y + 16, detect_chip_w, &["Running", "In front"],
         opt(O_FOCUS) as usize, |i| Act::Focus(i == 1));
 
     for (i, (opt_id, label, desc)) in options.iter().enumerate() {
