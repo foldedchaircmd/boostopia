@@ -451,7 +451,6 @@ unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &St) -> 
         MUTE,
         F_TINY,
     );
-    draw_mascot(dc, x + w - 68, y + 6, 56);
 
     let auto_y = y + 82;
     rrect(dc, x + 12, auto_y, w - 24, 64, 8, Some(HAIR_T), Some(LINE));

@@ -576,3 +576,8 @@ Main must remain unchanged.
 - ChatGPT follow-up source commit: `a7999b651207e6d367848b9344c8d241699511ae`; final partial shelf pages are centered using actual remaining item count, and navigation advances between non-overlapping page boundaries. Added one test for 9/12-game partial-page behavior, stale offsets and empty libraries.
 - Expected test baseline is now 184. Latest Windows artifact from pre-follow-up shelf source is not proof for this final change; wait for the new workflow.
 - Not done: Steam/Epic artwork discovery, PNG/JPEG WIC, icon refinement beyond current bunny accent, compact-panel fixes and Overview redesign.
+
+## Next after 11.4 partial
+1. Wire `steamart::resolve` into ui.rs artwork loading (resolve once off the paint path, store path, key cache by `cache_key`, free HBITMAPs on key change).
+2. Add WIC decode (CoInitializeEx, IWICImagingFactory, convert to 32bpp BGRA DIBSection, AlphaBlend) so JPEG/PNG load. Steam root: reuse the launcher scanner's registry detection plus libraryfolders.vdf.
+3. Run Windows CI; then sidebar brand mark and icon refinement.

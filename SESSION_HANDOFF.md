@@ -679,3 +679,9 @@ Do not claim native visual acceptance until screenshots from the actual Windows 
 - Added a pure test for forward/backward navigation, short final pages, stale offsets and empty collections.
 - This source change adds one library test; expected count becomes 184.
 - The accidental tracked Cargo `target/` cache from the previous handoff commit was removed in commit `aba2f474f4e4a22cbf530ca88e46c404464b350b`; root `.gitignore` now ignores `/target/`. No build cache remains tracked.
+
+## Session 11.4 (partial)
+- Added `src/core/steamart.rs`: offline resolver. `steam_appid("steam:<id>")` (digits only), `resolve(roots, appid)` over `<steam>/appcache/librarycache` only. Order: portrait (`<id>_library_600x900|library_capsule .jpg/.jpeg/.png`), header, hero. Also checks `<id>/<hash>/` one level deep (newer Steam layout). Logo is never used as a cover. Exact App ID only, no name matching. `cache_key` changes with the chosen file; custom cover outranks auto art. 6 new tests (fixtures in temp dirs). Layouts are from known Steam naming and are NOT verified against a real install.
+- Removed the Reisen portrait from the optimization panel (src/pages_a.rs). Overview keeps the large mascot; Game Library toolbar has none.
+- Tests: 190 passed on Linux; `EXPECTED_LIB_TESTS=190`. Windows CI not run for this commit.
+- NOT done: wiring resolver into the card draw path, WIC JPEG/PNG decode (artwork_cache still BMP-only via LoadImageW, and it caches failures as 0 keyed by game id: replace with steamart::cache_key), icon refinement, sidebar brand mark. Steam art does NOT display yet.
