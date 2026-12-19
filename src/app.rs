@@ -14,11 +14,11 @@ use std::sync::Arc;
 
 pub const W: i32 = 1240;
 pub const H: i32 = 720;
-pub const HEAD: i32 = 92;
-pub const SIDE: i32 = 164;
-pub const CX: i32 = 180;
-pub const CW: i32 = 716;
-pub const CT: i32 = 104;
+pub const HEAD: i32 = boostopia::core::shell::HEADER_H;
+pub const SIDE: i32 = boostopia::core::shell::NAV_WIDTH;
+pub const CX: i32 = boostopia::core::shell::BASE_CONTENT_X;
+pub const CW: i32 = boostopia::core::shell::BASE_CONTENT_W;
+pub const CT: i32 = boostopia::core::shell::CONTENT_TOP;
 
 pub const P_WELCOME: usize = 11;
 
@@ -73,6 +73,8 @@ pub struct St {
     pub kv: Kv, pub opts: [bool; 11], pub cfg: [usize; 4],
     // V11 design tokens: mode, accent, custom RGB, density, reduced motion.
     pub theme_mode: usize, pub accent: usize, pub custom_accent: u32, pub density: usize, pub reduced_motion: bool, pub system_dark: bool,
+    /// Resolved once at the start of each paint; sentinel lookups never rebuild the theme.
+    pub resolved_theme: boostopia::core::theme::Tokens,
     // live
     pub tick: u64, pub last_sys: Option<(u64, u64, u64)>, pub cpu: Option<f32>, pub ram_total: f64, pub ram_used: f64, pub ram_pct: u32, pub avail_mb: Option<u64>,
     // V12.1 Pulse: same-tick raw readings (None = the read failed this tick), game volume, bounded context history
@@ -121,8 +123,9 @@ impl St {
     pub fn new() -> St {
         St {
             hwnd: 0, dpi: 96, sys_dpi: 96, fonts: [0; 7], icon: 0, page: 0, scroll: [0; 12], content_h: 0, hits: vec![], clip: None,
-            layout: Layout::new(W, H, false), content_transform: false, nav_scroll: 0, nav_collapsed: 0, nav_compact_user: false, fullscreen: None, placement_show_cmd: 1,
+            layout: Layout::new(W, H, false), content_transform: false, nav_scroll: 0, nav_collapsed: 0, nav_compact_user: true, fullscreen: None, placement_show_cmd: 1,
             mx: -1000, my: -1000, hot: -1, tracking: false, kv: Kv::default(), opts: [false; 11], cfg: [0; 4], theme_mode: 2, accent: 4, custom_accent: 0x00CC66CC, density: 0, reduced_motion: false, system_dark: false,
+            resolved_theme: boostopia::core::theme::tokens(boostopia::core::theme::Mode::FollowSystem, boostopia::core::theme::Accent::Ocean, 0x00CC66CC, false),
             tick: 0, last_sys: None, cpu: None, ram_total: 0.0, ram_used: 0.0, ram_pct: 0, avail_mb: None, mem_raw: None, commit_raw: None, lists_ms: None, gdrive: None,
             pulse: VecDeque::new(), pulse_hw: Arc::new(HardwareFacts::default()), pulse_logged: 0, commit: None, page_size: 4096, lists: None, hogs: vec![], ncpu: 1,
             msg: String::new(), msg_until: 0, elevated: false, task_mode: 0,
