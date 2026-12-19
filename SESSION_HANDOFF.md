@@ -203,3 +203,29 @@ Proposed safe fix (not implemented, needs a test): add `restore_hold: Option<(u3
 ## Next recommended session
 1. Implement the `restore_hold` fix with a pure-logic unit test; verify via the Windows workflow.
 2. With the screenshot attached and the CI workflow as the compile check, do the library redesign in small commits (cards + badges first, then selected-game panel with basic/advanced split, then Add Game/Scan header), using existing primitives (`card`, `dt`, `chips`, `toggle`, `hit`). Verify visually on Windows at 100%/150% DPI.
+
+
+---
+# Session 7 — Restore hold for user-restored game processes
+
+## Problem
+Pressing `Restore normal` stopped the current boost, but global Auto-Boost detected the still-running game again on the next tick and immediately re-applied the boost.
+
+## Implementation
+- Added pure policy module `src/core/restore.rs` with `RestoreHold` keyed by process ID and process creation FILETIME, plus observations for same process, PID reuse, confirmed exit and unknown state.
+- `St.restore_hold` records only the process the user explicitly restored.
+- Automatic game detection skips only the exact held process. If the held PID cannot be queried, it fails closed for that PID rather than risking a re-boost.
+- The hold remains while the same process is alive or its state is unknown; it clears only after confirmed exit or when the PID is observed with a different creation time.
+- Explicit manual `Boost now` clears the hold. The global Auto-Boost and per-game Auto-Boost preferences are not modified. Other games remain eligible.
+- No Windows settings, thresholds, process-priority rules, or cleanup behavior were changed.
+
+## Tests
+Four pure unit tests cover exact identity matching, non-matching PID/creation time, retaining the hold for same/unknown observations, clearing after exit, and clearing after PID reuse. Expected library test count: 161 (previously 157).
+
+## Verification status
+- Source changes published to `session2-provenance`.
+- Pinned CI test and Windows cross-build still need a fresh run for this commit. This GitHub connection can publish commits and read Actions, but cannot dispatch a new workflow run.
+- Native Windows behavior has not yet been re-tested with this fix. On the user's Windows PC: enable Auto-Boost for a listed game, start it, click Restore normal, confirm it remains unboosted while that process stays open, then close and relaunch the game and confirm Auto-Boost works again. Do not change either Auto-Boost preference for this test.
+
+## Next recommended task
+After CI and native Restore validation pass, proceed with the first small Game Library UX redesign slice. Preserve page IDs, scanner behavior, per-game settings and the existing GDI architecture.

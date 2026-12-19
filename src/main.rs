@@ -22,6 +22,7 @@ use boostopia::core::pulse::{Extras, HardwareFacts, Provenance, VolumeFacts};
 use boostopia::core::collect::ReadStatus;
 use boostopia::core::metric::MetricId;
 use boostopia::core::profiles::{self, Game};
+use boostopia::core::restore::{HoldObservation, RestoreHold};
 use boostopia::core::shell;
 use exec::{Cmd, TWEAKS};
 use std::{fs, mem, ptr};
@@ -189,10 +190,31 @@ fn find_game(ps: &[Proc]) -> Option<(u32, String, usize)> {
         if fg.is_some_and(|f| f != p.pid) { continue; }
         let lname = p.name.to_lowercase();
         if !s.games.iter().any(|g| g.auto && g.exe() == lname) { continue; }
+        if let Some(hold) = s.restore_hold {
+            match proc_times(p.pid) {
+                Some((created, _)) if hold.blocks(p.pid, created) => continue,
+                // If we cannot verify the held PID's identity, fail closed rather than re-boost it.
+                None if hold.pid == p.pid => continue,
+                _ => {}
+            }
+        }
         let path = proc_path(p.pid);
         if let Some(i) = s.games.iter().position(|g| g.auto && g.matches(path.as_deref(), &lname)) { return Some((p.pid, path.unwrap_or(lname), i)); }
     }
     None
+}
+/// Release a restore hold only when the original process has exited or its PID is reused.
+fn refresh_restore_hold() {
+    let Some(hold) = st().restore_hold else { return; };
+    let observed = match proc_times(hold.pid) {
+        Some((created, _)) if created == hold.created => HoldObservation::SameProcess,
+        Some(_) => HoldObservation::PidReused,
+        None => match proc_alive(hold.pid) {
+            Alive::No => HoldObservation::Exited,
+            Alive::Yes | Alive::Unknown => HoldObservation::Unknown,
+        },
+    };
+    st().restore_hold = hold.after_observation(observed);
 }
 fn boost_start(pid: u32, path: &str, gi: Option<usize>) {
     let s = st();
@@ -319,6 +341,8 @@ fn on_tick() {
         let mut v: Vec<(String, u64, u64, u32)> = m.into_iter().filter(|x| x.0 != "System" && x.0 != "Memory Compression" && x.0 != "Registry").map(|(k, x)| (k.to_lowercase(), x.0, x.1, x.2)).collect();
         v.sort_by(|a, b| b.1.cmp(&a.1)); v.truncate(8); s.hogs = v;
     }
+    // A user-restored process stays unboosted until it exits. Unknown identity is kept held.
+    refresh_restore_hold();
     // game detection
     if !s.boosted && s.auto {
         if let Some((pid, path, i)) = find_game(&ps) { boost_start(pid, &path, Some(i)); }
@@ -496,11 +520,18 @@ fn dispatch(a: Act) {
             unsafe { refresh_layout(s.hwnd); }
         }
         Act::Boost => {
+            // An explicit manual request overrides the previous Restore hold.
+            s.restore_hold = None;
             let ps = procs();
             if let Some((pid, path, i)) = s.games.iter().enumerate().find_map(|(i, g)| ps.iter().find(|p| p.name.to_lowercase() == g.exe()).and_then(|p| { let path = proc_path(p.pid); if g.matches(path.as_deref(), &p.name.to_lowercase()) { Some((p.pid, path.unwrap_or_default(), i)) } else { None } })) { boost_start(pid, &path, Some(i)); }
             else { unsafe { pick_running(true); } }
         }
-        Act::Restore => boost_stop("you pressed Restore"),
+        Act::Restore => {
+            if s.boosted {
+                s.restore_hold = Some(RestoreHold::new(s.gpid, s.gcreated));
+            }
+            boost_stop("you pressed Restore");
+        }
         Act::CloseBrowsers => { let n = close_browsers(); say(format!("Asked {} browser window(s) to close politely (tabs are restored next time).", n)); }
         Act::MarkLag => mark_lag(),
         Act::Auto => { s.auto = !s.auto; set("auto", if s.auto { "1" } else { "0" }); }
@@ -631,7 +662,7 @@ unsafe fn pick_running(boost: bool) {
         profiles::add(&mut s.games, Game::new(&path, "", "running"));
         save_games();
         let gi = s.games.iter().position(|g| g.path == profiles::normalize(&path));
-        if boost { boost_start(pid, &path, gi); } else { say(format!("Added {}.", apps[i].1)); }
+        if boost { s.restore_hold = None; boost_start(pid, &path, gi); } else { say(format!("Added {}.", apps[i].1)); }
     }
 }
 fn self_test() {

@@ -6,6 +6,7 @@ use boostopia::core::autoclean::{AcState, Cfg};
 use boostopia::core::diag::{Finding, FrameStats, Ring, Sample};
 use boostopia::core::kv::Kv;
 use boostopia::core::profiles::Game;
+use boostopia::core::restore::RestoreHold;
 use boostopia::core::shell::Layout;
 use boostopia::core::pulse::{HardwareFacts, PulseContext};
 use std::collections::{HashMap, VecDeque};
@@ -83,6 +84,8 @@ pub struct St {
     pub games: Vec<Game>, pub auto: bool, pub sel_game: Option<usize>, pub heur: Option<(u32, String)>, pub ignore: Vec<String>, pub last_session: String,
     // boost
     pub boosted: bool, pub gpid: u32, pub gcreated: u64, pub gpath: String, pub gname: String, pub started_ms: u64, pub started_unix: i64,
+    /// Exact process restored by the user; suppress only that process from automatic re-boost.
+    pub restore_hold: Option<RestoreHold>,
     pub boost_lines: Vec<String>, pub browsers_open: bool, pub warned: bool, pub muted: u32, pub unknown_alive: u32, pub game_tree: Vec<u32>,
     // black box
     pub ring: Ring, pub pdh: Option<Pdh>, pub pdh_idle: Option<Pdh>, pub prev_gcpu: Option<(u64, u64)>, pub prev_io: Option<(u64, u64)>,
@@ -124,7 +127,7 @@ impl St {
             pulse: VecDeque::new(), pulse_hw: Arc::new(HardwareFacts::default()), pulse_logged: 0, commit: None, page_size: 4096, lists: None, hogs: vec![], ncpu: 1,
             msg: String::new(), msg_until: 0, elevated: false, task_mode: 0,
             games: vec![], auto: true, sel_game: None, heur: None, ignore: vec![], last_session: String::new(),
-            boosted: false, gpid: 0, gcreated: 0, gpath: String::new(), gname: String::new(), started_ms: 0, started_unix: 0, boost_lines: vec![], browsers_open: false, warned: false, muted: 0, unknown_alive: 0, game_tree: vec![],
+            boosted: false, gpid: 0, gcreated: 0, gpath: String::new(), gname: String::new(), started_ms: 0, started_unix: 0, restore_hold: None, boost_lines: vec![], browsers_open: false, warned: false, muted: 0, unknown_alive: 0, game_tree: vec![],
             ring: Ring::new(90), pdh: None, pdh_idle: None, prev_gcpu: None, prev_io: None, mark_at: None, mark_next: false, incident: None, sess: vec![], sess_stride: 1, sess_n: 0,
             sess_path: String::new(), sess_buf: String::new(), top_other: None, prev_cpu_map: HashMap::new(), prev_cpu_ms: 0, frames: [None, None], frame_err: String::new(), sessions_txt: vec![],
             ac: Cfg::default(), acs: AcState::default(), ac_hist: vec![], ac_running: false, excl: vec![],

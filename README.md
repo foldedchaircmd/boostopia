@@ -63,7 +63,7 @@ Boostopia does not change thresholds in your game, edit game files, or claim a s
 
 **Restore normal** ends the boost and puts temporary changes back. Changes are identity-checked, so only the process Boostopia boosted is touched. Every system change is written to the **Change Journal** before it happens, and **Undo everything** restores a value only if it still holds what Boostopia wrote.
 
-Known issue: if you press Restore while the game is still running and Auto-Boost is on, Boostopia can detect the same game again and boost it again within moments. Workaround: turn off that game's "Auto-boost this game" (or global Auto-Boost) first. A fix is planned.
+When you press **Restore normal** while the game is still running, Boostopia temporarily holds back automatic boosting for that exact process (PID plus process creation time). Your global and per-game Auto-Boost settings remain enabled. When that process exits, a later launch can be boosted normally. An explicit **Boost now** request overrides the hold.
 
 If you close Boostopia with the window's X button and "Close button minimizes to tray" is off, it restores temporary changes and quits. If a Windows permission prompt for the restore is declined, remaining entries stay in the journal so you can undo them later.
 
@@ -107,7 +107,7 @@ Settings, the journal, logs and session CSVs are stored locally in `%LOCALAPPDAT
 ## 14. Troubleshooting
 
 - **Game not detected:** re-add it with its exact `.exe`; check the per-game and global Auto-Boost switches; if "only when in front" is on, click into the game.
-- **Boosts again after Restore:** see section 7.
+- **Want to boost again before closing the game?** Use the explicit **Boost now** button; it overrides the temporary Restore hold.
 - **"Waiting for sensor data":** Windows did not return that reading; it should recover. If it never does for standby/free memory, try Privileged mode and report it.
 - **Standby purge or Search pause does nothing:** needs Privileged mode.
 - **Something looks wrong after a crash:** open **Change Journal** and use **Undo everything**.
@@ -117,4 +117,4 @@ Settings, the journal, logs and session CSVs are stored locally in `%LOCALAPPDAT
 - Windows 64-bit only. Native Windows behavior has been verified only partly; treat results as experimental.
 - Detection depends on the exact `.exe`; launchers other than Steam, Epic and GOG need manual adding. Bulk import is not available.
 - Per-game tuning exists only for the options listed in section 6 and the Project Zomboid heap setting.
-- **Planned, not available:** cover art, a redesigned card-style library, animations, FPS estimation, hardware recommendations, a fix for re-boost after Restore.
+- **Planned, not available:** cover art, a redesigned card-style library, animations, FPS estimation, hardware recommendations.

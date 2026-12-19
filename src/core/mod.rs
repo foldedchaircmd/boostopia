@@ -13,3 +13,4 @@ pub mod metric;
 pub mod pulse;
 pub mod collect;
 pub mod reasons;
+pub mod restore;
