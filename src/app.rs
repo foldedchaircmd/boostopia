@@ -12,8 +12,8 @@ use boostopia::core::pulse::{HardwareFacts, PulseContext};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
-pub const W: i32 = 920;
-pub const H: i32 = 640;
+pub const W: i32 = 1280;
+pub const H: i32 = 800;
 pub const HEAD: i32 = 92;
 pub const SIDE: i32 = 164;
 pub const CX: i32 = 180;
@@ -43,7 +43,7 @@ pub const O_NOTIFY: usize = 5; pub const O_HOTKEY: usize = 6; pub const O_RECORD
 pub enum Act {
     Tab(usize), Boost, Restore, CloseBrowsers, MarkLag,
     NavGroupToggle(u8), NavCompact,
-    Auto, Focus(bool), AddGame, ScanGames, PickRunning, SelGame(u64), RemoveGame(usize), GameFlag(usize, u8), OpenGameFolder(usize), HeurAdd, HeurIgnore,
+    Auto, Focus(bool), AddGame, ScanGames, PickRunning, SelGame(u64), Artwork(u64), RemoveGame(usize), GameFlag(usize, u8), OpenGameFolder(usize), HeurAdd, HeurIgnore,
     PzDown, PzUp, PzApply, PzRestore, PzFind,
     BbIncidents, BbSessions, BbImport(usize), BbReport,
     AcToggle(u8), AcStep(u8, i8), AcMode(u8), AcStandby(u8), AcPreset(u8), AcInterval(u8), AcRunNow, AcAddExcl, AcRemoveExcl(usize),

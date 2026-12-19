@@ -245,6 +245,79 @@ pub unsafe fn fillr(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, c: u32) {
     };
     FillRect(dc, &r, GetStockObject(DC_BRUSH));
 }
+
+/// Draw a locally stored BMP cover, cropped to fill its destination rectangle.
+/// Returns false when the file cannot be loaded so callers can draw a safe generated fallback.
+pub unsafe fn draw_bitmap(dc: HDC, path: &str, x: i32, y: i32, width: i32, height: i32) -> bool {
+    if width <= 0 || height <= 0 {
+        return false;
+    }
+    let path_w = w(path);
+    let bitmap = LoadImageW(
+        0,
+        path_w.as_ptr(),
+        0,
+        0,
+        0,
+        0x0010 | 0x2000, // LR_LOADFROMFILE | LR_CREATEDIBSECTION
+    ) as HBITMAP;
+    if bitmap == 0 {
+        return false;
+    }
+    let memory_dc = CreateCompatibleDC(dc);
+    if memory_dc == 0 {
+        DeleteObject(bitmap as HGDIOBJ);
+        return false;
+    }
+    let old = SelectObject(memory_dc, bitmap as HGDIOBJ);
+    let mut info: BITMAP = mem::zeroed();
+    let object_size = GetObjectW(
+        bitmap as HGDIOBJ,
+        mem::size_of::<BITMAP>() as i32,
+        &mut info as *mut BITMAP as *mut core::ffi::c_void,
+    );
+    let mut ok = false;
+    if object_size != 0 && info.bmWidth > 0 && info.bmHeight > 0 {
+        let dx = d(rx(x));
+        let dy = d(y);
+        let dw = d(rw(width)).max(1);
+        let dh = d(height).max(1);
+        let sw = info.bmWidth;
+        let sh = info.bmHeight;
+        let target_ratio = dw as f64 / dh as f64;
+        let source_ratio = sw as f64 / sh as f64;
+        let (sx, sy, source_w, source_h) = if source_ratio > target_ratio {
+            let crop_w = ((sh as f64 * target_ratio).round() as i32).clamp(1, sw);
+            ((sw - crop_w) / 2, 0, crop_w, sh)
+        } else {
+            let crop_h = ((sw as f64 / target_ratio).round() as i32).clamp(1, sh);
+            (0, (sh - crop_h) / 2, sw, crop_h)
+        };
+        let saved = SaveDC(dc);
+        IntersectClipRect(dc, dx, dy, dx + dw, dy + dh);
+        ok = StretchBlt(
+            dc,
+            dx,
+            dy,
+            dw,
+            dh,
+            memory_dc,
+            sx,
+            sy,
+            source_w,
+            source_h,
+            SRCCOPY,
+        ) != 0;
+        if saved != 0 {
+            RestoreDC(dc, saved);
+        }
+    }
+    SelectObject(memory_dc, old);
+    DeleteDC(memory_dc);
+    DeleteObject(bitmap as HGDIOBJ);
+    ok
+}
+
 pub unsafe fn rrect(
     dc: HDC,
     x: i32,

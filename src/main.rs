@@ -574,6 +574,35 @@ fn dispatch(a: Act) {
         // The click target carries the game's identity (hash of its normalized exe path), and the selection
         // is stored as that path: neither depends on the game's position in the list.
         Act::SelGame(id) => { if let Some(i) = gamegrid::find_by_id(&s.games, id) { let k = gamegrid::key(&s.games[i]); s.sel_game = gamegrid::toggle(s.sel_game.as_deref(), &k); } }
+        Act::Artwork(id) => unsafe {
+            if gamegrid::find_by_id(&s.games, id).is_none() {
+                return;
+            }
+            if let Some(source) = pick_file("Choose a game cover (BMP)", "Bitmap images (*.bmp)\0*.bmp\0\0") {
+                if !source.to_ascii_lowercase().ends_with(".bmp") {
+                    say("Please choose a BMP image. PNG/JPEG artwork is not supported by this first local-cover importer.");
+                    return;
+                }
+                match fs::metadata(&source) {
+                    Ok(meta) if meta.len() > 25 * 1024 * 1024 => {
+                        say("That cover is too large. Choose a BMP under 25 MB.");
+                        return;
+                    }
+                    Ok(meta) if meta.len() > 0 => {}
+                    _ => {
+                        say("Could not read that image file.");
+                        return;
+                    }
+                }
+                let folder = format!("{}\\artwork", win::data_dir());
+                let target = format!("{}\\{:016x}.bmp", folder, id);
+                if let Err(e) = fs::create_dir_all(&folder).and_then(|_| fs::copy(&source, &target).map(|_| ())) {
+                    say(format!("Could not save cover art: {}", e));
+                } else {
+                    say("Game cover saved locally.");
+                }
+            }
+        },
         Act::RemoveGame(i) => { if i < s.games.len() && confirm(&format!("Remove {} from your games?", s.games[i].display())) { let k = gamegrid::key(&s.games[i]); s.games.remove(i); s.sel_game = gamegrid::after_remove(s.sel_game.take(), &k); save_games(); } }
         Act::GameFlag(i, k) => {
             let Some(g) = s.games.get_mut(i) else { return };
