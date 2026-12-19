@@ -515,3 +515,77 @@ Do not describe the shell as visually accepted until the user reviews native scr
 - **11.3 — Artwork:** Windows Imaging Component (WIC) PNG/JPEG decoder, executable-icon fallback, decode-once cache and GDI lifetime checks. Add required `windows-sys` features deliberately and update the PE import audit.
 - **11.4 — Overview / Live Session / Diagnostics / Black Box:** page-specific, width-aware layouts and shared components.
 - **11.5 — Remaining pages:** Tweaks, Maintenance, PC & Hardware, Startup & Apps, Change Journal, Settings and Appearance; then size/DPI regression and final handoff.
+
+
+---
+
+# Session 11.2 — Game Library composition and Reisen mascot (implementation published; CI passed; native visual QA pending)
+
+## Scope and design direction
+- Used the supplied HONE Game Library screenshot as a layout reference only: compact, cover-led game shelf; left optimization profile; clean hierarchy and dark surfaces. Boostopia branding and its native Win32/GDI implementation remain intact.
+- Confirmed the existing `icon.ico` resource already contains the Boostopia Reisen mascot at multiple resolutions. Reused that asset; no new dependency, external image, online artwork lookup or new network behavior was added.
+- Main-view visibility: Reisen now appears in both Overview and Game Library content, independent of the optional small rail mascot preference.
+
+## Changes
+- `src/ui.rs`
+  - Added reusable `draw_mascot()`, which draws the already loaded HICON and uses a square target to preserve the mascot's aspect ratio.
+  - Increased the DPI-refreshed icon resource size from 88px to 160px for larger in-content rendering. The icon remains shared/reused and is destroyed/reloaded through the existing `apply_size()` path; it is not created per paint.
+- `src/pages_a.rs`
+  - Overview: expanded the status hero and added Reisen; constrained the status/title/detail text widths to leave a clean gap before the Restore/Game Library action and mascot.
+  - Game Library: added a mascot-led page header with game count and the existing Add Game action.
+  - Global optimization panel: reorganized the real existing Auto-Boost, detection and optimization options into grouped rows. Option names/descriptions use word-wrapped drawing instead of fixed single-line labels. No fake presets or new optimization settings were added.
+  - Selected-game details: stack the real per-game switches at narrow widths; actions remain wired to existing Launch, Choose Cover and Open Folder handlers.
+- `src/main.rs`
+  - Left/right shelf actions now advance by the visible page size, rather than moving a single card. Existing selection and boundary clamping remain.
+- `README.md`
+  - Removed the stale statement that the existing local card-style library and BMP cover support were unavailable. Search/filtering and other unimplemented items remain listed as planned.
+
+## Publication
+- Development branch: `session2-provenance`.
+- Final implementation HEAD: `950e68888e2378877276db69c4d63ed548a242b7`.
+- Implementation commits in this stage:
+  - `00ea7b43cc918d2eb44f71db418a8914d4fc70ed` — initial UI and mascot pass.
+  - `59d1c7094aae668f09ea94789b8216532131a7fd` — fixed panel declaration and narrow detail actions.
+  - `0309ede1a627810dcc5471b55a73f918e62f8b7a` — preserve mascot aspect ratio.
+  - `950e68888e2378877276db69c4d63ed548a242b7` — prevent Overview hero text colliding with mascot.
+- `main` was not modified. No force-push was used.
+- No dependency or Cargo package-version change.
+
+## CI verification — passed
+- Workflow: [windows-build run #67](https://github.com/foldedchaircmd/boostopia/actions/runs/50445839790).
+- Tested HEAD: `950e68888e2378877276db69c4d63ed548a242b7`.
+- Pinned Linux library tests: **178 passed, 0 failed, 0 ignored**.
+- Windows x86_64-pc-windows-gnullvm `cargo check`: passed.
+- Windows release build: passed.
+- PE inspection: `boostopia.exe` verified as **PE32+ AMD64**; no non-system DLLs were required/shipped.
+- Package checksum verification: `BUILD_INFO.txt`, `IMPORTS.txt` and `boostopia.exe` all reported OK.
+- Build package ZIP: `Boostopia-950e6888-windows-x64-gnullvm.zip`, SHA-256 `bc65e2f727983f15f8be4e7eb7257fdcc823fc5facaba141a4911dcc8aa728d0`.
+- Executable SHA-256: `af4101d1954135e502ccbf3ffc016123c82bf225c6f4307de052afe323fd225b`.
+- `BUILD_INFO.txt` SHA-256: `6c01b1cc8989c3392b7f34394a1027d7ece0fbc43f092849202f0f66fd382cfa`.
+- `IMPORTS.txt` SHA-256: `af72453e716b43a5381dd75bf89346d2ff7f9fba16ce477402daadb828275e80`.
+- GitHub Actions artifact: [boostopia-windows-x64-gnullvm, ID 17291924239](https://github.com/foldedchaircmd/boostopia/actions/runs/50445839790/artifacts/17291924239), 557,803 bytes; uploaded artifact digest `29812e28aff20669acd3e784c25b092e62574a30cc77ac25aa7683cc29857e9e`; expires `2027-01-02T04:55:30Z`.
+- Build toolchain: pinned Rust 1.100.1 and LLVM-MinGW tag 20260616. No compiler warnings were reported in the Rust compile/build steps. GitHub runner emitted Node.js deprecation notices for workflow actions; unrelated to Boostopia source.
+
+## Native Windows QA — NOT YET VERIFIED
+CI is a Linux-hosted Windows cross-build. It does not prove runtime rendering, correct clipping, interaction geometry or actual HICON display on the user's Windows desktop.
+
+Run the artifact and inspect:
+- Overview and Game Library at 1240 × 720 first, then 920 × 640 and 1440 × 900.
+- 100%, 115% and 130% display scale where available.
+- Light/dark and existing accent themes.
+- Reisen aspect ratio, transparency and scale; no clipping or text/action overlap.
+- Global option row wrapping and hit targets, especially at the narrowest window.
+- Selected game controls and Launch / Choose Cover / Open Folder boundaries.
+- Shelf page-left/page-right behavior and final partial page.
+- Existing scan/add/pick-running, Auto-Boost and per-game options.
+- Existing Restore / journal / Auto-Clean behavior remains a regression check.
+
+Do not describe native visual acceptance as complete until screenshots from the actual Windows build have been reviewed.
+
+## Known remaining work
+- The current card shelf still uses local BMP cover import only (25 MB max). PNG/JPEG WIC and executable-icon fallback remain Session 11.3 work.
+- Search/filter/sort, favorites, recently-added ordering and store-protocol launching remain unimplemented; do not add persistent profile fields without checking compatibility and obtaining approval.
+- Other pages still use legacy fixed coordinate layouts; Session 11.2 did not make the full application responsive.
+- Existing accessibility gaps (Tab/focus rings, arrow-key navigation) remain.
+- Next stage: complete native QA for the shell/Game Library, then Session 11.3 artwork subsystem (WIC PNG/JPEG decoding and executable icon fallback) only after careful COM/GDI lifetime review.
+
