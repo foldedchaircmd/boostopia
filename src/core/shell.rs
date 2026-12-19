@@ -1,18 +1,18 @@
 //! Pure responsive-shell geometry and stable navigation IDs.
 //! Coordinates are 96-DPI logical client units; GDI and hit testing share these transforms.
 
-pub const NAV_WIDTH: i32 = 68;
+pub const NAV_WIDTH: i32 = 224;
 pub const BASE_CONTENT_X: i32 = NAV_WIDTH + 16;
 pub const BASE_CONTENT_W: i32 = 900;
-pub const HEADER_H: i32 = 56;
+pub const HEADER_H: i32 = 52;
 pub const CONTENT_TOP: i32 = 72;
 pub const MIN_CLIENT_W: i32 = 780;
 pub const MIN_CLIENT_H: i32 = 500;
-pub const NAV_TOP: i32 = 70;
-pub const NAV_FOOTER_H: i32 = 42;
-pub const NAV_ITEM_H: i32 = 48;
-pub const NAV_GROUP_H: i32 = 8;
-pub const NAV_GAP_H: i32 = 2;
+pub const NAV_TOP: i32 = 56;
+pub const NAV_FOOTER_H: i32 = 72;
+pub const NAV_ITEM_H: i32 = 42;
+pub const NAV_GROUP_H: i32 = 18;
+pub const NAV_GAP_H: i32 = 6;
 
 /// Viewport classes are based on logical client width (96-DPI units), not physical pixels.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -39,9 +39,9 @@ impl WidthClass {
     pub const fn content_gutter(self) -> i32 {
         match self {
             Self::Compact => 16,
-            Self::Standard => 24,
-            Self::Wide => 28,
-            Self::UltraWide => 36,
+            Self::Standard => 20,
+            Self::Wide => 24,
+            Self::UltraWide => 30,
         }
     }
 
@@ -146,6 +146,26 @@ pub fn page_start_for(total: usize, page_size: usize, current: usize, delta_page
     let next_page = (current_page as i64 + delta_pages as i64)
         .clamp(0, last_page as i64) as usize;
     next_page * page_size
+}
+
+/// Rectangles that conservatively approximate a panel whose top-right and bottom-left
+/// corners are cut by `cut`. Clicks in the visually empty corners must not activate it.
+pub fn slant_hit_rects(x: i32, y: i32, w: i32, h: i32, cut: i32) -> Vec<(i32, i32, i32, i32)> {
+    let c = cut.min(w / 3).min(h / 3).max(0);
+    if c == 0 {
+        return vec![(x, y, w, h)];
+    }
+    let n = (c / 3).max(1);
+    let mut out = Vec::new();
+    for k in 0..n {
+        let (t0, t1) = (k * c / n, (k + 1) * c / n);
+        if t1 > t0 {
+            out.push((x, y + t0, w - c + t0, t1 - t0));
+            out.push((x + t1, y + h - c + t0, w - t1, t1 - t0));
+        }
+    }
+    out.push((x, y + c, w, h - 2 * c));
+    out
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -277,6 +297,7 @@ pub struct Layout {
     pub client_w: i32,
     pub client_h: i32,
     pub sidebar_w: i32,
+    pub diagonal_extra: i32,
     pub compact_nav: bool,
     /// Full responsive content area. New page layouts should use these values directly.
     pub content_x: i32,
@@ -290,45 +311,54 @@ pub struct Layout {
     pub footer_y: i32,
     pub nav_top: i32,
     pub nav_bottom: i32,
+    pub nav_columns: usize,
+    pub nav_rows: usize,
 }
 
 impl Layout {
-    pub fn new(client_w: i32, client_h: i32, _force_compact: bool) -> Self {
+    pub fn new(client_w: i32, client_h: i32, force_compact: bool) -> Self {
         let client_w = client_w.max(1);
         let client_h = client_h.max(1);
         let breakpoint = WidthClass::from_width(client_w);
 
-        // The icon rail remains stable. The page area, unlike the old shell, consumes the
-        // available client width and exposes the active breakpoint to width-aware pages.
-        let compact_nav = true;
-        let sidebar_w = NAV_WIDTH;
+        // A horizontal console rail replaces the sidebar. Narrow windows use icon-led
+        // compact tabs; normal widths wrap labeled destinations into two rows.
+        let compact_nav = force_compact || client_w < 900;
+        let nav_columns = if compact_nav || client_w >= 1560 { NAV_ITEMS.len() } else { 6 };
+        let nav_rows = (NAV_ITEMS.len() + nav_columns - 1) / nav_columns;
         let gutter = breakpoint.content_gutter();
-        let content_x = sidebar_w + gutter;
-        let content_w = (client_w - content_x - gutter).max(1);
+        let content_x = gutter;
+        let content_w = (client_w - gutter * 2).max(1);
 
-        // Fixed-coordinate pages are kept at a readable size and centered within the fluid
-        // content region. Game Library and future migrated pages use content_x/content_w.
+        // Compatibility canvas for older pages, now centred in the full-width workspace.
         let legacy_w = content_w.min(breakpoint.legacy_max_width()).max(1);
         let legacy_x = content_x + (content_w - legacy_w) / 2;
 
-        let footer_y = (client_h - NAV_FOOTER_H).max(HEADER_H);
         let nav_top = NAV_TOP;
-        let nav_bottom = (footer_y - 8).max(nav_top);
+        let nav_bottom = nav_top
+            + nav_rows as i32 * NAV_ITEM_H
+            + nav_rows.saturating_sub(1) as i32 * NAV_GAP_H;
+        let content_y = nav_bottom + 12;
+        let footer_y = (client_h - NAV_FOOTER_H).max(content_y + 100);
+        let content_bottom = (footer_y - 10).max(content_y);
         Self {
             client_w,
             client_h,
-            sidebar_w,
+            sidebar_w: 0,
+            diagonal_extra: 0,
             compact_nav,
             content_x,
-            content_y: CONTENT_TOP,
+            content_y,
             content_w,
-            content_bottom: (client_h - 8).max(CONTENT_TOP),
+            content_bottom,
             legacy_x,
             legacy_w,
             breakpoint,
             footer_y,
             nav_top,
             nav_bottom,
+            nav_columns,
+            nav_rows,
         }
     }
 
@@ -373,13 +403,38 @@ pub fn nav_height(collapsed_groups: u8, _compact: bool) -> i32 {
     height
 }
 
-pub fn nav_scroll_max(layout: Layout, collapsed_groups: u8) -> i32 {
-    (layout.nav_top + nav_height(collapsed_groups, layout.compact_nav) - layout.nav_bottom).max(0)
+pub fn nav_scroll_max(_layout: Layout, _collapsed_groups: u8) -> i32 {
+    0
 }
 
 
 #[cfg(test)]
 mod tests {
+    fn in_rects(r: &[(i32, i32, i32, i32)], px: i32, py: i32) -> bool {
+        r.iter().any(|q| px >= q.0 && px < q.0 + q.2 && py >= q.1 && py < q.1 + q.3)
+    }
+
+    #[test]
+    fn slant_hit_rects_exclude_cut_corners_but_keep_body() {
+        let r = slant_hit_rects(100, 50, 200, 120, 14);
+        assert!(in_rects(&r, 200, 110));
+        assert!(in_rects(&r, 101, 51));
+        assert!(in_rects(&r, 298, 168));
+        assert!(!in_rects(&r, 299, 50));
+        assert!(!in_rects(&r, 100, 169));
+    }
+
+    #[test]
+    fn slant_hit_rects_stay_inside_panel_and_handle_zero_cut() {
+        for (w, h, c) in [(40, 20, 14), (200, 100, 0), (30, 30, 30)] {
+            for q in slant_hit_rects(10, 10, w, h, c) {
+                assert!(q.2 > 0 && q.3 > 0, "{q:?}");
+                assert!(q.0 >= 10 && q.1 >= 10 && q.0 + q.2 <= 10 + w && q.1 + q.3 <= 10 + h, "{q:?}");
+            }
+        }
+        assert_eq!(slant_hit_rects(1, 2, 30, 40, 0), vec![(1, 2, 30, 40)]);
+    }
+
     #[test]
     fn shelf_never_reserves_empty_slots() {
         for n in [1usize, 3, 4, 6, 8, 12] {
@@ -487,17 +542,50 @@ mod tests {
         ] {
             let layout = Layout::new(w, h, false);
             let gutter = layout.breakpoint.content_gutter();
-            assert_eq!(layout.sidebar_w, NAV_WIDTH);
-            assert_eq!(layout.content_x, layout.sidebar_w + gutter);
-            assert_eq!(layout.content_w, (w - layout.content_x - gutter).max(1));
+            assert_eq!(layout.sidebar_w, 0);
+            assert_eq!(layout.diagonal_extra, 0);
+            assert_eq!(layout.content_x, gutter);
+            assert_eq!(layout.content_w, (w - gutter * 2).max(1));
             assert!(layout.content_w > 0);
             assert!(layout.content_x + layout.content_w <= w - gutter);
             assert!(layout.content_y <= layout.content_bottom);
+            assert_eq!(layout.content_bottom, (layout.footer_y - 10).max(CONTENT_TOP));
             assert!(layout.nav_top <= layout.nav_bottom);
-            assert!(layout.footer_y + NAV_FOOTER_H <= h);
+            assert_eq!(layout.footer_y + NAV_FOOTER_H, h);
             assert!(layout.legacy_x >= layout.content_x);
             assert!(layout.legacy_w > 0);
             assert!(layout.legacy_x + layout.legacy_w <= layout.content_x + layout.content_w);
+        }
+    }
+
+    #[test]
+    fn console_workspace_is_full_width_and_has_no_sidebar() {
+        for w in [780, 920, 1024, 1280, 1440, 1650, 1920, 2560] {
+            let layout = Layout::new(w, 900, false);
+            let gutter = layout.breakpoint.content_gutter();
+            assert_eq!(layout.sidebar_w, 0, "{w}");
+            assert_eq!(layout.diagonal_extra, 0, "{w}");
+            assert_eq!(layout.content_x, gutter, "{w}");
+            assert!(layout.content_w >= w - 60, "{w}: {}", layout.content_w);
+            assert!(layout.content_y > layout.nav_bottom, "{w}");
+            assert!(layout.content_bottom < layout.footer_y, "{w}");
+        }
+    }
+
+    #[test]
+    fn horizontal_tabs_fit_all_destinations_at_supported_widths() {
+        for w in [780, 920, 1024, 1280, 1440, 1560, 1920, 2560] {
+            let layout = Layout::new(w, 900, false);
+            let cell = (w - 40 - NAV_GAP_H * (layout.nav_columns as i32 - 1))
+                / layout.nav_columns as i32;
+            assert!(cell >= 50, "tab width {cell} at {w}");
+            assert_eq!(layout.nav_rows, (NAV_ITEMS.len() + layout.nav_columns - 1) / layout.nav_columns);
+            assert_eq!(
+                layout.nav_bottom,
+                layout.nav_top + layout.nav_rows as i32 * NAV_ITEM_H
+                    + layout.nav_rows.saturating_sub(1) as i32 * NAV_GAP_H
+            );
+            assert!(layout.nav_bottom < layout.footer_y, "{w}");
         }
     }
 
@@ -512,7 +600,7 @@ mod tests {
             (2560, 1440),
         ] {
             let layout = Layout::new(w, h, false);
-            let rect = layout.content_rect(BASE_CONTENT_X + 20, CONTENT_TOP + 30, 120, 32);
+            let rect = layout.content_rect(BASE_CONTENT_X + 20, layout.content_y + 30, 120, 32);
             let center = (rect.0 + rect.2 / 2, rect.1 + rect.3 / 2);
             assert!(layout.contains_content_point(rect, center.0, center.1));
             assert!(!layout.contains_content_point(rect, rect.0 + rect.2, center.1));
@@ -560,24 +648,13 @@ mod tests {
     }
 
     #[test]
-    fn sidebar_scroll_range_keeps_navigation_above_the_pinned_footer() {
-        for (w, h) in [
-            (920, 640),
-            (1024, 700),
-            (1240, 720),
-            (1440, 900),
-            (1920, 1080),
-            (2560, 1440),
-        ] {
+    fn horizontal_navigation_does_not_need_a_vertical_scroll_range() {
+        for (w, h) in [(780, 500), (920, 640), (1280, 720), (1920, 1080)] {
             let layout = Layout::new(w, h, false);
-            let max = nav_scroll_max(layout, 0);
-            let last_content_edge = layout.nav_top + nav_height(0, layout.compact_nav) - max;
-            assert!(last_content_edge <= layout.nav_bottom);
-            assert!(layout.nav_bottom < layout.footer_y);
-            assert_eq!(
-                max,
-                (layout.nav_top + nav_height(0, layout.compact_nav) - layout.nav_bottom).max(0)
-            );
+            assert_eq!(nav_scroll_max(layout, 0), 0);
+            assert!(layout.nav_top >= HEADER_H);
+            assert!(layout.nav_bottom < layout.content_y);
+            assert!(layout.content_y < layout.footer_y);
         }
     }
 }

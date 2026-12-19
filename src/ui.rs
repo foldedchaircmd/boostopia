@@ -71,12 +71,13 @@ pub fn refresh_theme() {
         2 => Mode::FollowSystem,
         _ => Mode::Light,
     };
-    let accent = match s.accent.min(5) {
+    let accent = match s.accent.min(6) {
         0 => Accent::Discord,
         1 => Accent::GitHub,
         2 => Accent::Reddit,
         3 => Accent::Monochrome,
         4 => Accent::Ocean,
+        6 => Accent::Reisen,
         _ => Accent::Custom,
     };
     s.resolved_theme = theme::tokens(mode, accent, s.custom_accent, s.system_dark);
@@ -136,6 +137,13 @@ pub fn hit(x: i32, y: i32, wd: i32, ht: i32, a: Act) {
     if y1 > y0 {
         s.hits.push((x, y0, wd, y1 - y0, a));
     }
+}
+/// Rounded panels use full rectangular hit targets so visible corners remain clickable.
+pub fn hit_slant(x: i32, y: i32, w: i32, h: i32, _cut: i32, a: Act) {
+    hit(x, y, w, h, a);
+}
+pub fn hot_slant(x: i32, y: i32, w: i32, h: i32, _cut: i32) -> bool {
+    hot(x, y, w, h)
 }
 pub fn hit_at(x: i32, y: i32) -> i32 {
     for (i, h) in st().hits.iter().enumerate().rev() {
@@ -302,6 +310,7 @@ pub unsafe fn rrect(
     fill: Option<u32>,
     line: Option<u32>,
 ) {
+    // Panels, chips and inputs share calm rounded geometry for a more polished native feel.
     let (x, wd) = (rx(x), rw(wd));
     match fill {
         Some(c) => {
@@ -381,17 +390,18 @@ pub unsafe fn para(dc: HDC, x: i32, y: i32, wd: i32, s: &str, c: u32, f: usize) 
     h
 }
 pub unsafe fn button(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, label: &str, k: K, a: Act) {
-    let h = hot(x, y, wd, ht);
+    let cut = (ht / 4).clamp(4, 8);
+    let h = hot_slant(x, y, wd, ht, cut);
     let (fill, line, tc) = match k {
         K::Fill => (if h { HAIR } else { HAIR_D }, None, ACCENT_TEXT),
         K::Soft => (if h { HAIR_T } else { CARD }, Some(HAIR), PLUM),
         K::Danger => (if h { HAT_T } else { CARD }, Some(HAT), HAT),
-        K::Hat => (if h { rgb(240, 84, 84) } else { HAT }, None, WHITE),
+        K::Hat => (if h { HAIR } else { HAIR_D }, None, ACCENT_TEXT),
         K::Ghost => (if h { HAIR_D } else { PLUM }, Some(HAIR), WHITE),
     };
-    rrect(dc, x, y, wd, ht, design_tokens().metrics.radius_md, Some(fill), line);
+    slant_panel(dc, x, y, wd, ht, cut, Some(fill), line);
     dt(dc, x + 4, y, wd - 8, ht, label, tc, F_BOLD, 5);
-    hit(x, y, wd, ht, a);
+    hit_slant(x, y, wd, ht, cut, a);
 }
 pub unsafe fn toggle(dc: HDC, x: i32, y: i32, on: bool) {
     rrect(
@@ -416,28 +426,115 @@ pub unsafe fn toggle(dc: HDC, x: i32, y: i32, on: bool) {
     );
 }
 
-/// Draw the bundled Reisen mascot at a design-pixel position.
-/// The shared HICON is created once per DPI refresh and released with the other UI resources.
-pub unsafe fn draw_mascot(dc: HDC, x: i32, y: i32, size: i32) {
-    let icon = st().icon;
-    if icon == 0 || size <= 0 {
+// ---- Lunar Phantom drawing primitives -------------------------------------------------------
+// All primitives take design coordinates and go through rx()/rw()/d(), exactly like rrect(),
+// so drawn shapes and the hit regions registered by hit()/hit_slant() stay aligned.
+// Secondary and moon accents follow the selected theme instead of staying purple.
+pub const VIOLET: u32 = HAIR;
+pub const MOON: u32 = MUTE;
+
+/// Filled/outlined polygon in design coordinates (x goes through the legacy canvas mapping).
+pub unsafe fn poly(dc: HDC, pts: &[(i32, i32)], fill: Option<u32>, line: Option<u32>) {
+    if pts.len() < 3 {
         return;
     }
-    DrawIconEx(
-        dc,
-        d(rx(x)),
-        d(y),
-        icon,
-        d(size),
-        d(size),
-        0,
-        0,
-        3,
-    );
+    let v: Vec<POINT> = pts.iter().map(|&(x, y)| POINT { x: d(rx(x)), y: d(y) }).collect();
+    let saved = SaveDC(dc);
+    if saved == 0 { return; }
+    match fill {
+        Some(c) => {
+            SetDCBrushColor(dc, col(c, false));
+            SelectObject(dc, GetStockObject(DC_BRUSH));
+        }
+        None => {
+            SelectObject(dc, GetStockObject(NULL_BRUSH));
+        }
+    }
+    match line {
+        Some(c) => {
+            SetDCPenColor(dc, col(c, false));
+            SelectObject(dc, GetStockObject(DC_PEN));
+        }
+        None => {
+            SelectObject(dc, GetStockObject(NULL_PEN));
+        }
+    }
+    Polygon(dc, v.as_ptr(), v.len() as i32);
+    RestoreDC(dc, saved);
 }
+
+/// Sharp panel with the top-right and bottom-left corners cut at 45 degrees.
+pub unsafe fn slant_panel(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, cut: i32, fill: Option<u32>, line: Option<u32>) {
+    // Retain panel hierarchy without clipped corners; the rounded profile is cleaner and less HUD-like.
+    let (x, wd) = (rx(x), rw(wd));
+    match fill {
+        Some(c) => {
+            SetDCBrushColor(dc, col(c, false));
+            SelectObject(dc, GetStockObject(DC_BRUSH));
+        }
+        None => { SelectObject(dc, GetStockObject(NULL_BRUSH)); }
+    }
+    match line {
+        Some(c) => {
+            SetDCPenColor(dc, col(c, false));
+            SelectObject(dc, GetStockObject(DC_PEN));
+        }
+        None => { SelectObject(dc, GetStockObject(NULL_PEN)); }
+    }
+    let diameter = d(cut.clamp(5, 10) * 2).max(8);
+    RoundRect(dc, d(x), d(y), d(x + wd), d(y + ht), diameter, diameter);
+}
+
+/// Diagonal accent strip (parallelogram) leaning right by `lean` pixels.
+pub unsafe fn accent_strip(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, lean: i32, c: u32) {
+    poly(dc, &[(x + lean, y), (x + wd + lean, y), (x + wd, y + ht), (x, y + ht)], Some(c), None);
+}
+
+/// Layered Persona-style frame: dark outer plate, crimson edge, inner plate.
+pub unsafe fn layered_frame(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, cut: i32, active: bool) {
+    slant_panel(dc, x, y, wd, ht, cut, Some(if active { HAIR_D } else { BORDER_SUBTLE }), None);
+    slant_panel(dc, x + 2, y + 2, wd - 4, ht - 4, (cut - 2).max(0), Some(CARD), None);
+}
+
+/// Crescent: a disc with a second background-colored disc offset over it.
+pub unsafe fn crescent(dc: HDC, cx: i32, cy: i32, r: i32, c: u32, bg: u32) {
+    let saved = SaveDC(dc);
+    if saved == 0 { return; }
+    for (dx, color) in [(0, c), (r * 2 / 5, bg)] {
+        SetDCBrushColor(dc, col(color, false));
+        SelectObject(dc, GetStockObject(DC_BRUSH));
+        SelectObject(dc, GetStockObject(NULL_PEN));
+        Ellipse(dc, d(rx(cx - r + dx)), d(cy - r), d(rx(cx + r + dx)) + 1, d(cy + r) + 1);
+    }
+    RestoreDC(dc, saved);
+}
+
+/// Segmented meter for real telemetry. None means unavailable, never an invented zero.
+pub unsafe fn hud_meter(dc: HDC, x: i32, y: i32, wd: i32, pct: Option<f64>) {
+    if wd <= 0 { return; }
+    let h = 7;
+    rrect(dc, x, y, wd, h, 4, Some(BORDER_SUBTLE), None);
+    let Some(value) = pct else { return; };
+    let fill_w = ((wd as f64 * (value.clamp(0.0, 100.0) / 100.0)).round() as i32).clamp(0, wd);
+    if fill_w <= 0 { return; }
+    let tone = if value >= 90.0 { HAT } else if value >= 75.0 { AMBER } else { VIOLET };
+    rrect(dc, x, y, fill_w, h, 4, Some(tone), None);
+}
+
+/// Thin HUD corner brackets.
+pub unsafe fn hud_corners(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, c: u32) {
+    let n = 14;
+    fillr(dc, x, y, n, 2, c);
+    fillr(dc, x, y, 2, n, c);
+    fillr(dc, x + wd - n, y + ht - 2, n, 2, c);
+    fillr(dc, x + wd - 2, y + ht - n, 2, n, c);
+}
+
 pub unsafe fn card(dc: HDC, x: i32, y: i32, wd: i32, ht: i32) {
-    let m = design_tokens().metrics;
-    rrect(dc, x, y, wd, ht, m.radius_lg, Some(CARD), Some(BORDER_SUBTLE));
+    let cut = (ht / 4).clamp(4, 10);
+    slant_panel(dc, x, y, wd, ht, cut, Some(CARD), Some(BORDER_SUBTLE));
+    // Crimson tick on the top edge gives every panel the same Persona-style anchor.
+    accent_strip(dc, x + cut + 2, y, 30_i32.min(wd / 3), 3, 6, HAIR_D);
 }
 pub unsafe fn badge(dc: HDC, x: i32, y: i32, s: &str, c: u32) -> i32 {
     let wd = 12 + s.chars().count() as i32 * 6;
@@ -449,8 +546,9 @@ pub unsafe fn badge(dc: HDC, x: i32, y: i32, s: &str, c: u32) -> i32 {
 pub unsafe fn trow(dc: HDC, y: i32, on: bool, title: &str, desc: &str, a: Act) -> i32 {
     let ht = gap(48);
     card(dc, CX, y, CW, ht);
-    if hot(CX, y, CW, ht) {
-        rrect(dc, CX, y, CW, ht, 10, Some(HAIR_T), Some(LINE));
+    let cut = (ht / 4).clamp(4, 10);
+    if hot_slant(CX, y, CW, ht, cut) {
+        slant_panel(dc, CX, y, CW, ht, cut, Some(HAIR_T), Some(HAIR_D));
     }
     toggle(dc, CX + 12, y + gap(13), on);
     dt(
@@ -475,7 +573,7 @@ pub unsafe fn trow(dc: HDC, y: i32, on: bool, title: &str, desc: &str, a: Act) -
         F_SMALL,
         4,
     );
-    hit(CX, y, CW, ht, a);
+    hit_slant(CX, y, CW, ht, cut, a);
     y + gap(54)
 }
 pub unsafe fn stepper(dc: HDC, x: i32, y: i32, text: &str, minus: Act, plus: Act) {
@@ -540,13 +638,19 @@ pub unsafe fn spark(
 }
 
 
+unsafe fn nav_pen(color: u32) -> HPEN {
+    // Geometric pens give consistent thickness with rounded caps and joins at Windows DPI scales.
+    let brush = LOGBRUSH { lbStyle: 0, lbColor: col(color, false), lbHatch: 0 };
+    ExtCreatePen(0x0001_0000, d(2).max(1) as u32, &brush, 0, ptr::null())
+}
+
 unsafe fn nav_poly<const N: usize>(dc: HDC, x: i32, y: i32, points: [(i32, i32); N], color: u32) {
     if N < 2 { return; }
     let pts: [POINT; N] = std::array::from_fn(|i| POINT {
         x: d(x + points[i].0),
         y: d(y + points[i].1),
     });
-    let pen = CreatePen(0, d(2).max(1), col(color, false));
+    let pen = nav_pen(color);
     if pen == 0 { return; }
     let old = SelectObject(dc, pen);
     Polyline(dc, pts.as_ptr(), N as i32);
@@ -555,7 +659,7 @@ unsafe fn nav_poly<const N: usize>(dc: HDC, x: i32, y: i32, points: [(i32, i32);
 }
 
 unsafe fn nav_circle(dc: HDC, x: i32, y: i32, radius: i32, color: u32) {
-    let pen = CreatePen(0, d(2).max(1), col(color, false));
+    let pen = nav_pen(color);
     if pen == 0 { return; }
     let old_pen = SelectObject(dc, pen);
     let old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
@@ -565,118 +669,25 @@ unsafe fn nav_circle(dc: HDC, x: i32, y: i32, radius: i32, color: u32) {
     DeleteObject(pen);
 }
 
-/// Small paired ears form Boostopia's subtle bunny motif. The semantic glyph below
-/// remains page-specific, so navigation stays recognizable rather than becoming decorative noise.
-unsafe fn draw_nav_ears(dc: HDC, x: i32, y: i32, color: u32) {
-    let ear_y = y - 7;
-    nav_poly(
-        dc,
-        x,
-        ear_y,
-        [(6, 7), (5, 4), (5, 2), (7, 0), (9, 4), (9, 7)],
-        color,
-    );
-    nav_poly(
-        dc,
-        x,
-        ear_y,
-        [(15, 7), (15, 4), (17, 0), (19, 2), (19, 4), (18, 7)],
-        color,
-    );
-    // Inner-ear detail uses the current accent tint and stays quiet in inactive navigation.
-    nav_poly(dc, x, ear_y, [(7, 5), (7, 2)], HAIR_T);
-    nav_poly(dc, x, ear_y, [(17, 5), (17, 2)], HAIR_T);
+/// Antialiased Windows system glyphs, replacing jagged hand-built polyline icons.
+unsafe fn draw_nav_icon(dc: HDC, page: usize, x: i32, y: i32, color: u32) {
+    let glyph = match page {
+        0 => 0xE80F, 1 => 0xE7FC, 2 => 0xE9D9, 3 => 0xE90F,
+        4 => 0xE9D9, 5 => 0xE7B8, 6 => 0xE721, 7 => 0xE7F4,
+        8 => 0xE8A5, 9 => 0xE713, 10 => 0xE790, _ => 0xE10F,
+    };
+    let text = [glyph as u16, 0];
+    SelectObject(dc, st().fonts[7]);
+    SetTextColor(dc, col(color, true));
+    let mut rect = RECT { left: d(rx(x)), top: d(y), right: d(rx(x + 24)), bottom: d(y + 24) };
+    DrawTextW(dc, text.as_ptr(), 1, &mut rect, 0x1 | 0x4 | 0x20 | 0x800 | 0x8000);
 }
 
-/// Small native vector glyphs for the fixed navigation rail, paired with the bunny-ear motif.
-unsafe fn draw_nav_icon(dc: HDC, page: usize, x: i32, y: i32, color: u32) {
-    match page {
-        // Overview — home / system hub.
-        0 => {
-            nav_poly(dc, x, y, [(3, 11), (12, 3), (21, 11), (21, 21), (3, 21), (3, 11)], color);
-            nav_poly(dc, x, y, [(9, 21), (9, 14), (15, 14), (15, 21)], color);
-        }
-        // Game Library — controller.
-        1 => {
-            nav_poly(dc, x, y, [(3, 9), (5, 6), (19, 6), (21, 9), (22, 16), (18, 20), (14, 17), (10, 17), (6, 20), (2, 16), (3, 9)], color);
-            nav_poly(dc, x, y, [(6, 11), (10, 11)], color);
-            nav_poly(dc, x, y, [(8, 9), (8, 13)], color);
-            nav_circle(dc, x + 15, y + 9, 1, color);
-            nav_circle(dc, x + 18, y + 12, 1, color);
-        }
-        // Live Session — monitor with a live trace.
-        2 => {
-            nav_poly(dc, x, y, [(3, 4), (21, 4), (21, 17), (3, 17), (3, 4)], color);
-            nav_poly(dc, x, y, [(7, 21), (17, 21)], color);
-            nav_poly(dc, x, y, [(12, 17), (12, 21)], color);
-            nav_poly(dc, x, y, [(5, 11), (8, 11), (10, 7), (13, 14), (16, 9), (19, 9)], color);
-        }
-        // Diagnostics — magnifier and finding marker.
-        6 => {
-            nav_circle(dc, x + 3, y + 2, 7, color);
-            nav_poly(dc, x, y, [(15, 16), (21, 22)], color);
-            nav_poly(dc, x, y, [(8, 11), (10, 13), (14, 8)], color);
-        }
-        // Tweaks — adjustable sliders.
-        4 => {
-            nav_poly(dc, x, y, [(3, 6), (21, 6)], color);
-            nav_poly(dc, x, y, [(3, 12), (21, 12)], color);
-            nav_poly(dc, x, y, [(3, 18), (21, 18)], color);
-            nav_circle(dc, x + 6, y + 3, 3, color);
-            nav_circle(dc, x + 14, y + 9, 3, color);
-            nav_circle(dc, x + 9, y + 15, 3, color);
-        }
-        // Maintenance — wrench.
-        3 => {
-            nav_poly(dc, x, y, [(5, 4), (9, 8), (7, 11), (4, 8), (3, 5), (5, 4)], color);
-            nav_poly(dc, x, y, [(8, 10), (18, 20), (21, 17), (11, 7)], color);
-            nav_circle(dc, x + 16, y + 15, 2, color);
-        }
-        // PC & Hardware — processor.
-        7 => {
-            nav_poly(dc, x, y, [(6, 6), (18, 6), (18, 18), (6, 18), (6, 6)], color);
-            nav_poly(dc, x, y, [(9, 9), (15, 9), (15, 15), (9, 15), (9, 9)], color);
-            nav_poly(dc, x, y, [(9, 2), (9, 6)], color);
-            nav_poly(dc, x, y, [(15, 2), (15, 6)], color);
-            nav_poly(dc, x, y, [(9, 18), (9, 22)], color);
-            nav_poly(dc, x, y, [(15, 18), (15, 22)], color);
-            nav_poly(dc, x, y, [(2, 9), (6, 9)], color);
-            nav_poly(dc, x, y, [(2, 15), (6, 15)], color);
-            nav_poly(dc, x, y, [(18, 9), (22, 9)], color);
-            nav_poly(dc, x, y, [(18, 15), (22, 15)], color);
-        }
-        // Startup & Apps — launch arrow.
-        5 => {
-            nav_poly(dc, x, y, [(4, 19), (7, 11), (15, 3), (20, 2), (19, 7), (11, 15), (4, 19)], color);
-            nav_poly(dc, x, y, [(7, 17), (5, 21), (10, 19)], color);
-            nav_circle(dc, x + 12, y + 6, 2, color);
-        }
-        // Change Journal — document and entries.
-        8 => {
-            nav_poly(dc, x, y, [(5, 3), (15, 3), (20, 8), (20, 21), (5, 21), (5, 3)], color);
-            nav_poly(dc, x, y, [(15, 3), (15, 8), (20, 8)], color);
-            nav_poly(dc, x, y, [(8, 12), (17, 12)], color);
-            nav_poly(dc, x, y, [(8, 16), (17, 16)], color);
-        }
-        // Settings — gear-like ring with hub.
-        9 => {
-            nav_circle(dc, x + 6, y + 6, 6, color);
-            nav_circle(dc, x + 10, y + 10, 2, color);
-            nav_poly(dc, x, y, [(12, 1), (12, 5)], color);
-            nav_poly(dc, x, y, [(12, 19), (12, 23)], color);
-            nav_poly(dc, x, y, [(1, 12), (5, 12)], color);
-            nav_poly(dc, x, y, [(19, 12), (23, 12)], color);
-        }
-        // Appearance — palette.
-        10 => {
-            nav_circle(dc, x + 2, y + 2, 9, color);
-            nav_circle(dc, x + 6, y + 6, 1, color);
-            nav_circle(dc, x + 11, y + 5, 1, color);
-            nav_circle(dc, x + 13, y + 10, 1, color);
-            nav_poly(dc, x, y, [(16, 14), (19, 14), (21, 12)], color);
-        }
-        _ => nav_circle(dc, x + 6, y + 6, 6, color),
-    }
+/// Draw Reisen only in the Overview hero; sidebar and app icon use the lunar brand mark.
+pub unsafe fn draw_mascot(dc: HDC, x: i32, y: i32, size: i32) {
+    let icon = st().icon;
+    if icon == 0 || size <= 0 { return; }
+    DrawIconEx(dc, d(rx(x)), d(y), icon, d(size), d(size), 0, 0, 3);
 }
 
 pub unsafe fn draw_all(dc: HDC) {
@@ -687,142 +698,103 @@ pub unsafe fn draw_all(dc: HDC) {
     let l = s.layout;
     fillr(dc, 0, 0, l.client_w, l.client_h, BG);
 
-    // Persistent application shell: compact header + fixed icon rail.
-    fillr(dc, 0, 0, l.sidebar_w, l.client_h, SURFACE_ALT);
-    fillr(dc, l.sidebar_w, 0, l.client_w - l.sidebar_w, HEAD, CARD);
-    fillr(dc, l.sidebar_w, HEAD - 1, l.client_w - l.sidebar_w, 1, BORDER_SUBTLE);
-    fillr(dc, l.sidebar_w - 1, 0, 1, l.client_h, BORDER_SUBTLE);
-
-    // Use the application mark in the rail. The optional mascot remains user-controlled.
-    if cfg(3) == 1 && s.icon != 0 {
-        DrawIconEx(dc, d(14), d(8), s.icon, d(40), d(40), 0, 0, 3);
+    // Top chrome: app identity and current destination, no redundant sidebar.
+    fillr(dc, 0, 0, l.client_w, 52, CARD);
+    fillr(dc, 0, 51, l.client_w, 1, BORDER_SUBTLE);
+    if s.brand_icon != 0 {
+        DrawIconEx(dc, d(16), d(5), s.brand_icon, d(40), d(40), 0, 0, 3);
     } else {
-        rrect(dc, 14, 8, 40, 40, 12, Some(HAIR_D), None);
-        dt(dc, 14, 8, 40, 40, "B", WHITE, F_TITLE, 5);
+        crescent(dc, 36, 25, 16, MOON, CARD);
     }
-
+    dt(dc, 66, 6, 142, 24, "BOOSTOPIA", WHITE, F_TITLE, 4);
+    dt(dc, 68, 29, 140, 14, "LUNAR PERFORMANCE", MUTE, F_TINY, 4);
     let page_title = if s.welcome {
         "Welcome to Boostopia"
     } else {
         shell::nav_item_for_page(s.page).map(|item| item.label).unwrap_or("Overview")
     };
-    let now = windows_sys::Win32::System::SystemInformation::GetTickCount64();
-    let msg_on = now < s.msg_until;
-    let subtitle = if msg_on {
+    let subtitle = if windows_sys::Win32::System::SystemInformation::GetTickCount64() < s.msg_until {
         s.msg.clone()
     } else if s.boosted {
         format!("LIVE SESSION  ·  {}  ·  CPU {}  ·  RAM {}", s.gname, s.cpu_txt(), s.ram_txt())
     } else {
         match s.page {
             0 => "System overview and optimization status".to_string(),
-            1 => "Your installed games and per-game optimization profiles".to_string(),
+            1 => "Your games, artwork and per-game profiles".to_string(),
             2 => "Live performance telemetry and session markers".to_string(),
-            3 => "Review cleanup operations and their impact".to_string(),
-            4 => "Review available system tweaks and safeguards".to_string(),
+            3 => "Cleanup tools and reversible maintenance".to_string(),
+            4 => "System tweaks with exact undo".to_string(),
             5 => "Manage applications that start with Windows".to_string(),
             6 => "Crash evidence and diagnostic findings".to_string(),
             7 => "Hardware inventory and system information".to_string(),
-            8 => "A record of changes and restoration history".to_string(),
-            9 => "Application behavior and safety preferences".to_string(),
+            8 => "Restoration history and safety tools".to_string(),
+            9 => "Application behavior and preferences".to_string(),
             10 => "Themes, density and visual preferences".to_string(),
-            _ => "Set up your local gaming optimization workspace".to_string(),
+            _ => "Set up your local gaming workspace".to_string(),
         }
     };
-    let title_x = l.content_x;
-    let subtitle_w = if s.boosted {
-        l.client_w - title_x - 430
-    } else {
-        l.client_w - title_x - 190
-    };
-    dt(dc, title_x, 6, 460, 27, page_title, PLUM, F_TITLE, 4);
-    dt(dc, title_x, 32, subtitle_w.max(100), 17, &subtitle, MUTE, F_SMALL, 4);
+    fillr(dc, 224, 12, 1, 28, BORDER_SUBTLE);
+    dt(dc, 246, 5, (l.client_w - 266).max(180), 25, &page_title.to_uppercase(), PLUM, F_TITLE, 4);
+    dt(dc, 246, 29, (l.client_w - 266).max(180), 16, &subtitle, MUTE, F_SMALL, 4);
 
-    if s.boosted {
-        let mut right = l.client_w - 12;
-        button(dc, right - 126, 10, 114, 36, "Restore", K::Hat, Act::Restore);
-        right -= 134;
-        if s.browsers_open && opt(O_CLOSEB) {
-            button(dc, right - 132, 10, 124, 36, "Close browsers", K::Soft, Act::CloseBrowsers);
-            right -= 142;
-        }
-        button(dc, right - 94, 10, 86, 36, "Mark lag", K::Ghost, Act::MarkLag);
-    } else {
-        button(dc, l.client_w - 146, 10, 132, 36, "Boost now", K::Fill, Act::Boost);
-    }
-
-    // Draw the icon rail without group headings or permanent text labels.
+    // Horizontal console navigation. Every destination remains one click away.
+    let nav_gap = shell::NAV_GAP_H;
+    let columns = l.nav_columns.max(1);
+    let slot_w = ((l.client_w - 40 - nav_gap * (columns as i32 - 1)) / columns as i32).max(1);
     let nav_saved = SaveDC(dc);
-    IntersectClipRect(dc, d(0), d(l.nav_top), d(l.sidebar_w), d(l.nav_bottom));
+    if nav_saved == 0 { return; }
+    IntersectClipRect(dc, d(0), d(l.nav_top), d(l.client_w), d(l.nav_bottom));
     s.clip = Some((l.nav_top, l.nav_bottom));
-    let mut y = l.nav_top - s.nav_scroll;
-    let mut group_index = 0u8;
-    let mut tooltip: Option<(&'static str, i32)> = None;
-
-    for group in shell::NavGroup::ORDER {
-        if group_index > 0 {
-            let divider_y = y + shell::NAV_GAP_H / 2;
-            fillr(dc, 22, divider_y, l.sidebar_w - 44, 1, BORDER_SUBTLE);
-            y += shell::NAV_GAP_H;
-        }
-        y += shell::NAV_GROUP_H;
-
-        for item in shell::NAV_ITEMS.iter().filter(|item| item.group == group) {
-            let row_y = y;
-            let row_x = (l.sidebar_w - 52) / 2;
-            let row_w = 52;
-            let row_h = 44;
-            let active = s.page == item.page_id && !s.welcome;
-            let hovered = hot(row_x, row_y, row_w, row_h);
-
-            if active {
-                rrect(dc, row_x, row_y, row_w, row_h, 12, Some(HAIR_T), Some(BORDER_FOCUS));
-                fillr(dc, 0, row_y + 11, 3, 22, HAIR_D);
-            } else if hovered {
-                rrect(dc, row_x, row_y, row_w, row_h, 12, Some(SURFACE_HOVER), None);
+    for row in 0..l.nav_rows {
+        let first = row * columns;
+        let count = shell::NAV_ITEMS.len().saturating_sub(first).min(columns);
+        if count == 0 { continue; }
+        let row_offset = ((columns - count) as i32 * (slot_w + nav_gap)) / 2;
+        for col_index in 0..count {
+            let page = first + col_index;
+            let Some(item) = shell::nav_item_for_page(page) else { continue; };
+            let x = 20 + row_offset + col_index as i32 * (slot_w + nav_gap);
+            let y = l.nav_top + row as i32 * (shell::NAV_ITEM_H + nav_gap);
+            let active = !s.welcome && s.page == item.page_id;
+            let hovered = hot(x, y, slot_w, shell::NAV_ITEM_H);
+            rrect(
+                dc, x, y, slot_w, shell::NAV_ITEM_H, 8,
+                Some(if active { HAIR_T } else if hovered { SURFACE_HOVER } else { SURFACE_ALT }),
+                Some(if active { BORDER_FOCUS } else { BORDER_SUBTLE }),
+            );
+            if l.compact_nav {
+                let abbreviations = ["OVR", "LIB", "LIVE", "DIAG", "TUNE", "FIX", "PC", "APPS", "LOG", "SET", "LOOK"];
+                draw_nav_icon(dc, item.page_id, x + (slot_w - 24) / 2, y + 1, if active { HAIR_D } else { MUTE });
+                dt(dc, x + 2, y + 24, slot_w - 4, 16, abbreviations[page],
+                    if active { PLUM } else { MUTE }, F_TINY, 5);
+            } else {
+                draw_nav_icon(dc, item.page_id, x + 10, y + 9, if active { HAIR_D } else { MUTE });
+                let label = match page {
+                    0 => "OVERVIEW",
+                    1 => "GAME LIBRARY",
+                    2 => "LIVE SESSION",
+                    3 => "MAINTENANCE",
+                    4 => "TWEAKS",
+                    5 => "STARTUP",
+                    6 => "DIAGNOSTICS",
+                    7 => "HARDWARE",
+                    8 => "JOURNAL",
+                    9 => "SETTINGS",
+                    10 => "APPEARANCE",
+                    _ => item.label,
+                };
+                dt(dc, x + 42, y, slot_w - 48, shell::NAV_ITEM_H, label,
+                    if active { PLUM } else { MUTE }, F_TINY, 4);
             }
-
-            let icon_x = (l.sidebar_w - 24) / 2;
-            let icon_y = row_y + 10;
-            let icon_color = if active { HAIR_D } else { MUTE };
-            draw_nav_ears(dc, icon_x, icon_y, icon_color);
-            draw_nav_icon(dc, item.page_id, icon_x, icon_y, icon_color);
-            hit(row_x, row_y, row_w, row_h, Act::Tab(item.page_id));
-            if hovered {
-                tooltip = Some((item.label, row_y + 7));
-            }
-            y += shell::NAV_ITEM_H;
+            hit(x, y, slot_w, shell::NAV_ITEM_H, Act::Tab(item.page_id));
         }
-        group_index = group_index.saturating_add(1);
     }
-
     s.clip = None;
     RestoreDC(dc, nav_saved);
-    let nav_max = shell::nav_scroll_max(l, 0);
-    s.nav_scroll = s.nav_scroll.clamp(0, nav_max);
-    if nav_max > 0 {
-        let track = (l.nav_bottom - l.nav_top).max(1);
-        let thumb = (track * track / (track + nav_max)).max(22);
-        let top = l.nav_top + s.nav_scroll * (track - thumb).max(0) / nav_max;
-        fillr(dc, l.sidebar_w - 4, l.nav_top, 2, track, BORDER_SUBTLE);
-        fillr(dc, l.sidebar_w - 4, top, 2, thumb, HAIR_D);
-    }
 
-    // A small pinned account/mode marker replaces the old two-line text footer.
-    rrect(dc, 25, l.footer_y + 3, 18, 18, 9, Some(if s.elevated { OK } else { SURFACE_RAISED }), Some(BORDER_SUBTLE));
-    dt(
-        dc,
-        8,
-        l.footer_y + 22,
-        l.sidebar_w - 16,
-        14,
-        if s.elevated { "ADMIN" } else { "LOCAL" },
-        MUTE,
-        F_TINY,
-        5,
-    );
-
-    // Existing pages still render through the same owner-drawn dispatch and hit-test path.
+    // Full-width workspace with matching draw and hit-test transforms for legacy pages.
     let saved = SaveDC(dc);
+    if saved == 0 { return; }
     IntersectClipRect(
         dc,
         d(l.content_x),
@@ -833,7 +805,7 @@ pub unsafe fn draw_all(dc: HDC) {
     s.clip = Some((l.content_y, l.content_bottom));
     s.content_transform = true;
     let pg = if s.welcome { P_WELCOME } else { s.page };
-    let y0 = CT - s.scroll[pg];
+    let y0 = l.content_y - s.scroll[pg];
     let end = match pg {
         0 => crate::pages_a::home(dc, y0),
         1 => crate::pages_a::games(dc, y0),
@@ -860,30 +832,38 @@ pub unsafe fn draw_all(dc: HDC) {
         let bar_x = (l.content_x + l.content_w + 4).min(l.client_w - 6);
         fillr(dc, bar_x, l.content_y, 3, view, BORDER_SUBTLE);
         fillr(
-            dc,
-            bar_x,
+            dc, bar_x,
             l.content_y + s.scroll[pg] * (view - thumb) / max_scroll.max(1),
-            3,
-            thumb,
-            HAIR_D,
+            3, thumb, HAIR_D,
         );
     }
 
-    // Native hover tooltip for the otherwise text-free navigation rail.
-    if let Some((label, tip_y)) = tooltip {
-        let tip_w = (label.chars().count() as i32 * 7 + 24).clamp(96, 180);
-        let tip_y = tip_y.clamp(HEAD + 4, l.client_h - 38);
-        rrect(
-            dc,
-            l.sidebar_w + 8,
-            tip_y,
-            tip_w,
-            30,
-            8,
-            Some(SURFACE_RAISED),
-            Some(BORDER_SUBTLE),
-        );
-        dt(dc, l.sidebar_w + 16, tip_y, tip_w - 16, 30, label, PLUM, F_SMALL, 4);
+    // Persistent console session dock: status and actions, never duplicate navigation.
+    fillr(dc, 0, l.footer_y, l.client_w, l.client_h - l.footer_y, CARD);
+    fillr(dc, 0, l.footer_y, l.client_w, 1, BORDER_SUBTLE);
+    let footer_h = (l.client_h - l.footer_y - 14).max(40);
+    let footer_y = l.footer_y + 7;
+    let mid_y = footer_y + (footer_h - 30) / 2;
+    rrect(dc, 22, mid_y + 10, 10, 10, 5, Some(if s.boosted { OK } else { MUTE }), None);
+    dt(dc, 42, footer_y + 1, 150, 16, "SESSION DOCK", MUTE, F_TINY, 4);
+    let state = if s.boosted {
+        format!("PLAYING  ·  {}", s.gname)
+    } else if s.games.is_empty() {
+        "READY  ·  NO GAMES CONFIGURED".to_string()
+    } else {
+        format!("READY  ·  {} GAMES IN LIBRARY", s.games.len())
+    };
+    let action_area = if s.boosted { 258 } else { 142 };
+    dt(
+        dc, 42, footer_y + 17,
+        (l.client_w - action_area - 70).max(100), 18,
+        &state, if s.boosted { PLUM } else { MUTE }, F_SMALL, 4,
+    );
+    if s.boosted {
+        button(dc, l.client_w - 264, mid_y, 112, 32, "MARK LAG", K::Soft, Act::MarkLag);
+        button(dc, l.client_w - 140, mid_y, 120, 32, "RESTORE", K::Hat, Act::Restore);
+    } else {
+        button(dc, l.client_w - 140, mid_y, 120, 32, "BOOST NOW", K::Fill, Act::Boost);
     }
 }
 
@@ -922,8 +902,7 @@ pub unsafe fn refresh_layout(hw: HWND) {
     let w = (rc.right.max(1) * 96 / scale).max(1);
     let h = (rc.bottom.max(1) * 96 / scale).max(1);
     s.layout = boostopia::core::shell::Layout::new(w, h, s.nav_compact_user);
-    let nav_max = boostopia::core::shell::nav_scroll_max(s.layout, 0);
-    s.nav_scroll = s.nav_scroll.clamp(0, nav_max);
+    s.nav_scroll = 0;
     s.hits.clear();
     clamp_scroll();
 }
@@ -949,13 +928,25 @@ pub unsafe fn apply_size(_resize: bool) {
         font(metrics.font_display, 650, "Bahnschrift SemiCondensed"),
         font(17, 600, "Segoe UI Semibold"),
         font(metrics.font_tiny, 400, "Segoe UI"),
+        font(22, 400, "Segoe MDL2 Assets"),
     ];
+    if s.brand_icon != 0 {
+        DestroyIcon(s.brand_icon);
+    }
+    s.brand_icon = LoadImageW(
+        windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null()),
+        101 as *const u16,
+        1,
+        d(48),
+        d(48),
+        0,
+    );
     if s.icon != 0 {
         DestroyIcon(s.icon);
     }
     s.icon = LoadImageW(
         windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null()),
-        101 as *const u16,
+        102 as *const u16,
         1,
         d(160),
         d(160),

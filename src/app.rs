@@ -76,7 +76,7 @@ pub struct ArtworkCacheEntry {
 
 pub struct St {
 
-    pub hwnd: isize, pub dpi: i32, pub sys_dpi: i32, pub fonts: [isize; 7], pub icon: isize,
+    pub hwnd: isize, pub dpi: i32, pub sys_dpi: i32, pub fonts: [isize; 8], pub icon: isize, pub brand_icon: isize,
     pub page: usize, pub scroll: [i32; 12], pub content_h: i32, pub hits: Vec<(i32, i32, i32, i32, Act)>, pub clip: Option<(i32, i32)>,
     pub layout: Layout, pub content_transform: bool, pub nav_scroll: i32, pub nav_collapsed: u8, pub nav_compact_user: bool,
     pub fullscreen: Option<FullscreenSnapshot>, pub placement_show_cmd: i32,
@@ -96,7 +96,7 @@ pub struct St {
     // games
     pub games: Vec<Game>, pub auto: bool, pub sel_game: Option<String>,
     pub artwork_cache: HashMap<u64, ArtworkCacheEntry>, pub steam_artwork_paths: HashMap<u64, Option<String>>,
-    pub library_offset: usize, pub library_page_size: usize, pub heur: Option<(u32, String)>, pub ignore: Vec<String>, pub last_session: String,
+    pub library_offset: usize, pub library_page_size: usize, pub library_anim_started: u64, pub heur: Option<(u32, String)>, pub ignore: Vec<String>, pub last_session: String,
     // boost
     pub boosted: bool, pub gpid: u32, pub gcreated: u64, pub gpath: String, pub gname: String, pub started_ms: u64, pub started_unix: i64,
     /// Processes explicitly restored by the user; held independently across app restarts.
@@ -135,15 +135,15 @@ impl St {
     pub fn cpu_txt(&self) -> String { self.cpu.map(|c| format!("{:.0}%", c)).unwrap_or_else(|| "n/a".into()) }
     pub fn new() -> St {
         St {
-            hwnd: 0, dpi: 96, sys_dpi: 96, fonts: [0; 7], icon: 0, page: 0, scroll: [0; 12], content_h: 0, hits: vec![], clip: None,
-            layout: Layout::new(W, H, false), content_transform: false, nav_scroll: 0, nav_collapsed: 0, nav_compact_user: true, fullscreen: None, placement_show_cmd: 1,
-            mx: -1000, my: -1000, hot: -1, tracking: false, kv: Kv::default(), opts: [false; 11], cfg: [0; 4], theme_mode: 2, accent: 4, custom_accent: 0x00CC66CC, density: 0, reduced_motion: false, system_dark: false,
-            resolved_theme: boostopia::core::theme::tokens(boostopia::core::theme::Mode::FollowSystem, boostopia::core::theme::Accent::Ocean, 0x00CC66CC, false),
+            hwnd: 0, dpi: 96, sys_dpi: 96, fonts: [0; 8], icon: 0, brand_icon: 0, page: 0, scroll: [0; 12], content_h: 0, hits: vec![], clip: None,
+            layout: Layout::new(W, H, false), content_transform: false, nav_scroll: 0, nav_collapsed: 0, nav_compact_user: false, fullscreen: None, placement_show_cmd: 1,
+            mx: -1000, my: -1000, hot: -1, tracking: false, kv: Kv::default(), opts: [false; 11], cfg: [0, 0, 0, 1], theme_mode: 2, accent: 6, custom_accent: 0x00CC66CC, density: 0, reduced_motion: false, system_dark: false,
+            resolved_theme: boostopia::core::theme::tokens(boostopia::core::theme::Mode::FollowSystem, boostopia::core::theme::Accent::Reisen, 0x00CC66CC, false),
             tick: 0, last_sys: None, cpu: None, ram_total: 0.0, ram_used: 0.0, ram_pct: 0, avail_mb: None, mem_raw: None, commit_raw: None, lists_ms: None, gdrive: None,
             pulse: VecDeque::new(), pulse_hw: Arc::new(HardwareFacts::default()), pulse_logged: 0, commit: None, page_size: 4096, lists: None, hogs: vec![], ncpu: 1,
             msg: String::new(), msg_until: 0, elevated: false, task_mode: 0,
             games: vec![], auto: true, sel_game: None, artwork_cache: HashMap::new(),
-            steam_artwork_paths: HashMap::new(), library_offset: 0, library_page_size: 4, heur: None, ignore: vec![], last_session: String::new(),
+            steam_artwork_paths: HashMap::new(), library_offset: 0, library_page_size: 4, library_anim_started: 0, heur: None, ignore: vec![], last_session: String::new(),
             boosted: false, gpid: 0, gcreated: 0, gpath: String::new(), gname: String::new(), started_ms: 0, started_unix: 0, restore_holds: vec![], boost_lines: vec![], browsers_open: false, warned: false, muted: 0, unknown_alive: 0, game_tree: vec![],
             ring: Ring::new(90), pdh: None, pdh_idle: None, prev_gcpu: None, prev_io: None, mark_at: None, mark_next: false, incident: None, sess: vec![], sess_stride: 1, sess_n: 0,
             sess_path: String::new(), sess_buf: String::new(), top_other: None, prev_cpu_map: HashMap::new(), prev_cpu_ms: 0, frames: [None, None], frame_err: String::new(), sessions_txt: vec![],
