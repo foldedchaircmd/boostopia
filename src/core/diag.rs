@@ -163,6 +163,12 @@ pub fn diagnose(w: &[Sample], th: &Thresholds) -> Vec<Finding> {
     if bg.2 > 0 && bg.0 >= th.min_frac {
         out.push(Finding { title: "Possible background contention", evidence: format!("{}/{} samples where another app used >= {:.0}% CPU", bg.1, bg.2, th.other_cpu), hint: "Review that app (it is never closed automatically)." });
     }
+    // Nothing usable at all in the window (no pressure counter AND no CPU/RAM/commit): that is NOT "no pressure".
+    if out.is_empty() && [mem.2, pr.2, dk.2, core.2, gp.2, bg.2].iter().all(|&n| n == 0) && avg(w, |s| s.cpu).is_none() && avg(w, |s| s.avail_mb.map(|a| a as f32)).is_none() && avg(w, |s| s.commit_pct).is_none() {
+        let un = frac(w, |s| if s.vol.is_none() { s.disk_lat_ms.map(|_| true) } else { None }).2;
+        let extra = if un > 0 { " Disk latency exists but its drive was never verified, so it is not used." } else { "" };
+        out.push(Finding { title: "Insufficient sensor data", evidence: format!("{} samples, but no usable memory, paging, disk, CPU-core, GPU or background-CPU counters in the window.{}", w.len(), extra), hint: "No bottleneck can be ruled in or out from this window. Check the reasons shown on the Live Session graphs (counter still starting, access denied, game drive not verified)." });
+    }
     if out.is_empty() {
         out.push(Finding { title: "No sustained pressure in these counters", evidence: format!("{} samples: avg CPU {}, avail {}, commit {}", w.len(), nf(avg(w, |s| s.cpu), 0, "%"), nf(avg(w, |s| s.avail_mb.map(|a| a as f32)), 0, " MB"), nf(avg(w, |s| s.commit_pct), 0, "%")), hint: "Causes outside these counters: shader compilation, game logic or Java GC pauses, network, driver. A PresentMon capture shows frame pacing." });
     }
@@ -315,6 +321,15 @@ mod t {
     #[test] fn legitimate_zero_averages_still_print_as_zero() {
         let w: Vec<Sample> = (0..20).map(|i| Sample { t_ms: i * 1000, cpu: Some(0.0), avail_mb: Some(5000), commit_pct: Some(0.0), ..Default::default() }).collect();
         assert_eq!(diagnose(&w, &Thresholds::default())[0].evidence, "20 samples: avg CPU 0%, avail 5000 MB, commit 0%");
+    }
+    #[test] fn insufficient_data_is_distinct_from_no_pressure_and_from_verified_findings() {
+        let none: Vec<Sample> = (0..20).map(|i| Sample { t_ms: i * 1000, ..Default::default() }).collect();
+        assert_eq!(diagnose(&none, &Thresholds::default())[0].title, "Insufficient sensor data");
+        let unv: Vec<Sample> = (0..20).map(|i| Sample { t_ms: i * 1000, disk_lat_ms: Some(2.0), ..Default::default() }).collect(); // quiet but unverified drive
+        let f = diagnose(&unv, &Thresholds::default()); assert_eq!(f[0].title, "Insufficient sensor data"); assert!(f[0].evidence.contains("never verified"));
+        let quiet: Vec<Sample> = (0..20).map(base).collect(); assert_eq!(diagnose(&quiet, &Thresholds::default())[0].title, "No sustained pressure in these counters");
+        let stall: Vec<Sample> = (0..20).map(|i| Sample { disk_lat_ms: Some(80.0), ..base(i) }).collect();
+        assert!(diagnose(&stall, &Thresholds::default()).iter().any(|f| f.title == "Possible storage stall")); // verified (vol Some) + measured
     }
     #[test] fn unverified_volume_never_yields_a_verified_disk_finding() {
         let w: Vec<Sample> = (0..20).map(|i| Sample { t_ms: i * 1000, disk_lat_ms: Some(80.0), ..Default::default() }).collect(); // vol None

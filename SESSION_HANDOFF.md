@@ -58,27 +58,31 @@ New: collect.rs x5 (priming != failure, failure != priming/unopened, access deni
 3. Then close gaps 2–3 (delta-metric and Win32 reasons) one reader at a time, and gap 1 (retain open error code).
 
 ---
-# Session 3 — verification only; STOPPED at the Windows build gate
+# Session 3 — Windows verification + diagnostic visibility
 
 ## Was Session 2 already integrated?
-Unknown. This session had no access to the repository's Git state (no GitHub account linked, `gh` token invalid), and no new repo archive was uploaded. Verification below was done on the Session 2 working copy (original `boostopia-main.zip` + the eight Session 2 files), not on the user's live repo.
+No. Repo `main` (f810f9b, 2026-12-18) had Session 1's `nf()` fix only (`diag.rs`); the other Session 2 files were the originals and `EXPECTED_LIB_TESTS` was 123. Session 2 was applied once, on branch `session2-provenance` (main untouched).
 
-## Verified (offline, on the Session 2 copy)
-- `nf()` present once in `src/core/diag.rs`; Session 1 tests present and passing.
-- `EXPECTED_LIB_TESTS=136`; `cargo test --lib --locked --target x86_64-unknown-linux-gnu` = 136 passed on rustc 1.97.0 (pinned 1.100.1 still not installable from the sandbox).
-- Changed vs original archive: only `src/core/{collect,metric,pulse,diag}.rs`, `src/win.rs`, `src/main.rs`, `tools/toolchain.env`, `SESSION_HANDOFF.md`. Journal, undo, tweaks, other `src/*.rs`, `Cargo.lock`, `Cargo.toml`, workflows: byte-identical to the original.
-- CSV `HEADER`/`HEADER_V1`/`SCHEMA` constants unchanged.
-- No `deny(warnings)` / `-D warnings` / clippy in `main.rs`, `lib.rs`, `Cargo.toml`, `.cargo`, `windows-build.yml`, `tools/ci`: unused `Pdh` wrapper methods (`value`, `dvalue`, `array`, `max_core`, `gpu_3d`) can only produce dead-code WARNINGS, not errors.
-- Formatting: `cargo fmt --check` already reports 551 diffs on the ORIGINAL repo (569 now); the repo is not rustfmt-formatted and CI does not enforce it. Not a regression gate.
+## Windows workflow outcome (actual evidence)
+- `windows-build` run 50423380160 (workflow_dispatch on `session2-provenance`, commit "Session 2: measurement availability provenance"): **success**. Linux lib tests 136 passed; "Check Windows compilation" and "Build Boostopia release" (x86_64-pc-windows-gnullvm) compiled `src/win.rs`/`src/main.rs` with rustc 1.100.1; PE import inspection/packaging/artifact upload passed. No compiler errors; the only warnings are 3 pre-existing dead-code ones (`stat`, `THEMES`, `level`). Native runtime behaviour of the new code is still unverified (CI cannot run the .exe).
+- The separate `Rust` workflow (plain `cargo test`, windres missing) fails on main too: pre-existing, unrelated.
+- The UI/diagnostics commit that follows is verified by a second `windows-build` run (see result recorded in the final reply; re-check Actions).
 
-## NOT verified
-- Windows compile of `src/win.rs` / `src/main.rs`. Windows workflow result unknown. No code was changed this session.
-- Task 3 (UI reasons, incident wording) NOT started, by rule: no UI work until `windows-build` is green.
+## Features implemented (Task 3 slice)
+- `src/core/reasons.rs` (new, pure): `short()` labels, `tip()` one-sentence explanations, `shown()`, `why_line()`, `expired_line()`, `is_expired()` (`DISPLAY_MAX_AGE_MS` = 5000). No error codes in text.
+- `src/pages_a.rs` Black Box / Live Session: under the three graphs a single line "Why n/a - Disk: Game drive not verified | ..." appears ONLY for metrics of the newest sample that have no value, using `PulseContext::why_unavailable`; unknown causes are skipped. If the newest sample is older than 5 s the graph status lines read "Data expired" and the line says how old it is. Genuine zeros still print as numbers (formatting code untouched).
+- `src/core/diag.rs`: new finding "Insufficient sensor data" when the window has no pressure counters AND no CPU/RAM/commit at all (mentions an unverified disk). Existing behaviour kept: CPU/RAM/commit-only windows still say "No sustained pressure in these counters". Disk stall still needs a verified volume; otherwise "Disk latency seen, game drive unverified".
+- `src/core/mod.rs`: `pub mod reasons;`. `tools/toolchain.env`: `EXPECTED_LIB_TESTS=143`.
 
-## Information needed to continue
-1. Confirm the Session 2 files are on `main` (commit SHA).
-2. `windows-build` result for that commit. If red: the first `error[E....]` block from the failed job's "cargo build" step (file:line, message, and the lines under it).
-3. Or upload a fresh `boostopia-main.zip` of the current repo.
+## Tests
+`cargo test --lib --locked --target x86_64-unknown-linux-gnu` (host rustc 1.97.0): 143 passed. New: reasons.rs x6 (labels/tips complete and code-free, distinct causes, zero stays numeric, why_line, expired), diag.rs x1 (insufficient vs no-pressure vs verified stall). No existing test expectation was changed. Formatting: repo is not rustfmt-clean at baseline (551 diffs); not enforced.
 
-## Next session objective
-Fix only the first real Windows compiler error(s), rerun `windows-build`, then start Task 3 (see Session 2 "Next exact task" step 2).
+## Remaining gaps
+1. Reasons are the coarse `MissingReason`; raw PDH/Win32 codes (`ReadStatus(code)`) are not stored anywhere, so there is no "detailed diagnostic view" yet. Next: keep the code in `Provenance` and log/show it in a diagnostics panel.
+2. No real tooltips: the GDI UI has no tooltip mechanism; `tip()` text is unused by the UI so far.
+3. Expiry in the UI uses sample age vs session clock; `PulseContext` itself judges staleness at its own capture time.
+4. Not covered: Home page cards, Overview Memory/Processor/Commit tiles, Auto-Clean; non-PDH gaps (game CPU/IO, top-other CPU) still default to NotYetSampled; open-time counter error codes; reasons not persisted to CSV.
+5. Native Windows run of the provenance path is unverified (e.g. real PDH codes, GPU "No instances").
+
+## Next recommended session
+Run the new build on Windows during a game session and report what the "Why n/a" line shows at start, with a drive that is/isn't verified. Then: retain raw codes in `Provenance` + diagnostics log view; extend reasons to Home tiles; close non-PDH delta-metric reasons.

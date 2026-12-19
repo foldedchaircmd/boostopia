@@ -2,6 +2,8 @@
 use crate::app::*;
 use crate::ui::*;
 use boostopia::core::diag;
+use boostopia::core::metric::MetricId;
+use boostopia::core::reasons;
 use boostopia::core::parse::redact;
 use windows_sys::Win32::Graphics::Gdi::HDC;
 
@@ -749,6 +751,25 @@ pub unsafe fn blackbox(dc: HDC, y0: i32) -> i32 {
         v.iter().map(f).collect()
     };
     let last = v.last().copied();
+    // V12.1.5: numbers older than DISPLAY_MAX_AGE_MS are not presented as current; missing ones get their recorded cause (never a guess).
+    let age_ms = last.map(|l| crate::now_ms().saturating_sub(s.started_ms).saturating_sub(l.t_ms));
+    let expired = age_ms.map_or(false, reasons::is_expired);
+    let why_line = match (last, age_ms) {
+        (Some(_), Some(a)) if expired => reasons::expired_line(a),
+        (Some(l), _) => {
+            let ctx = s.pulse.back();
+            let w = |id: MetricId| ctx.and_then(|c| c.why_unavailable(id));
+            let mut it: Vec<(&str, Option<_>)> = vec![];
+            if l.game_cpu.is_none() { it.push(("Game CPU", w(MetricId::ProcCpuPct))); }
+            if l.max_core.is_none() { it.push(("Busiest core", w(MetricId::CpuMaxCorePct))); }
+            if l.avail_mb.is_none() { it.push(("RAM", w(MetricId::MemAvailBytes))); }
+            if l.commit_pct.is_none() { it.push(("Commit", w(MetricId::CommitPct))); }
+            if l.page_reads.is_none() { it.push(("Hard faults", w(MetricId::PageReadsPerSec))); }
+            if l.disk_lat_ms.is_none() { it.push(("Disk", w(MetricId::VolReadLatencyMs))); }
+            reasons::why_line(&it)
+        }
+        _ => String::new(),
+    };
     let graphs: [(&str, Vec<Option<f64>>, f64, u32, String); 3] = [
         (
             "Game CPU / busiest core %",
@@ -805,13 +826,14 @@ pub unsafe fn blackbox(dc: HDC, y0: i32) -> i32 {
             y + 92,
             228,
             18,
-            if v.is_empty() { "no data yet" } else { now },
+            if v.is_empty() { "no data yet" } else if expired { "Data expired" } else { now },
             PLUM,
             F_SMALL,
             4,
         );
     }
     y += 122;
+    if !why_line.is_empty() { dt(dc, CX + 4, y - 8, CW - 8, 16, &why_line, MUTE, F_TINY, 4); y += 20; }
     // last incident
     y = section(dc, y, "Last marked lag");
     match &s.incident {
