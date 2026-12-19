@@ -641,8 +641,8 @@ pub unsafe fn style(dc: HDC, y0: i32) -> i32 {
         dc,
         y,
         cfg(3) == 1,
-        "Show the Boostopia mark in the sidebar",
-        "Display the lunar app emblem above navigation.",
+        "Show Reisen in the Overview banner",
+        "Keep the character artwork on the Overview hero only.",
         Act::Mascot,
     );
     y = trow(

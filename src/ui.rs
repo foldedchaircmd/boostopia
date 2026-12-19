@@ -138,14 +138,12 @@ pub fn hit(x: i32, y: i32, wd: i32, ht: i32, a: Act) {
         s.hits.push((x, y0, wd, y1 - y0, a));
     }
 }
-/// Registers conservative hit rectangles for a slanted panel, excluding its cut corners.
-pub fn hit_slant(x: i32, y: i32, w: i32, h: i32, cut: i32, a: Act) {
-    for (rx_, ry, rw_, rh) in shell::slant_hit_rects(x, y, w, h, cut) {
-        hit(rx_, ry, rw_, rh, a);
-    }
+/// Rounded panels use full rectangular hit targets so visible corners remain clickable.
+pub fn hit_slant(x: i32, y: i32, w: i32, h: i32, _cut: i32, a: Act) {
+    hit(x, y, w, h, a);
 }
-pub fn hot_slant(x: i32, y: i32, w: i32, h: i32, cut: i32) -> bool {
-    shell::slant_hit_rects(x, y, w, h, cut).into_iter().any(|r| hot(r.0, r.1, r.2, r.3))
+pub fn hot_slant(x: i32, y: i32, w: i32, h: i32, _cut: i32) -> bool {
+    hot(x, y, w, h)
 }
 pub fn hit_at(x: i32, y: i32) -> i32 {
     for (i, h) in st().hits.iter().enumerate().rev() {
@@ -765,6 +763,13 @@ unsafe fn draw_nav_icon(dc: HDC, page: usize, x: i32, y: i32, color: u32) {
     }
 }
 
+/// Draw Reisen only in the Overview hero; sidebar and app icon use the lunar brand mark.
+pub unsafe fn draw_mascot(dc: HDC, x: i32, y: i32, size: i32) {
+    let icon = st().icon;
+    if icon == 0 || size <= 0 { return; }
+    DrawIconEx(dc, d(rx(x)), d(y), icon, d(size), d(size), 0, 0, 3);
+}
+
 pub unsafe fn draw_all(dc: HDC) {
     refresh_theme();
     let s = st();
@@ -773,19 +778,19 @@ pub unsafe fn draw_all(dc: HDC) {
     let l = s.layout;
     fillr(dc, 0, 0, l.client_w, l.client_h, BG);
 
-    // Persistent application shell: compact header + fixed icon rail.
-    fillr(dc, 0, 0, l.sidebar_w, l.client_h, SURFACE_ALT);
+    // Wide editorial shell: a dark labeled rail and a crisp content field.
+    let sw = l.sidebar_w;
+    poly(dc, &[(0, 0), (sw, 0), (sw - 18, l.client_h), (0, l.client_h)], Some(SURFACE_ALT), None);
+    poly(dc, &[(0, 0), (sw, 0), (sw - 16, 76), (0, 76)], Some(HAIR_D), None);
+    dt(dc, 22, 10, sw - 66, 31, "BOOSTOPIA", WHITE, F_TITLE, 4);
+    dt(dc, 24, 41, sw - 70, 17, "LUNAR PERFORMANCE", WHITE, F_TINY, 4);
+    crescent(dc, sw - 34, 30, 12, MOON, HAIR_D);
+    accent_strip(dc, 18, 78, sw - 54, 2, 8, HAIR_D);
+
     fillr(dc, l.sidebar_w, 0, l.client_w - l.sidebar_w, HEAD, CARD);
     fillr(dc, l.sidebar_w, HEAD - 1, l.client_w - l.sidebar_w, 1, BORDER_SUBTLE);
-    fillr(dc, l.sidebar_w - 1, 0, 1, l.client_h, BORDER_SUBTLE);
-
-    // A compact lunar app emblem replaces the character portrait and decorative logo plate.
-    let sw = l.sidebar_w;
-    if cfg(3) == 1 && s.icon != 0 {
-        DrawIconEx(dc, d((sw - 36) / 2), d(8), s.icon, d(36), d(36), 0, 0, 3);
-    } else {
-        crescent(dc, sw / 2, 28, 11, MUTE, SURFACE_ALT);
-    }
+    poly(dc, &[(l.sidebar_w, HEAD - 4), (l.sidebar_w + 176, HEAD - 4),
+        (l.sidebar_w + 160, HEAD), (l.sidebar_w, HEAD)], Some(HAIR_D), None);
 
     let page_title = if s.welcome {
         "Welcome to Boostopia"
@@ -838,76 +843,59 @@ pub unsafe fn draw_all(dc: HDC) {
         button(dc, l.client_w - 146, 10, 132, 36, "Boost now", K::Fill, Act::Boost);
     }
 
-    // Draw the icon rail without group headings or permanent text labels.
+    // Labeled navigation follows the broad, editorial side-panel layout.
+    let nav_max = shell::nav_scroll_max(l, 0);
+    s.nav_scroll = s.nav_scroll.clamp(0, nav_max);
     let nav_saved = SaveDC(dc);
     if nav_saved == 0 { return; }
     IntersectClipRect(dc, d(0), d(l.nav_top), d(l.sidebar_w), d(l.nav_bottom));
     s.clip = Some((l.nav_top, l.nav_bottom));
     let mut y = l.nav_top - s.nav_scroll;
     let mut group_index = 0u8;
-    let mut tooltip: Option<(&'static str, i32)> = None;
-
     for group in shell::NavGroup::ORDER {
         if group_index > 0 {
-            let divider_y = y + shell::NAV_GAP_H / 2;
-            fillr(dc, 22, divider_y, l.sidebar_w - 44, 1, BORDER_SUBTLE);
             y += shell::NAV_GAP_H;
+            fillr(dc, 22, y, l.sidebar_w - 44, 1, BORDER_SUBTLE);
         }
+        dt(dc, 24, y, l.sidebar_w - 48, shell::NAV_GROUP_H, group.label(), MUTE, F_TINY, 4);
         y += shell::NAV_GROUP_H;
-
         for item in shell::NAV_ITEMS.iter().filter(|item| item.group == group) {
-            let row_y = y;
-            let row_x = (l.sidebar_w - 52) / 2;
-            let row_w = 52;
-            let row_h = 44;
+            let row_x = 14;
+            let row_y = y + 1;
+            let row_w = l.sidebar_w - 40;
+            let row_h = shell::NAV_ITEM_H - 3;
             let active = s.page == item.page_id && !s.welcome;
-            let hovered = hot_slant(row_x, row_y, row_w, row_h, 12);
-
+            let hovered = hot(row_x, row_y, row_w, row_h);
             if active {
-                slant_panel(dc, row_x, row_y, row_w, row_h, 8, Some(HAIR_T), Some(BORDER_FOCUS));
-                rrect(dc, 4, row_y + 13, 3, 18, 2, Some(HAIR_D), None);
+                rrect(dc, row_x, row_y, row_w, row_h, 7, Some(HAIR_T), Some(BORDER_FOCUS));
+                rrect(dc, 7, row_y + 7, 3, row_h - 14, 2, Some(HAIR_D), None);
             } else if hovered {
-                slant_panel(dc, row_x, row_y, row_w, row_h, 8, Some(SURFACE_HOVER), None);
+                rrect(dc, row_x, row_y, row_w, row_h, 7, Some(SURFACE_HOVER), None);
             }
-
-            let icon_x = (l.sidebar_w - 24) / 2;
-            let icon_y = row_y + 10;
+            let icon_x = row_x + 12;
+            let icon_y = row_y + 5;
             let icon_color = if active { HAIR_D } else { MUTE };
             draw_nav_icon(dc, item.page_id, icon_x, icon_y, icon_color);
-            hit_slant(row_x, row_y, row_w, row_h, 12, Act::Tab(item.page_id));
-            if hovered {
-                tooltip = Some((item.label, row_y + 7));
-            }
+            dt(dc, row_x + 48, row_y, row_w - 58, row_h, item.label,
+                if active { PLUM } else { MUTE }, F_SMALL, 4);
+            hit(row_x, row_y, row_w, row_h, Act::Tab(item.page_id));
             y += shell::NAV_ITEM_H;
         }
         group_index = group_index.saturating_add(1);
     }
-
     s.clip = None;
     RestoreDC(dc, nav_saved);
-    let nav_max = shell::nav_scroll_max(l, 0);
-    s.nav_scroll = s.nav_scroll.clamp(0, nav_max);
     if nav_max > 0 {
         let track = (l.nav_bottom - l.nav_top).max(1);
-        let thumb = (track * track / (track + nav_max)).max(22);
+        let thumb = (track * track / (track + nav_max)).max(24);
         let top = l.nav_top + s.nav_scroll * (track - thumb).max(0) / nav_max;
-        fillr(dc, l.sidebar_w - 4, l.nav_top, 2, track, BORDER_SUBTLE);
-        fillr(dc, l.sidebar_w - 4, top, 2, thumb, HAIR_D);
+        fillr(dc, l.sidebar_w - 22, l.nav_top, 2, track, BORDER_SUBTLE);
+        fillr(dc, l.sidebar_w - 22, top, 2, thumb, HAIR_D);
     }
-
-    // A small pinned account/mode marker replaces the old two-line text footer.
-    rrect(dc, 25, l.footer_y + 3, 18, 18, 9, Some(if s.elevated { OK } else { SURFACE_RAISED }), Some(BORDER_SUBTLE));
-    dt(
-        dc,
-        8,
-        l.footer_y + 22,
-        l.sidebar_w - 16,
-        14,
-        if s.elevated { "ADMIN" } else { "LOCAL" },
-        MUTE,
-        F_TINY,
-        5,
-    );
+    rrect(dc, 22, l.footer_y + 7, 9, 9, 5,
+        Some(if s.elevated { OK } else { SURFACE_RAISED }), Some(BORDER_SUBTLE));
+    dt(dc, 40, l.footer_y + 2, l.sidebar_w - 54, 22,
+        if s.elevated { "ADMINISTRATOR" } else { "LOCAL SESSION" }, MUTE, F_TINY, 4);
 
     // Existing pages still render through the same owner-drawn dispatch and hit-test path.
     let saved = SaveDC(dc);
@@ -958,22 +946,7 @@ pub unsafe fn draw_all(dc: HDC) {
         );
     }
 
-    // Native hover tooltip for the otherwise text-free navigation rail.
-    if let Some((label, tip_y)) = tooltip {
-        let tip_w = (label.chars().count() as i32 * 7 + 24).clamp(96, 180);
-        let tip_y = tip_y.clamp(HEAD + 4, l.client_h - 38);
-        rrect(
-            dc,
-            l.sidebar_w + 8,
-            tip_y,
-            tip_w,
-            30,
-            8,
-            Some(SURFACE_RAISED),
-            Some(BORDER_SUBTLE),
-        );
-        dt(dc, l.sidebar_w + 16, tip_y, tip_w - 16, 30, label, PLUM, F_SMALL, 4);
-    }
+
 }
 
 pub fn clamp_scroll() {
@@ -1044,10 +1017,10 @@ pub unsafe fn apply_size(_resize: bool) {
     }
     s.icon = LoadImageW(
         windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null()),
-        101 as *const u16,
+        102 as *const u16,
         1,
-        d(64),
-        d(64),
+        d(160),
+        d(160),
         0,
     );
     refresh_layout(s.hwnd);

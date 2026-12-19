@@ -18,12 +18,12 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
     } else {
         "READY TO PLAY"
     };
-    card(dc, CX, y, CW, 112);
+    card(dc, CX, y, CW, 132);
     dt(
         dc,
         CX + 16,
         y + 8,
-        400,
+        CW - 360,
         18,
         status,
         if s.boosted { OK } else { MUTE },
@@ -37,7 +37,7 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
     } else {
         "No game running".into()
     };
-    dt(dc, CX + 16, y + 26, 400, 28, &identity, PLUM, F_TITLE, 4);
+    dt(dc, CX + 16, y + 28, CW - 360, 30, &identity, PLUM, F_TITLE, 4);
     let detail = if s.boosted {
         format!(
             "Monitoring for {} · {} samples in rolling buffer",
@@ -53,19 +53,23 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
             if s.games.len() == 1 { "" } else { "s" }
         )
     };
-    dt(dc, CX + 16, y + 58, 400, 20, &detail, MUTE, F_SMALL, 4);
+    dt(dc, CX + 16, y + 65, CW - 360, 26, &detail, MUTE, F_SMALL, 4);
 
-    // Quiet status tile: a theme-aware lunar mark replaces the oversized character artwork.
-    let aside_x = CX + CW - 116;
-    rrect(dc, aside_x, y + 16, 100, 80, 10, Some(SURFACE_ALT), Some(BORDER_SUBTLE));
-    crescent(dc, aside_x + 50, y + 43, 14, HAIR_D, SURFACE_ALT);
-    dt(dc, aside_x + 8, y + 65, 84, 14, if s.boosted { "LIVE" } else { "READY" }, MUTE, F_TINY, 4);
+    // The moon and large Reisen illustration are the Overview's single character moment.
+    let art_x = CX + CW - 178;
+    poly(dc, &[(art_x + 18, y + 1), (CX + CW - 2, y + 1),
+        (CX + CW - 2, y + 132), (art_x - 18, y + 132)], Some(HAIR_T), None);
+    crescent(dc, CX + CW - 92, y + 48, 36, MOON, HAIR_T);
+    if cfg(3) == 1 {
+        draw_mascot(dc, CX + CW - 152, y + 3, 126);
+    }
+    accent_strip(dc, art_x + 3, y + 122, 138, 4, 12, HAIR_D);
     if s.boosted {
         button(
             dc,
-            CX + CW - 276,
-            y + 38,
-            126,
+            CX + CW - 300,
+            y + 43,
+            128,
             34,
             "Restore",
             K::Hat,
@@ -74,16 +78,16 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
     } else {
         button(
             dc,
-            CX + CW - 276,
-            y + 38,
-            126,
+            CX + CW - 300,
+            y + 43,
+            128,
             34,
             if s.games.is_empty() { "Add a game" } else { "Game Library" },
             K::Fill,
             Act::Tab(1),
         );
     }
-    y += 124;
+    y += 144;
 
     let mem_ready = s.avail_mb.is_some() && s.ram_total > 0.0;
     let cpu_ready = s.cpu.is_some();
@@ -395,10 +399,11 @@ fn launcher_rgb(source: &str) -> u32 {
 }
 
 unsafe fn library_tile(dc: HDC, g: &Game, index: usize, x: i32, y: i32, w: i32, h: i32, selected: bool) {
-    // Poster frame: crimson when selected, violet on hover, quiet otherwise.
-    let hovered = hot_slant(x, y, w, h, 14);
-    slant_panel(dc, x, y, w, h, 14, Some(if selected { HAIR_D } else if hovered { VIOLET } else { BORDER_SUBTLE }), None);
-    slant_panel(dc, x + 2, y + 2, w - 4, h - 4, 12, Some(CARD), None);
+    // Steam-like poster card with a clean silhouette and restrained selection outline.
+    let hovered = hot(x, y, w, h);
+    rrect(dc, x, y, w, h, 9,
+        Some(if selected { HAIR_T } else { CARD }),
+        Some(if selected { HAIR_D } else if hovered { BORDER_FOCUS } else { BORDER_SUBTLE }));
 
     let inset = 8;
     let cover_x = x + inset;
@@ -434,33 +439,29 @@ unsafe fn library_tile(dc: HDC, g: &Game, index: usize, x: i32, y: i32, w: i32, 
         );
     }
 
-    // The inner panel is CARD, so the cut corners reveal that same backing surface.
-    let frame = CARD;
-    poly(dc, &[(cover_x + cover_w - 14, cover_y), (cover_x + cover_w + 1, cover_y), (cover_x + cover_w + 1, cover_y + 15)], Some(frame), None);
-    poly(dc, &[(cover_x - 1, cover_y + cover_h - 15), (cover_x - 1, cover_y + cover_h + 1), (cover_x + 15, cover_y + cover_h + 1)], Some(frame), None);
+    rrect(dc, cover_x - 1, cover_y - 1, cover_w + 2, cover_h + 2, 5, None, Some(BORDER_SUBTLE));
     // Keep the close/remove affordance separate from the card's selection target.
     let remove_x = cover_x + cover_w - 29;
     let remove_y = cover_y + 5;
-    let remove_hovered = hot_slant(remove_x, remove_y, 22, 22, 6);
-    slant_panel(dc, remove_x, remove_y, 22, 22, 6, Some(BG), Some(if remove_hovered { HAIR_D } else { BORDER_SUBTLE }));
+    let remove_hovered = hot(remove_x, remove_y, 22, 22);
+    rrect(dc, remove_x, remove_y, 22, 22, 6, Some(BG), Some(if remove_hovered { HAIR_D } else { BORDER_SUBTLE }));
     dt(dc, remove_x, remove_y, 22, 22, "×", WHITE, F_MID, 5);
     let title_y = cover_y + cover_h + 7;
-    accent_strip(dc, x + 10, title_y - 5, 22, 2, 4, if selected { HAIR_D } else { VIOLET });
     dt(dc, x + 10, title_y, w - 20, 22, &g.display(), PLUM, F_BOLD, 4);
 
     let source = Launcher::from_source(&g.source);
     let source_label = source.label();
     let mut bx = x + 10;
     let badge_width = (source_label.chars().count() as i32 * 6 + 14).min(w - 30);
-    poly(dc, &[(bx + 5, title_y + 27), (bx + badge_width, title_y + 27), (bx + badge_width - 5, title_y + 45), (bx, title_y + 45)], Some(launcher_rgb(&g.source)), None);
+    rrect(dc, bx, title_y + 27, badge_width, 18, 6, Some(launcher_rgb(&g.source)), None);
     dt(dc, bx, title_y + 27, badge_width, 18, source_label, WHITE, F_TINY, 5);
     bx += badge_width + 6;
 
     if !g.auto && bx + 52 < x + w - 8 {
         badge(dc, bx, title_y + 27, "Auto off", AMBER);
     }
-    hit_slant(x, y, w, h, 14, Act::SelGame(id));
-    hit_slant(remove_x, remove_y, 22, 22, 6, Act::RemoveGame(index));
+    hit(x, y, w, h, Act::SelGame(id));
+    hit(remove_x, remove_y, 22, 22, Act::RemoveGame(index));
     // Register selection first, then the close button wins its overlapping hit region.
     let _ = selected;
 }
@@ -731,9 +732,8 @@ pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
 
     let mut right_y = y;
     let shelf_header = gamegrid::shelf_header_for(right_x, right_y, right_w, right_w >= 240);
-    accent_strip(dc, right_x, right_y + 5, 5, 18, 4, HAIR_D);
-    accent_strip(dc, right_x + 12, right_y + 5, 3, 18, 4, VIOLET);
-    dt(dc, right_x + 26, right_y, right_w - 108, 28, "MY GAMES", PLUM, F_MID, 4);
+    fillr(dc, right_x, right_y + 5, 4, 22, HAIR_D);
+    dt(dc, right_x + 16, right_y, right_w - 108, 28, "MY GAMES", PLUM, F_MID, 4);
     button(dc, shelf_header.previous.x, shelf_header.previous.y, shelf_header.previous.w, shelf_header.previous.h, "‹", K::Soft, Act::LibraryMove(-1));
     button(dc, shelf_header.next.x, shelf_header.next.y, shelf_header.next.w, shelf_header.next.h, "›", K::Soft, Act::LibraryMove(1));
     dt(

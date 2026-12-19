@@ -1,18 +1,18 @@
 //! Pure responsive-shell geometry and stable navigation IDs.
 //! Coordinates are 96-DPI logical client units; GDI and hit testing share these transforms.
 
-pub const NAV_WIDTH: i32 = 68;
+pub const NAV_WIDTH: i32 = 224;
 pub const BASE_CONTENT_X: i32 = NAV_WIDTH + 16;
 pub const BASE_CONTENT_W: i32 = 900;
 pub const HEADER_H: i32 = 56;
 pub const CONTENT_TOP: i32 = 72;
 pub const MIN_CLIENT_W: i32 = 780;
 pub const MIN_CLIENT_H: i32 = 500;
-pub const NAV_TOP: i32 = 70;
+pub const NAV_TOP: i32 = 88;
 pub const NAV_FOOTER_H: i32 = 42;
-pub const NAV_ITEM_H: i32 = 48;
-pub const NAV_GROUP_H: i32 = 8;
-pub const NAV_GAP_H: i32 = 2;
+pub const NAV_ITEM_H: i32 = 36;
+pub const NAV_GROUP_H: i32 = 18;
+pub const NAV_GAP_H: i32 = 4;
 
 /// Viewport classes are based on logical client width (96-DPI units), not physical pixels.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
