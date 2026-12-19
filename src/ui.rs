@@ -514,7 +514,30 @@ unsafe fn nav_circle(dc: HDC, x: i32, y: i32, radius: i32, color: u32) {
     DeleteObject(pen);
 }
 
-/// Small native vector glyphs for the fixed navigation rail.
+/// Small paired ears form Boostopia's subtle bunny motif. The semantic glyph below
+/// remains page-specific, so navigation stays recognizable rather than becoming decorative noise.
+unsafe fn draw_nav_ears(dc: HDC, x: i32, y: i32, color: u32) {
+    let ear_y = y - 7;
+    nav_poly(
+        dc,
+        x,
+        ear_y,
+        [(6, 7), (5, 4), (5, 2), (7, 0), (9, 4), (9, 7)],
+        color,
+    );
+    nav_poly(
+        dc,
+        x,
+        ear_y,
+        [(15, 7), (15, 4), (17, 0), (19, 2), (19, 4), (18, 7)],
+        color,
+    );
+    // Inner-ear detail uses the current accent tint and stays quiet in inactive navigation.
+    nav_poly(dc, x, ear_y, [(7, 5), (7, 2)], HAIR_T);
+    nav_poly(dc, x, ear_y, [(17, 5), (17, 2)], HAIR_T);
+}
+
+/// Small native vector glyphs for the fixed navigation rail, paired with the bunny-ear motif.
 unsafe fn draw_nav_icon(dc: HDC, page: usize, x: i32, y: i32, color: u32) {
     match page {
         // Overview — home / system hub.
@@ -707,13 +730,11 @@ pub unsafe fn draw_all(dc: HDC) {
                 rrect(dc, row_x, row_y, row_w, row_h, 12, Some(SURFACE_HOVER), None);
             }
 
-            draw_nav_icon(
-                dc,
-                item.page_id,
-                (l.sidebar_w - 24) / 2,
-                row_y + 10,
-                if active { HAIR_D } else { MUTE },
-            );
+            let icon_x = (l.sidebar_w - 24) / 2;
+            let icon_y = row_y + 10;
+            let icon_color = if active { HAIR_D } else { MUTE };
+            draw_nav_ears(dc, icon_x, icon_y, icon_color);
+            draw_nav_icon(dc, item.page_id, icon_x, icon_y, icon_color);
             hit(row_x, row_y, row_w, row_h, Act::Tab(item.page_id));
             if hovered {
                 tooltip = Some((item.label, row_y + 7));

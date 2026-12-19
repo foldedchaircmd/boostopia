@@ -751,14 +751,21 @@ pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
         right_y += 276;
     } else {
         const CARD_GAP: i32 = 12;
-        let visible = ((right_w + CARD_GAP) / (166 + CARD_GAP)).clamp(1, 4) as usize;
+        let shelf = boostopia::core::shell::columns_for_width(
+            right_w,
+            155,
+            CARD_GAP,
+            s.layout.breakpoint.max_shelf_columns(),
+        );
+        let visible = shelf.count;
         s.library_page_size = visible;
         let max_start = s.games.len().saturating_sub(visible);
         s.library_offset = s.library_offset.min(max_start);
         let start = s.library_offset;
         let end = (start + visible).min(s.games.len());
-        let card_w = (right_w - (visible as i32 - 1) * CARD_GAP) / visible as i32;
-        let cover_h = ((card_w * 13) / 10).clamp(166, 216);
+        let card_w = shelf.item_width;
+        // Poster-style cover proportions remain stable as more cards fit on wider windows.
+        let cover_h = ((card_w * 4) / 3).clamp(166, 320);
         let card_h = cover_h + 66;
         for index in start..end {
             let game = &s.games[index];
