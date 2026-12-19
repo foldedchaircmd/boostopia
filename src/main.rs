@@ -574,6 +574,14 @@ fn dispatch(a: Act) {
         // The click target carries the game's identity (hash of its normalized exe path), and the selection
         // is stored as that path: neither depends on the game's position in the list.
         Act::SelGame(id) => { if let Some(i) = gamegrid::find_by_id(&s.games, id) { let k = gamegrid::key(&s.games[i]); s.sel_game = gamegrid::toggle(s.sel_game.as_deref(), &k); } }
+        Act::LibraryMove(delta) => {
+            let max_start = s.games.len().saturating_sub(s.library_page_size.max(1));
+            s.library_offset = if delta < 0 {
+                s.library_offset.saturating_sub(delta.unsigned_abs() as usize)
+            } else {
+                (s.library_offset + delta as usize).min(max_start)
+            };
+        }
         Act::Artwork(id) => unsafe {
             if gamegrid::find_by_id(&s.games, id).is_none() {
                 return;
@@ -1083,7 +1091,7 @@ fn load_settings() {
     s.density = s.kv.u32_or("density", 0).min(1) as usize;
     s.reduced_motion = s.kv.bool_or("reduced_motion", false);
     s.nav_collapsed = (s.kv.u32_or("nav_collapsed", 0) as u8) & 0x3f;
-    s.nav_compact_user = s.kv.bool_or("nav_compact", false);
+    s.nav_compact_user = s.kv.bool_or("nav_compact", true);
     s.system_dark = system_dark();
     let kv = s.kv.clone();
     s.ac = Cfg::from_lookup(|k| kv.get(k).map(|v| v.to_string()));

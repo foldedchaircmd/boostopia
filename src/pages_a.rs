@@ -645,25 +645,25 @@ pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
     let left_h = draw_library_global_panel(dc, gx, y, left_w, s);
 
     let mut right_y = y;
-    dt(dc, right_x, right_y, right_w - 250, 28, "My Games", PLUM, F_MID, 4);
+    dt(dc, right_x, right_y, right_w - 82, 28, "My Games", PLUM, F_MID, 4);
+    button(dc, right_x + right_w - 66, right_y, 28, 28, "‹", K::Soft, Act::LibraryMove(-1));
+    button(dc, right_x + right_w - 34, right_y, 28, 28, "›", K::Soft, Act::LibraryMove(1));
     dt(
         dc,
         right_x,
         right_y + 26,
-        right_w - 10,
-        18,
+        right_w - 240,
+        20,
         if s.games.is_empty() { "Add or scan games to build your collection." } else { "Installed and manually added games" },
         MUTE,
         F_SMALL,
         4,
     );
-    let action_w = if right_w >= 620 { 122 } else { 104 };
-    button(dc, right_x + right_w - action_w, right_y, action_w, 28, "Scan libraries", K::Soft, Act::ScanGames);
-    let pick_w = 108;
+    button(dc, right_x + right_w - 118, right_y + 24, 108, 28, "Scan libraries", K::Soft, Act::ScanGames);
     if right_w >= 500 {
-        button(dc, right_x + right_w - action_w - pick_w - 8, right_y, pick_w, 28, "Pick running", K::Soft, Act::PickRunning);
+        button(dc, right_x + right_w - 236, right_y + 24, 110, 28, "Pick running", K::Soft, Act::PickRunning);
     }
-    right_y += 56;
+    right_y += 66;
 
     if let Some((_, path)) = &s.heur {
         card(dc, right_x, right_y, right_w, 48);
@@ -695,22 +695,25 @@ pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
         right_y += 276;
     } else {
         const card_gap: i32 = 12;
-        let cols = ((right_w + card_gap) / (166 + card_gap)).clamp(1, 4) as usize;
-        let card_w = (right_w - (cols as i32 - 1) * card_gap) / cols as i32;
+        let visible = ((right_w + card_gap) / (166 + card_gap)).clamp(1, 4) as usize;
+        s.library_page_size = visible;
+        let max_start = s.games.len().saturating_sub(visible);
+        s.library_offset = s.library_offset.min(max_start);
+        let start = s.library_offset;
+        let end = (start + visible).min(s.games.len());
+        let card_w = (right_w - (visible as i32 - 1) * card_gap) / visible as i32;
         let cover_h = ((card_w * 13) / 10).clamp(166, 216);
         let card_h = cover_h + 66;
-        let rows = s.games.len().div_ceil(cols);
-        for (index, game) in s.games.iter().enumerate() {
-            let col = (index % cols) as i32;
-            let row = (index / cols) as i32;
+        for index in start..end {
+            let game = &s.games[index];
+            let col = (index - start) as i32;
             let x = right_x + col * (card_w + card_gap);
-            let cy = right_y + row * (card_h + card_gap);
-            if cy + card_h <= top || cy >= bottom {
+            if right_y + card_h <= top || right_y >= bottom {
                 continue;
             }
-            library_tile(dc, game, index, x, cy, card_w, card_h, selected_index == Some(index));
+            library_tile(dc, game, index, x, right_y, card_w, card_h, selected_index == Some(index));
         }
-        right_y += rows as i32 * (card_h + card_gap);
+        right_y += card_h + 10;
         if let Some(index) = selected_index {
             let game = &s.games[index];
             right_y += 8;

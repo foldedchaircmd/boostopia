@@ -43,7 +43,7 @@ pub const O_NOTIFY: usize = 5; pub const O_HOTKEY: usize = 6; pub const O_RECORD
 pub enum Act {
     Tab(usize), Boost, Restore, CloseBrowsers, MarkLag,
     NavGroupToggle(u8), NavCompact,
-    Auto, Focus(bool), AddGame, ScanGames, PickRunning, SelGame(u64), Artwork(u64), RemoveGame(usize), GameFlag(usize, u8), OpenGameFolder(usize), HeurAdd, HeurIgnore,
+    Auto, Focus(bool), AddGame, ScanGames, PickRunning, SelGame(u64), Artwork(u64), LibraryMove(i8), RemoveGame(usize), GameFlag(usize, u8), OpenGameFolder(usize), HeurAdd, HeurIgnore,
     PzDown, PzUp, PzApply, PzRestore, PzFind,
     BbIncidents, BbSessions, BbImport(usize), BbReport,
     AcToggle(u8), AcStep(u8, i8), AcMode(u8), AcStandby(u8), AcPreset(u8), AcInterval(u8), AcRunNow, AcAddExcl, AcRemoveExcl(usize),
@@ -81,7 +81,7 @@ pub struct St {
     pub commit: Option<(f64, f64)>, pub page_size: u64, pub lists: Option<Lists>, pub hogs: Vec<(String, u64, u64, u32)>, pub ncpu: u32,
     pub msg: String, pub msg_until: u64, pub elevated: bool, pub task_mode: u32,
     // games
-    pub games: Vec<Game>, pub auto: bool, pub sel_game: Option<String>, pub artwork_cache: HashMap<u64, isize>, pub heur: Option<(u32, String)>, pub ignore: Vec<String>, pub last_session: String,
+    pub games: Vec<Game>, pub auto: bool, pub sel_game: Option<String>, pub artwork_cache: HashMap<u64, isize>, pub library_offset: usize, pub library_page_size: usize, pub heur: Option<(u32, String)>, pub ignore: Vec<String>, pub last_session: String,
     // boost
     pub boosted: bool, pub gpid: u32, pub gcreated: u64, pub gpath: String, pub gname: String, pub started_ms: u64, pub started_unix: i64,
     /// Processes explicitly restored by the user; held independently across app restarts.
@@ -126,7 +126,7 @@ impl St {
             tick: 0, last_sys: None, cpu: None, ram_total: 0.0, ram_used: 0.0, ram_pct: 0, avail_mb: None, mem_raw: None, commit_raw: None, lists_ms: None, gdrive: None,
             pulse: VecDeque::new(), pulse_hw: Arc::new(HardwareFacts::default()), pulse_logged: 0, commit: None, page_size: 4096, lists: None, hogs: vec![], ncpu: 1,
             msg: String::new(), msg_until: 0, elevated: false, task_mode: 0,
-            games: vec![], auto: true, sel_game: None, artwork_cache: HashMap::new(), heur: None, ignore: vec![], last_session: String::new(),
+            games: vec![], auto: true, sel_game: None, artwork_cache: HashMap::new(), library_offset: 0, library_page_size: 4, heur: None, ignore: vec![], last_session: String::new(),
             boosted: false, gpid: 0, gcreated: 0, gpath: String::new(), gname: String::new(), started_ms: 0, started_unix: 0, restore_holds: vec![], boost_lines: vec![], browsers_open: false, warned: false, muted: 0, unknown_alive: 0, game_tree: vec![],
             ring: Ring::new(90), pdh: None, pdh_idle: None, prev_gcpu: None, prev_io: None, mark_at: None, mark_next: false, incident: None, sess: vec![], sess_stride: 1, sess_n: 0,
             sess_path: String::new(), sess_buf: String::new(), top_other: None, prev_cpu_map: HashMap::new(), prev_cpu_ms: 0, frames: [None, None], frame_err: String::new(), sessions_txt: vec![],

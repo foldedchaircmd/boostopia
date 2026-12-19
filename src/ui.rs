@@ -555,23 +555,31 @@ pub unsafe fn draw_all(dc: HDC) {
     let s = st();
     let l = s.layout;
     fillr(dc, 0, 0, l.client_w, l.client_h, BG);
-    for i in 0..((l.client_w + 19) / 20) {
-        fillr(
-            dc,
-            i * 20,
-            0,
-            20,
-            HEAD,
-            mix(
-                col(PLUM, false),
-                col(HAIR_D, false),
-                (i as u32 * 3 / 2).min(100),
-            ),
-        );
+    let launcher_page = s.page == 1 && !s.welcome;
+    if launcher_page {
+        fillr(dc, 0, 0, l.client_w, HEAD, BG);
+        fillr(dc, 0, HEAD - 1, l.client_w, 1, LINE);
+    } else {
+        for i in 0..((l.client_w + 19) / 20) {
+            fillr(
+                dc,
+                i * 20,
+                0,
+                20,
+                HEAD,
+                mix(
+                    col(PLUM, false),
+                    col(HAIR_D, false),
+                    (i as u32 * 3 / 2).min(100),
+                ),
+            );
+        }
     }
     let tx = if cfg(3) == 1 { 116 } else { 24 };
     let now = windows_sys::Win32::System::SystemInformation::GetTickCount64();
-    let l1 = if s.boosted {
+    let l1 = if launcher_page {
+        "Boostopia".into()
+    } else if s.boosted {
         format!("Playing {}", s.gname)
     } else if s.welcome {
         "Welcome to Boostopia".into()
@@ -583,6 +591,10 @@ pub unsafe fn draw_all(dc: HDC) {
     let msg_on = now < s.msg_until;
     let l2 = if msg_on {
         s.msg.clone()
+    } else if launcher_page && s.boosted {
+        format!("Playing {} · Black Box recording · RAM {} · CPU {}", s.gname, s.ram_txt(), s.cpu_txt())
+    } else if launcher_page {
+        "Local game library · reversible optimization · no telemetry upload".into()
     } else if s.boosted && s.browsers_open && opt(O_CLOSEB) {
         "A browser is open - it can cause black squares on the iGPU.".into()
     } else if s.boosted {
