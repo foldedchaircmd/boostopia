@@ -918,7 +918,7 @@ pub unsafe fn refresh_layout(hw: HWND) {
     let w = (rc.right.max(1) * 96 / scale).max(1);
     let h = (rc.bottom.max(1) * 96 / scale).max(1);
     s.layout = boostopia::core::shell::Layout::new(w, h, s.nav_compact_user);
-    let nav_max = boostopia::core::shell::nav_scroll_max(s.layout, s.nav_collapsed);
+    let nav_max = boostopia::core::shell::nav_scroll_max(s.layout, 0);
     s.nav_scroll = s.nav_scroll.clamp(0, nav_max);
     s.hits.clear();
     clamp_scroll();
