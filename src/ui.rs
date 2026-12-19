@@ -253,6 +253,9 @@ pub unsafe fn draw_bitmap(dc: HDC, key: u64, path: &str, x: i32, y: i32, width: 
         return false;
     }
     let bitmap = if let Some(cached) = st().artwork_cache.get(&key).copied() {
+        if cached == 0 {
+            return false;
+        }
         cached as HBITMAP
     } else {
         let path_w = w(path);
@@ -265,6 +268,7 @@ pub unsafe fn draw_bitmap(dc: HDC, key: u64, path: &str, x: i32, y: i32, width: 
             0x0010 | 0x2000, // LR_LOADFROMFILE | LR_CREATEDIBSECTION
         ) as HBITMAP;
         if loaded == 0 {
+            st().artwork_cache.insert(key, 0);
             return false;
         }
         st().artwork_cache.insert(key, loaded as isize);

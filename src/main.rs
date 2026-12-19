@@ -631,7 +631,9 @@ fn dispatch(a: Act) {
                 let folder = format!("{}\\artwork", win::data_dir());
                 let target = format!("{}\\{:016x}.bmp", folder, id);
                 if let Some(bitmap) = st().artwork_cache.remove(&id) {
-                    DeleteObject(bitmap as HGDIOBJ);
+                    if bitmap != 0 {
+                        DeleteObject(bitmap as HGDIOBJ);
+                    }
                 }
                 if let Err(e) = fs::create_dir_all(&folder).and_then(|_| fs::copy(&source, &target).map(|_| ())) {
                     say(format!("Could not save cover art: {}", e));
@@ -647,8 +649,12 @@ fn dispatch(a: Act) {
                 s.games.remove(i);
                 s.sel_game = gamegrid::after_remove(s.sel_game.take(), &k);
                 if let Some(bitmap) = s.artwork_cache.remove(&id) {
-                    unsafe { DeleteObject(bitmap as HGDIOBJ); }
+                    if bitmap != 0 {
+                        unsafe { DeleteObject(bitmap as HGDIOBJ); }
+                    }
                 }
+                let cover_path = format!("{}\\artwork\\{:016x}.bmp", win::data_dir(), id);
+                let _ = fs::remove_file(cover_path);
                 save_games();
             }
         }

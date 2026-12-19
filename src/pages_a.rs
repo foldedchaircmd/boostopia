@@ -478,7 +478,7 @@ unsafe fn library_tile(dc: HDC, g: &Game, index: usize, x: i32, y: i32, w: i32, 
 }
 
 unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &St) -> i32 {
-    let h = 486;
+    let h = 582;
     card(dc, x, y, w, h);
     dt(dc, x + 16, y + 12, w - 32, 24, "GLOBAL OPTIMIZATION", PLUM, F_BOLD, 4);
     dt(dc, x + 16, y + 38, w - 32, 34, "Temporary changes while a game runs.", MUTE, F_SMALL, 4);
@@ -505,11 +505,13 @@ unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &St) -> 
 
     let options_y = detect_y + 66;
     dt(dc, x + 16, options_y, w - 32, 20, "BOOST BEHAVIOR", MUTE, F_TINY, 4);
-    let options: [(usize, &str, &str); 4] = [
+    let options: [(usize, &str, &str); 6] = [
         (O_POWER, "High-performance plan", "Restore afterwards"),
         (O_PRIO, "Above Normal priority", "Never High or Realtime"),
         (O_BG, "Lower background priority", "Browser and launcher apps"),
         (O_SEARCH, "Pause Windows Search", "Requires Privileged mode"),
+        (O_CLOSEB, "Offer to close browsers", "Asks first; never closes automatically"),
+        (O_HEUR, "Suggest fullscreen apps", "Asks before adding an unknown app"),
     ];
     for (i, (opt_id, label, desc)) in options.iter().enumerate() {
         let row_y = options_y + 24 + i as i32 * 48;
