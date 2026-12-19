@@ -299,27 +299,47 @@ Claude's read-only review identified single-slot holds (F1), restart persistence
 
 
 ---
-# Session 9.1 - Game Library tile grid (status: implemented locally; NOT yet pushed, CI NOT run)
+# Session 9.1 - Game Library tile grid (status: published; CI passed; native Windows QA pending)
 
 ## What changed
-- New `src/core/gamegrid.rs` (pure, 13 tests): `Grid::for_width/cell/height/index_at`, `Expand` (panel space under the selected row), selection policy (`key`, `id_of`, `find_by_key`, `find_by_id`, `toggle`, `after_remove`, `prune`), `Launcher::from_source`, `monogram`, `tile_art`.
+- New `src/core/gamegrid.rs` (13 tests): `Grid::for_width/cell/height/index_at`, `Expand` (panel space under the selected row), selection policy (`key`, `id_of`, `find_by_key`, `find_by_id`, `toggle`, `after_remove`, `prune`), `Launcher::from_source`, `monogram`, `tile_art`.
 - `src/pages_a.rs`: `games()` rewritten around `tile`, `detail`, `toolbar`, `empty_state`, `detail_h`. Toolbar/empty state/grid draw with `content_transform` off (true design px); heuristic banner, detail panel and Zomboid card keep the old mapping. Off-screen rows are not drawn or hit-registered.
 - `src/app.rs`: `sel_game: Option<String>` (normalized exe path); `Act::SelGame(u64)` carries a hash of that path.
 - `src/main.rs`: `SelGame` and `RemoveGame` arms use `gamegrid`; `use boostopia::core::gamegrid;`.
 - `tools/toolchain.env`: `EXPECTED_LIB_TESTS` 165 -> 178.
 - Unchanged: scanner, worker, profiles.rs, settings/profile formats, workflows.
+- Behavior notes: the old amber "manual" pill now reads "auto off"; removing a non-selected game retains the current selection; full executable path is shown in the selected-game panel.
+
+## Publication
+- Implementation commit: `80fc48e98dde4e6536e1e85f1d01e49a2d3507af` — [view commit](https://github.com/foldedchaircmd/boostopia/commit/80fc48e98dde4e6536e1e85f1d01e49a2d3507af).
+- Pushed to `session2-provenance`; the user's `git ls-remote` confirmed the remote ref at this exact commit. `main` was not modified.
+- Workflow: [windows-build run #36](https://github.com/foldedchaircmd/boostopia/actions/runs/50438951244) — **completed successfully** for commit `80fc48e`.
 
 ## Verification actually done
-- rustc/cargo 1.100.1, `cargo test --lib --locked --target x86_64-unknown-linux-gnu`: 165 at HEAD, 178 after.
-- Scratch type-check of the whole binary against windows-sys on Linux: compiles, same 3 pre-existing warnings. NOT a gnullvm build.
-- `cargo fmt --check`: 604 diffs at HEAD and now.
-- Push failed (GitHub connector 403, read-only). No commit hash, no CI run.
-
-## Behavior notes
-"auto off" pill replaces the old amber "manual"; removing another game keeps the selection; full path now shows in the selected game's panel.
+- Pinned Rust `rustc 1.100.1` / `cargo 1.100.1`.
+- Library tests: **178 passed, 0 failed, 0 ignored** with `cargo test --lib --locked --target x86_64-unknown-linux-gnu`. CI log confirms: "All 178 expected library tests passed."
+- Windows target: `x86_64-pc-windows-gnullvm`; CI steps "Check Windows compilation", "Build Boostopia release", "Inspect PE imports and package release", and "Upload portable Windows package" all succeeded.
+- The executable and every bundled DLL were verified as PE32+ AMD64. Executable PE subsystem is Windows GUI.
+- `Cargo.lock` SHA-256: `13e900d92f3a4949fabb7112284307aad2eee74f3fff8171d9fc6aa56e597715`.
+- Build timestamp: `2026-12-19T03:41:53Z`.
+- Artifact: [boostopia-windows-x64-gnullvm](https://github.com/foldedchaircmd/boostopia/actions/runs/50438951244/artifacts/17288679503) (artifact ID `17288679503`, 552,201 bytes; expires `2027-01-02T03:41:53Z`).
+- Artifact SHA-256: `25550aab2a665913b057c21c9ce4f288a508e4aa2eabbffa44b2ba664d412032`.
+- `boostopia.exe` SHA-256: `c47f3ab1a9eab377191f26d4bd2d2e8070e43825a80d342f91566bf48924a273`.
+- `BUILD_INFO.txt` SHA-256: `aaeea434f650d0804e7647253fb7e12480a404f5d6b9d60883de97d7b5f5c736`; `IMPORTS.txt` SHA-256: `af72453e716b43a5381dd75bf89346d2ff7f9fba16ce477402daadb828275e80`.
+- Formatting note: the previous local `cargo fmt --check` reported 604 diff lines at both the base and implementation trees (no increase); the GitHub workflow does not have a dedicated rustfmt gate. Do not describe rustfmt as passing.
+- Environment limitation: this was a Windows cross-build on a GitHub-hosted Linux runner. It is **not** a native Windows runtime test.
 
 ## Needs native Windows testing
-DPI 100/115/130%, resize, scroll with many games, light/dark themes, monogram font fit, "Epic Games" pill width, select/remove/toggle flows.
+Test the downloaded artifact matching the executable SHA above:
+- Launch Boostopia and open Game Library.
+- Confirm game tiles, names, launcher badges, empty state, selection highlight, and toolbar.
+- Resize the window and test scrolling with a large library.
+- Check DPI scaling at 100%, 115%, and 130% if available.
+- Check light/dark themes, monogram font fit, and "Epic Games" badge width.
+- Select games, remove a non-selected game, remove the selected game, and toggle all existing per-game options.
+- Confirm global Auto-Boost, per-game Auto-Boost, scanner, Pick Running, manual EXE addition, Project Zomboid controls, and Restore Hold behavior remain functional.
 
 ## Known limitations / Session 9.2
-No keyboard navigation; redesign the selected-game details panel; verify badge width with real text metrics.
+- No keyboard navigation for the new grid yet.
+- Session 9.2: redesign and polish the selected-game details panel after native QA.
+- Verify badge width with real text metrics.
