@@ -669,29 +669,27 @@ pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
     let (top, bottom) = s.clip.unwrap_or((i32::MIN, i32::MAX));
     let user = crate::win::user_name();
 
-    // Keep the page identity and bundled Reisen mascot visible above the launcher layout.
+    // The global header already names the page, so this strip is only a compact toolbar:
+    // collection summary on the left, "Add game" on the right. No repeated title or mascot.
     s.content_transform = false;
-    let mascot_size = if gw >= 700 { 88 } else { 64 };
-    let hero_h = mascot_size + 16;
-    let mascot_x = gx + gw - mascot_size - 12;
-    let add_w = if gw >= 700 { 124 } else { 104 };
-    let add_x = mascot_x - add_w - 14;
+    let hero_h = 56;
+    let add_w = if gw >= 700 { 132 } else { 112 };
+    let add_x = gx + gw - add_w - 14;
     let title_w = (add_x - gx - 28).max(120);
     card(dc, gx, y, gw, hero_h);
-    dt(dc, gx + 16, y + 12, title_w, 30, "Games Library", PLUM, F_TITLE, 4);
     dt(
         dc,
         gx + 16,
-        y + 44,
+        y + 8,
         title_w,
-        18,
-        &format!("{} game{} · local collection", s.games.len(), if s.games.len() == 1 { "" } else { "s" }),
-        MUTE,
-        F_SMALL,
+        20,
+        &format!("{} game{}", s.games.len(), if s.games.len() == 1 { "" } else { "s" }),
+        PLUM,
+        F_BODY,
         4,
     );
-    button(dc, add_x, y + (hero_h - 34) / 2, add_w, 34, "＋ Add game", K::Fill, Act::AddGame);
-    draw_mascot(dc, mascot_x, y + 8, mascot_size);
+    dt(dc, gx + 16, y + 30, title_w, 18, "Local collection · select a game to tune it", MUTE, F_SMALL, 4);
+    button(dc, add_x, y + (hero_h - 34) / 2, add_w, 34, "+ Add game", K::Fill, Act::AddGame);
     y += hero_h + 14;
 
     let gap = 18;
