@@ -15,6 +15,7 @@ mod worker;
 use app::*;
 use boostopia::core::autoclean::{self, Cfg, GameMode, Plan, Standby, Trigger};
 use boostopia::core::diag::{self, Sample};
+use boostopia::core::gamegrid;
 use boostopia::core::instance::{classify_mutex, MutexOutcome};
 use boostopia::core::kv::Kv;
 use boostopia::core::parse;
@@ -570,8 +571,10 @@ fn dispatch(a: Act) {
         },
         Act::ScanGames => { say("Scanning Steam / Epic / GOG libraries…"); post(Job::ScanGames); }
         Act::PickRunning => unsafe { pick_running(false); },
-        Act::SelGame(i) => { s.sel_game = if s.sel_game == Some(i) { None } else { Some(i) }; }
-        Act::RemoveGame(i) => { if i < s.games.len() && confirm(&format!("Remove {} from your games?", s.games[i].display())) { s.games.remove(i); s.sel_game = None; save_games(); } }
+        // The click target carries the game's identity (hash of its normalized exe path), and the selection
+        // is stored as that path: neither depends on the game's position in the list.
+        Act::SelGame(id) => { if let Some(i) = gamegrid::find_by_id(&s.games, id) { let k = gamegrid::key(&s.games[i]); s.sel_game = gamegrid::toggle(s.sel_game.as_deref(), &k); } }
+        Act::RemoveGame(i) => { if i < s.games.len() && confirm(&format!("Remove {} from your games?", s.games[i].display())) { let k = gamegrid::key(&s.games[i]); s.games.remove(i); s.sel_game = gamegrid::after_remove(s.sel_game.take(), &k); save_games(); } }
         Act::GameFlag(i, k) => {
             let Some(g) = s.games.get_mut(i) else { return };
             match k { 0 => g.auto = !g.auto, 1 => g.high_perf = !g.high_perf, 2 => g.above_normal = !g.above_normal, 3 => g.lower_bg = !g.lower_bg, _ => {

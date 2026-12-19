@@ -43,7 +43,7 @@ pub const O_NOTIFY: usize = 5; pub const O_HOTKEY: usize = 6; pub const O_RECORD
 pub enum Act {
     Tab(usize), Boost, Restore, CloseBrowsers, MarkLag,
     NavGroupToggle(u8), NavCompact,
-    Auto, Focus(bool), AddGame, ScanGames, PickRunning, SelGame(usize), RemoveGame(usize), GameFlag(usize, u8), OpenGameFolder(usize), HeurAdd, HeurIgnore,
+    Auto, Focus(bool), AddGame, ScanGames, PickRunning, SelGame(u64), RemoveGame(usize), GameFlag(usize, u8), OpenGameFolder(usize), HeurAdd, HeurIgnore,
     PzDown, PzUp, PzApply, PzRestore, PzFind,
     BbIncidents, BbSessions, BbImport(usize), BbReport,
     AcToggle(u8), AcStep(u8, i8), AcMode(u8), AcStandby(u8), AcPreset(u8), AcInterval(u8), AcRunNow, AcAddExcl, AcRemoveExcl(usize),
@@ -81,7 +81,7 @@ pub struct St {
     pub commit: Option<(f64, f64)>, pub page_size: u64, pub lists: Option<Lists>, pub hogs: Vec<(String, u64, u64, u32)>, pub ncpu: u32,
     pub msg: String, pub msg_until: u64, pub elevated: bool, pub task_mode: u32,
     // games
-    pub games: Vec<Game>, pub auto: bool, pub sel_game: Option<usize>, pub heur: Option<(u32, String)>, pub ignore: Vec<String>, pub last_session: String,
+    pub games: Vec<Game>, pub auto: bool, pub sel_game: Option<String>, pub heur: Option<(u32, String)>, pub ignore: Vec<String>, pub last_session: String,
     // boost
     pub boosted: bool, pub gpid: u32, pub gcreated: u64, pub gpath: String, pub gname: String, pub started_ms: u64, pub started_unix: i64,
     /// Processes explicitly restored by the user; held independently across app restarts.

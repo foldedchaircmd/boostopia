@@ -296,3 +296,30 @@ Claude's read-only review identified single-slot holds (F1), restart persistence
 - `BUILD_INFO.txt` SHA-256: `433cad677abf3e0ec8ae41d81150216382fc3c23071fe90969dd231893e378f4`; `IMPORTS.txt` SHA-256: `af72453e716b43a5381dd75bf89346d2ff7f9fba16ce477402daadb828275e80`.
 - The workflow now runs on pushes to `main` and `session2-provenance`; ordinary feature pushes no longer require manual dispatch. Main remains untouched.
 - Result: **pinned tests and Windows cross-build/package pass**. This remains a Linux-hosted Windows cross-build, not native Windows runtime verification. The user still needs to run the Restore regression test on their PC.
+
+
+---
+# Session 9.1 - Game Library tile grid (status: implemented locally; NOT yet pushed, CI NOT run)
+
+## What changed
+- New `src/core/gamegrid.rs` (pure, 13 tests): `Grid::for_width/cell/height/index_at`, `Expand` (panel space under the selected row), selection policy (`key`, `id_of`, `find_by_key`, `find_by_id`, `toggle`, `after_remove`, `prune`), `Launcher::from_source`, `monogram`, `tile_art`.
+- `src/pages_a.rs`: `games()` rewritten around `tile`, `detail`, `toolbar`, `empty_state`, `detail_h`. Toolbar/empty state/grid draw with `content_transform` off (true design px); heuristic banner, detail panel and Zomboid card keep the old mapping. Off-screen rows are not drawn or hit-registered.
+- `src/app.rs`: `sel_game: Option<String>` (normalized exe path); `Act::SelGame(u64)` carries a hash of that path.
+- `src/main.rs`: `SelGame` and `RemoveGame` arms use `gamegrid`; `use boostopia::core::gamegrid;`.
+- `tools/toolchain.env`: `EXPECTED_LIB_TESTS` 165 -> 178.
+- Unchanged: scanner, worker, profiles.rs, settings/profile formats, workflows.
+
+## Verification actually done
+- rustc/cargo 1.100.1, `cargo test --lib --locked --target x86_64-unknown-linux-gnu`: 165 at HEAD, 178 after.
+- Scratch type-check of the whole binary against windows-sys on Linux: compiles, same 3 pre-existing warnings. NOT a gnullvm build.
+- `cargo fmt --check`: 604 diffs at HEAD and now.
+- Push failed (GitHub connector 403, read-only). No commit hash, no CI run.
+
+## Behavior notes
+"auto off" pill replaces the old amber "manual"; removing another game keeps the selection; full path now shows in the selected game's panel.
+
+## Needs native Windows testing
+DPI 100/115/130%, resize, scroll with many games, light/dark themes, monogram font fit, "Epic Games" pill width, select/remove/toggle flows.
+
+## Known limitations / Session 9.2
+No keyboard navigation; redesign the selected-game details panel; verify badge width with real text metrics.

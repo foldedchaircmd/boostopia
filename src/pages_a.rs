@@ -2,9 +2,11 @@
 use crate::app::*;
 use crate::ui::*;
 use boostopia::core::diag;
+use boostopia::core::gamegrid::{self, Expand, Grid, Launcher, Rect};
 use boostopia::core::metric::MetricId;
 use boostopia::core::reasons;
 use boostopia::core::parse::redact;
+use boostopia::core::profiles::Game;
 use windows_sys::Win32::Graphics::Gdi::HDC;
 
 unsafe fn stat(dc: HDC, x: i32, y: i32, label: &str, pct: Option<u32>, sub: &str) {
@@ -383,6 +385,301 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
     y + 76
 }
 
+// ---- Game Library: tile grid ------------------------------------------------------------
+// Geometry and selection rules live in `core::gamegrid` (pure, unit-tested). The toolbar, empty state and
+// grid are drawn in true design pixels (`content_transform` off) so cards keep their size instead of being
+// stretched with the window; the heuristic banner, the selected game's controls and the Zomboid card keep
+// the original page mapping. Hit rectangles are registered from the same rectangles that are drawn.
+
+/// Name + path block at the top of the selected game's panel.
+const DETAIL_HEAD: i32 = 56;
+/// Height of the selected game's panel: header, five toggles, optional "Open folder" row.
+fn detail_h(g: &Game) -> i32 {
+    DETAIL_HEAD + 5 * 34 + 4 + if g.name_only() { 0 } else { 40 } + 4
+}
+fn c3(c: [u8; 3]) -> u32 {
+    rgb(c[0] as u32, c[1] as u32, c[2] as u32)
+}
+fn badge_w(s: &str) -> i32 {
+    12 + s.chars().count() as i32 * 6
+}
+/// Filled launcher pill; returns the x advance like `badge`.
+unsafe fn pill(dc: HDC, x: i32, y: i32, label: &str, fill: u32) -> i32 {
+    let wd = badge_w(label);
+    rrect(dc, x, y, wd, 18, 9, Some(fill), None);
+    dt(dc, x, y, wd, 18, label, WHITE, F_TINY, 5);
+    wd + 6
+}
+
+/// One game card at `r` (absolute design pixels).
+unsafe fn tile(dc: HDC, g: &Game, i: usize, r: Rect, sel: bool) {
+    let (x, y, w, h) = (r.x, r.y, r.w, r.h);
+    if sel {
+        rrect(dc, x, y, w, h, 10, Some(HAIR_T), Some(HAIR_D));
+        rrect(dc, x + 1, y + 1, w - 2, h - 2, 9, None, Some(HAIR_D));
+    } else if hot(x, y, w, h) {
+        rrect(dc, x, y, w, h, 10, Some(HAIR_T), Some(LINE));
+    } else {
+        card(dc, x, y, w, h);
+    }
+    // generated artwork: identity-derived colour + monogram (no images, nothing downloaded)
+    let art = gamegrid::tile_art(&g.path);
+    let (ax, ay, aw, ah) = (x + 8, y + 8, w - 16, 56);
+    rrect(dc, ax, ay, aw, ah, 8, Some(c3(art.base)), None);
+    dt(
+        dc,
+        ax,
+        ay + 2,
+        aw,
+        ah - 12,
+        &gamegrid::monogram(&g.display()),
+        c3(art.ink),
+        F_NUM,
+        5,
+    );
+    rrect(
+        dc,
+        ax + aw / 2 - 14,
+        ay + ah - 11,
+        28,
+        3,
+        1,
+        Some(c3(art.accent)),
+        None,
+    );
+    dt(
+        dc,
+        x + 10,
+        y + 68,
+        w - 20,
+        22,
+        &g.display(),
+        PLUM,
+        F_BOLD,
+        4,
+    );
+    // badges: launcher first, then only what fits inside the card
+    let (mut bx, by, limit) = (x + 10, y + 94, x + w - 10);
+    let l = Launcher::from_source(&g.source);
+    if bx + badge_w(l.label()) <= limit {
+        bx += pill(dc, bx, by, l.label(), c3(l.rgb()));
+    }
+    let extras = [
+        (g.name_only(), "name only", AMBER),
+        (!g.auto, "auto off", AMBER),
+        (g.dumps, "dumps", HAIR_D),
+    ];
+    for (on, label, c) in extras {
+        if on && bx + badge_w(label) <= limit {
+            bx += badge(dc, bx, by, label, c);
+        }
+    }
+    hit(x, y, w, h, Act::SelGame(gamegrid::id_of(g)));
+    // remove button inside the banner corner; registered after the card so it wins the overlap
+    let (rx0, ry0, rs) = (ax + aw - 26, ay + 2, 24);
+    dt(
+        dc,
+        rx0,
+        ry0,
+        rs,
+        rs,
+        "×",
+        if hot(rx0, ry0, rs, rs) {
+            HAT
+        } else {
+            c3(art.ink)
+        },
+        F_MID,
+        5,
+    );
+    hit(rx0, ry0, rs, rs, Act::RemoveGame(i));
+}
+
+/// The selected game's existing per-game controls, now in a panel under its card row.
+unsafe fn detail(dc: HDC, g: &Game, i: usize, y: i32, user: &str) {
+    card(dc, CX, y, CW, detail_h(g));
+    dt(
+        dc,
+        CX + 16,
+        y + 8,
+        CW - 32,
+        24,
+        &g.display(),
+        PLUM,
+        F_BOLD,
+        4,
+    );
+    dt(
+        dc,
+        CX + 16,
+        y + 32,
+        CW - 32,
+        18,
+        &if g.name_only() {
+            format!(
+                "{} (name only - re-add with the exact .exe for safe matching)",
+                g.path
+            )
+        } else {
+            redact(&g.path, user)
+        },
+        MUTE,
+        F_TINY,
+        4,
+    );
+    let y = y + DETAIL_HEAD;
+    let flags: [(bool, &str, &str); 5] = [
+        (
+            g.auto,
+            "Auto-boost this game",
+            "Off = only when you press Boost now.",
+        ),
+        (
+            g.high_perf,
+            "High-performance plan for this game",
+            "Restored afterwards; A/B test it.",
+        ),
+        (
+            g.above_normal,
+            "Above Normal priority (experiment)",
+            "Never High/Realtime.",
+        ),
+        (
+            g.lower_bg,
+            "Lower browser/launcher priority",
+            "Restored when the game closes.",
+        ),
+        (
+            g.dumps,
+            "Save crash dumps (Windows Error Reporting)",
+            "Mini dumps, max 3, in your Boostopia folder. Admin prompt.",
+        ),
+    ];
+    for (k, (on, t, dsc)) in flags.iter().enumerate() {
+        let yy = y + k as i32 * 34;
+        toggle(dc, CX + 24, yy + 6, *on);
+        dt(dc, CX + 72, yy, 300, 34, t, PLUM, F_BODY, 4);
+        dt(dc, CX + 376, yy, CW - 390, 34, dsc, MUTE, F_SMALL, 4);
+        hit(CX + 16, yy, CW - 32, 34, Act::GameFlag(i, k as u8));
+    }
+    if !g.name_only() {
+        button(
+            dc,
+            CX + 24,
+            y + 5 * 34 + 4,
+            140,
+            30,
+            "Open folder",
+            K::Soft,
+            Act::OpenGameFolder(i),
+        );
+    }
+}
+
+/// Title, game count and the three library actions. Absolute coordinates; returns the next y.
+unsafe fn toolbar(dc: HDC, gx: i32, gw: i32, y: i32, n: usize) -> i32 {
+    card(dc, gx, y, gw, 48);
+    dt(dc, gx + 16, y, 112, 48, "Your games", PLUM, F_MID, 4);
+    dt(
+        dc,
+        gx + 132,
+        y,
+        100,
+        48,
+        &format!("{} game{}", n, if n == 1 { "" } else { "s" }),
+        MUTE,
+        F_SMALL,
+        4,
+    );
+    let xp = gx + gw - 8 - 132;
+    let xs = xp - 8 - 132;
+    let xa = xs - 8 - 120;
+    button(dc, xa, y + 8, 120, 32, "Add .exe…", K::Fill, Act::AddGame);
+    button(
+        dc,
+        xs,
+        y + 8,
+        132,
+        32,
+        "Scan libraries",
+        K::Soft,
+        Act::ScanGames,
+    );
+    button(
+        dc,
+        xp,
+        y + 8,
+        132,
+        32,
+        "Pick running…",
+        K::Soft,
+        Act::PickRunning,
+    );
+    y + 48 + 10
+}
+
+/// Shown instead of the grid when no game is registered. Absolute coordinates; returns the next y.
+unsafe fn empty_state(dc: HDC, gx: i32, gw: i32, y: i32) -> i32 {
+    let steps = [
+        (
+            "Scan libraries",
+            "Finds Steam, Epic Games and GOG installs. You confirm each .exe.",
+        ),
+        (
+            "Add .exe…",
+            "Choose a game's .exe yourself - best for games from other stores.",
+        ),
+        (
+            "Pick running…",
+            "Start the game first, then pick it from your running programs.",
+        ),
+    ];
+    let h = 80 + steps.len() as i32 * 52 + 8;
+    card(dc, gx, y, gw, h);
+    rrect(dc, gx + 20, y + 16, 44, 44, 10, Some(HAIR_T), Some(HAIR_D));
+    dt(dc, gx + 20, y + 16, 44, 44, "+", HAIR_D, F_TITLE, 5);
+    dt(
+        dc,
+        gx + 76,
+        y + 14,
+        gw - 96,
+        26,
+        "Your library is empty",
+        PLUM,
+        F_MID,
+        4,
+    );
+    dt(
+        dc,
+        gx + 76,
+        y + 40,
+        gw - 96,
+        20,
+        "Boostopia only boosts games you add. Nothing is imported silently.",
+        MUTE,
+        F_SMALL,
+        4,
+    );
+    for (k, (title, desc)) in steps.iter().enumerate() {
+        let ry = y + 80 + k as i32 * 52;
+        rrect(dc, gx + 24, ry + 8, 26, 26, 13, Some(HAIR_D), None);
+        dt(
+            dc,
+            gx + 24,
+            ry + 8,
+            26,
+            26,
+            &format!("{}", k + 1),
+            ACCENT_TEXT,
+            F_BOLD,
+            5,
+        );
+        dt(dc, gx + 64, ry, gw - 88, 22, title, PLUM, F_BOLD, 4);
+        dt(dc, gx + 64, ry + 22, gw - 88, 18, desc, MUTE, F_SMALL, 4);
+    }
+    y + h
+}
+
 pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
     let s = st();
     let mut y = y0;
@@ -420,29 +717,10 @@ pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
         |i| Act::Focus(i == 1),
     );
     y += 46;
-    dt(dc, CX + 4, y, 200, 32, "Your games", PLUM, F_MID, 4);
-    button(dc, CX + 288, y, 132, 32, "Add .exe…", K::Fill, Act::AddGame);
-    button(
-        dc,
-        CX + 428,
-        y,
-        140,
-        32,
-        "Scan libraries",
-        K::Soft,
-        Act::ScanGames,
-    );
-    button(
-        dc,
-        CX + 576,
-        y,
-        140,
-        32,
-        "Pick running…",
-        K::Soft,
-        Act::PickRunning,
-    );
-    y += 42;
+    let (gx, gw) = (s.layout.content_x, s.layout.content_w);
+    s.content_transform = false;
+    y = toolbar(dc, gx, gw, y, s.games.len());
+    s.content_transform = true;
     if let Some((_, p)) = &s.heur {
         rrect(dc, CX, y, CW, 48, 10, Some(HAT_T), Some(AMBER));
         dt(
@@ -478,123 +756,40 @@ pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
         );
         y += 58;
     }
-    if s.games.is_empty() {
-        y += para(dc, CX + 4, y, CW - 8, "No games yet. Scan your Steam / Epic / GOG libraries (you confirm the exact .exe), add an .exe, or start the game and use 'Pick running'.", MUTE, F_SMALL) + 10;
-    }
     let user = crate::win::user_name();
-    for (i, g) in s.games.iter().enumerate() {
-        let sel = s.sel_game == Some(i);
-        card(dc, CX, y, CW, 44);
-        if hot(CX, y, CW - 50, 44) || sel {
-            rrect(
-                dc,
-                CX,
-                y,
-                CW,
-                44,
-                10,
-                Some(HAIR_T),
-                Some(if sel { HAIR_D } else { LINE }),
-            );
-        }
-        dt(dc, CX + 14, y + 2, 300, 22, &g.display(), PLUM, F_BOLD, 4);
-        dt(
-            dc,
-            CX + 14,
-            y + 22,
-            430,
-            18,
-            &if g.name_only() {
-                format!(
-                    "{} (name only - re-add with the exact .exe for safe matching)",
-                    g.path
-                )
-            } else {
-                redact(&g.path, &user)
-            },
-            MUTE,
-            F_TINY,
-            4,
-        );
-        let mut bx = CX + 460;
-        let src = g.source.split(':').next().unwrap_or("");
-        if !src.is_empty() {
-            bx += badge(dc, bx, y + 13, src, MUTE);
-        }
-        if !g.auto {
-            bx += badge(dc, bx, y + 13, "manual", AMBER);
-        }
-        if g.dumps {
-            badge(dc, bx, y + 13, "dumps", HAIR_D);
-        }
-        hit(CX, y, CW - 50, 44, Act::SelGame(i));
-        dt(
-            dc,
-            CX + CW - 44,
-            y,
-            36,
-            44,
-            "×",
-            if hot(CX + CW - 48, y, 48, 44) {
-                HAT
-            } else {
-                MUTE
-            },
-            F_MID,
-            5,
-        );
-        hit(CX + CW - 48, y, 48, 44, Act::RemoveGame(i));
-        y += 50;
-        if sel {
-            let flags: [(bool, &str, &str); 5] = [
-                (
-                    g.auto,
-                    "Auto-boost this game",
-                    "Off = only when you press Boost now.",
-                ),
-                (
-                    g.high_perf,
-                    "High-performance plan for this game",
-                    "Restored afterwards; A/B test it.",
-                ),
-                (
-                    g.above_normal,
-                    "Above Normal priority (experiment)",
-                    "Never High/Realtime.",
-                ),
-                (
-                    g.lower_bg,
-                    "Lower browser/launcher priority",
-                    "Restored when the game closes.",
-                ),
-                (
-                    g.dumps,
-                    "Save crash dumps (Windows Error Reporting)",
-                    "Mini dumps, max 3, in your Boostopia folder. Admin prompt.",
-                ),
-            ];
-            for (k, (on, t, dsc)) in flags.iter().enumerate() {
-                let yy = y + k as i32 * 34;
-                toggle(dc, CX + 24, yy + 6, *on);
-                dt(dc, CX + 72, yy, 300, 34, t, PLUM, F_BODY, 4);
-                dt(dc, CX + 376, yy, CW - 390, 34, dsc, MUTE, F_SMALL, 4);
-                hit(CX + 16, yy, CW - 32, 34, Act::GameFlag(i, k as u8));
+    // a selection whose game is gone (removed, list replaced) is dropped here
+    s.sel_game = gamegrid::prune(s.sel_game.take(), &s.games);
+    let sel_idx = s
+        .sel_game
+        .as_deref()
+        .and_then(|k| gamegrid::find_by_key(&s.games, k));
+    if s.games.is_empty() {
+        s.content_transform = false;
+        y = empty_state(dc, gx, gw, y) + 12;
+        s.content_transform = true;
+    } else {
+        let grid = Grid::for_width(gw);
+        let expand = sel_idx.map(|i| Expand::for_panel(grid.row_of(i), detail_h(&s.games[i])));
+        let (top, bottom) = s.clip.unwrap_or((i32::MIN, i32::MAX));
+        s.content_transform = false;
+        for (i, g) in s.games.iter().enumerate() {
+            let c = grid.cell(i, expand);
+            let r = Rect {
+                x: gx + c.x,
+                y: y + c.y,
+                w: c.w,
+                h: c.h,
+            };
+            if r.bottom() <= top || r.y >= bottom {
+                continue; // off-screen rows are neither drawn nor clickable
             }
-            y += 5 * 34 + 4;
-            if !g.name_only() {
-                button(
-                    dc,
-                    CX + 24,
-                    y,
-                    140,
-                    30,
-                    "Open folder",
-                    K::Soft,
-                    Act::OpenGameFolder(i),
-                );
-                y += 40;
-            }
+            tile(dc, g, i, r, sel_idx == Some(i));
         }
+        s.content_transform = true;
+        if let (Some(i), Some(e)) = (sel_idx, expand) {
+            detail(dc, &s.games[i], i, y + e.panel_y(&grid), &user);
+        }
+        y += grid.height(s.games.len(), expand) + 10;
     }
     if !s.last_session.is_empty() {
         y += 4;
