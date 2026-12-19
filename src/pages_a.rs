@@ -399,8 +399,24 @@ fn launcher_rgb(source: &str) -> u32 {
     rgb(c[0] as u32, c[1] as u32, c[2] as u32)
 }
 
+unsafe fn library_anim_progress() -> f32 {
+    let s = st();
+    if s.reduced_motion || s.library_anim_started == 0 {
+        return 1.0;
+    }
+    let now = windows_sys::Win32::System::SystemInformation::GetTickCount64();
+    let t = (now.saturating_sub(s.library_anim_started) as f32 / 240.0).clamp(0.0, 1.0);
+    // Smoothstep gives a crisp, eased settle without overshoot.
+    t * t * (3.0 - 2.0 * t)
+}
+
 unsafe fn library_tile(dc: HDC, g: &Game, index: usize, x: i32, y: i32, w: i32, h: i32, selected: bool) {
-    // Steam-like poster card with a clean silhouette and restrained selection outline.
+    // A tiny focus-scale transition makes carousel selection feel like a console UI, without jitter.
+    let grow = if selected { (library_anim_progress() * 5.0).round() as i32 } else { 0 };
+    let x = x - grow / 2;
+    let y = y - grow / 2;
+    let w = w + grow;
+    let h = h + grow;
     let hovered = hot(x, y, w, h);
     rrect(dc, x, y, w, h, 9,
         Some(if selected { HAIR_T } else { CARD }),
@@ -468,53 +484,11 @@ unsafe fn library_tile(dc: HDC, g: &Game, index: usize, x: i32, y: i32, w: i32, 
 }
 
 unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &St) -> i32 {
-    // Leave enough vertical room for wrapped names/descriptions at narrow widths.
-    let h = 720;
-    card(dc, x, y, w, h);
-    accent_strip(dc, x + 4, y + 10, 4, 24, 4, HAIR_D);
-    dt(dc, x + 18, y + 12, w - 36, 22, "GLOBAL OPTIONS", PLUM, F_BOLD, 4);
-    para(
-        dc,
-        x + 16,
-        y + 36,
-        w - 32,
-        "Reversible changes used while a game is running.",
-        MUTE,
-        F_TINY,
-    );
-
-    let auto_y = y + 82;
-    rrect(dc, x + 12, auto_y, w - 24, 64, 8, Some(HAIR_T), Some(LINE));
-    toggle(dc, x + w - 62, auto_y + 12, s.auto);
-    dt(dc, x + 24, auto_y + 6, w - 96, 22, "Auto-Boost", PLUM, F_BOLD, 4);
-    dt(
-        dc,
-        x + 24,
-        auto_y + 30,
-        w - 96,
-        20,
-        if s.auto { "On for listed games" } else { "Manual boosts only" },
-        MUTE,
-        F_SMALL,
-        4,
-    );
-    hit_slant(x + 12, auto_y, w - 24, 64, 8, Act::Auto);
-
-    let detect_y = auto_y + 76;
-    dt(dc, x + 16, detect_y, w - 32, 18, "DETECT WHEN", MUTE, F_TINY, 4);
-    let chip_w = ((w - 42) / 2).max(72);
-    chips(
-        dc,
-        x + 14,
-        detect_y + 22,
-        chip_w,
-        &["Running", "In front"],
-        opt(O_FOCUS) as usize,
-        |i| Act::Focus(i == 1),
-    );
-
-    let options_y = detect_y + 64;
-    dt(dc, x + 16, options_y, w - 32, 18, "BOOST BEHAVIOR", MUTE, F_TINY, 4);
+    let columns = if w >= 900 { 3 } else { 2 };
+    let gap = 10;
+    let inner = w - 24;
+    let cell_w = ((inner - gap * (columns - 1)) / columns).max(1);
+    let row_h = 58;
     let options: [(usize, &str, &str); 6] = [
         (O_POWER, "High-performance plan", "Restored after play"),
         (O_PRIO, "Above Normal priority", "Never High or Realtime"),
@@ -523,71 +497,51 @@ unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &St) -> 
         (O_CLOSEB, "Offer to close browsers", "Asks first; never automatic"),
         (O_HEUR, "Suggest fullscreen apps", "Asks before adding"),
     ];
-    let mut row_y = options_y + 22;
-    for (opt_id, label, desc) in options {
-        const ROW_H: i32 = 64;
-        rrect(
-            dc,
-            x + 10,
-            row_y,
-            w - 20,
-            ROW_H,
-            7,
-            Some(SURFACE_ALT),
-            Some(BORDER_SUBTLE),
-        );
-        toggle(dc, x + 16, row_y + 12, opt(opt_id));
-        let text_w = w - 82;
-        let title_h = para(dc, x + 64, row_y + 4, text_w, label, PLUM, F_SMALL);
-        para(
-            dc,
-            x + 64,
-            row_y + 4 + title_h,
-            text_w,
-            desc,
-            MUTE,
-            F_TINY,
-        );
-        hit_slant(x + 10, row_y, w - 20, ROW_H, 7, Act::Opt(opt_id));
-        row_y += ROW_H + 4;
-    }
+    let rows = options.len().div_ceil(columns);
+    let header_h = 112;
+    let options_y = y + header_h;
+    let h = header_h + rows as i32 * (row_h + 8) + 48;
 
-    button(
-        dc,
-        x + 14,
-        y + h - 46,
-        w - 28,
-        32,
-        "Advanced tweaks",
-        K::Soft,
-        Act::Tab(4),
-    );
+    rrect(dc, x, y, w, h, 12, Some(CARD), Some(BORDER_SUBTLE));
+    fillr(dc, x + 16, y + 12, 4, 22, HAIR_D);
+    dt(dc, x + 28, y + 8, w - 44, 24, "GLOBAL GAME BEHAVIOR", PLUM, F_MID, 4);
+    dt(dc, x + 28, y + 32, w - 44, 18,
+        "Reversible settings applied only while a listed game is running.", MUTE, F_SMALL, 4);
+
+    let auto_x = x + 14;
+    let auto_y = y + 58;
+    let auto_w = if w >= 700 { 200 } else { 162 };
+    rrect(dc, auto_x, auto_y, auto_w, 42, 8, Some(HAIR_T), Some(BORDER_SUBTLE));
+    dt(dc, auto_x + 10, auto_y, auto_w - 50, 20, "AUTO-BOOST", PLUM, F_TINY, 4);
+    dt(dc, auto_x + 10, auto_y + 18, auto_w - 50, 18,
+        if s.auto { "On for listed games" } else { "Manual boosts only" }, MUTE, F_TINY, 4);
+    toggle(dc, auto_x + auto_w - 38, auto_y + 10, s.auto);
+    hit(auto_x, auto_y, auto_w, 42, Act::Auto);
+
+    let detect_x = auto_x + auto_w + 18;
+    dt(dc, detect_x, auto_y - 2, 105, 16, "DETECT WHEN", MUTE, F_TINY, 4);
+    let chips_w = (x + w - 14 - detect_x).max(120);
+    chips(dc, detect_x, auto_y + 16, chips_w, &["Running", "In front"],
+        opt(O_FOCUS) as usize, |i| Act::Focus(i == 1));
+
+    for (i, (opt_id, label, desc)) in options.iter().enumerate() {
+        let col = i % columns;
+        let row = i / columns;
+        let cx = x + 12 + col as i32 * (cell_w + gap);
+        let cy = options_y + row as i32 * (row_h + 8);
+        rrect(dc, cx, cy, cell_w, row_h, 8, Some(SURFACE_ALT), Some(BORDER_SUBTLE));
+        toggle(dc, cx + 10, cy + 16, opt(*opt_id));
+        dt(dc, cx + 48, cy + 5, cell_w - 58, 22, label, PLUM, F_SMALL, 4);
+        dt(dc, cx + 48, cy + 29, cell_w - 58, 18, desc, MUTE, F_TINY, 4);
+        hit(cx, cy, cell_w, row_h, Act::Opt(*opt_id));
+    }
+    button(dc, x + w - 156, y + h - 40, 140, 30, "Advanced tweaks", K::Soft, Act::Tab(4));
     h
 }
 
 unsafe fn draw_selected_game_panel(dc: HDC, x: i32, y: i32, w: i32, g: &Game, index: usize, user: &str) -> i32 {
-    let stacked = w < 500;
-    let compact_actions = w < 300;
-    let h = if compact_actions { 410 } else if stacked { 350 } else { 286 };
-    layered_frame(dc, x, y, w, h, 12, true);
-    accent_strip(dc, x + 6, y + 12, 4, 34, 4, HAIR_D);
-    dt(dc, x + 18, y + 10, w - 36, 24, &g.display(), PLUM, F_BOLD, 4);
-    dt(
-        dc,
-        x + 16,
-        y + 34,
-        w - 32,
-        18,
-        &if g.name_only() {
-            format!("{} · name-only profile", g.path)
-        } else {
-            redact(&g.path, user)
-        },
-        MUTE,
-        F_TINY,
-        4,
-    );
-
+    let columns = if w >= 620 { 2 } else { 1 };
+    let gap = 8;
     let options: [(&str, u8); 5] = [
         ("Auto-boost this game", 0),
         ("High-performance plan", 1),
@@ -595,20 +549,21 @@ unsafe fn draw_selected_game_panel(dc: HDC, x: i32, y: i32, w: i32, g: &Game, in
         ("Lower background priority", 3),
         ("Save crash dumps", 4),
     ];
-    let col_gap = 18;
-    let col_w = (w - 42) / 2;
-    for (k, (label, flag)) in options.iter().enumerate() {
-        let (rx, ry, row_w) = if stacked {
-            (x + 16, y + 66 + k as i32 * 36, w - 32)
-        } else {
-            let col = (k % 2) as i32;
-            let row = (k / 2) as i32;
-            (
-                x + 16 + col * (col_w + col_gap),
-                y + 68 + row * 38,
-                col_w,
-            )
-        };
+    let cell_w = ((w - 32 - gap * (columns - 1)) / columns).max(1);
+    let rows = options.len().div_ceil(columns);
+    let row_h = 34;
+    let h = 64 + rows as i32 * (row_h + 6) + 16;
+    rrect(dc, x, y, w, h, 12, Some(CARD), Some(BORDER_SUBTLE));
+    fillr(dc, x + 14, y + 12, 4, 22, HAIR_D);
+    dt(dc, x + 26, y + 8, w - 42, 22, "GAME PROFILE", PLUM, F_MID, 4);
+    dt(dc, x + 26, y + 31, w - 42, 18,
+        &if g.name_only() { format!("{} · legacy profile", g.path) } else { redact(&g.path, user) },
+        MUTE, F_TINY, 4);
+    for (i, (label, flag)) in options.iter().enumerate() {
+        let col = i % columns;
+        let row = i / columns;
+        let cx = x + 16 + col as i32 * (cell_w + gap);
+        let cy = y + 58 + row as i32 * (row_h + 6);
         let on = match *flag {
             0 => g.auto,
             1 => g.high_perf,
@@ -616,28 +571,10 @@ unsafe fn draw_selected_game_panel(dc: HDC, x: i32, y: i32, w: i32, g: &Game, in
             3 => g.lower_bg,
             _ => g.dumps,
         };
-        toggle(dc, rx, ry + 4, on);
-        dt(dc, rx + 48, ry, row_w - 52, 32, label, PLUM, F_SMALL, 4);
-        hit(rx - 4, ry - 2, row_w, 34, Act::GameFlag(index, *flag));
-    }
-
-    let button_y = y + h - 42;
-    let id = gamegrid::id_of(g);
-    if w >= 428 && !g.name_only() {
-        button(dc, x + 16, button_y, 132, 30, "Choose cover", K::Soft, Act::Artwork(id));
-        button(dc, x + 156, button_y, 132, 30, "Open folder", K::Soft, Act::OpenGameFolder(index));
-        button(dc, x + 296, button_y, 116, 30, "Launch game", K::Fill, Act::LaunchGame(id));
-    } else if compact_actions && !g.name_only() {
-        let action_w = (w - 32).max(1);
-        button(dc, x + 16, button_y - 76, action_w, 30, "Launch game", K::Fill, Act::LaunchGame(id));
-        button(dc, x + 16, button_y - 38, action_w, 30, "Choose cover", K::Soft, Act::Artwork(id));
-        button(dc, x + 16, button_y, action_w, 30, "Open folder", K::Soft, Act::OpenGameFolder(index));
-    } else if !g.name_only() {
-        button(dc, x + 16, button_y - 38, 132, 30, "Launch game", K::Fill, Act::LaunchGame(id));
-        button(dc, x + 16, button_y, 132, 30, "Choose cover", K::Soft, Act::Artwork(id));
-        button(dc, x + 156, button_y, 132, 30, "Open folder", K::Soft, Act::OpenGameFolder(index));
-    } else {
-        button(dc, x + 16, button_y, 132, 30, "Choose cover", K::Soft, Act::Artwork(id));
+        rrect(dc, cx, cy, cell_w, row_h, 7, Some(SURFACE_ALT), Some(BORDER_SUBTLE));
+        toggle(dc, cx + 8, cy + 7, on);
+        dt(dc, cx + 46, cy, cell_w - 54, row_h, label, PLUM, F_SMALL, 4);
+        hit(cx, cy, cell_w, row_h, Act::GameFlag(index, *flag));
     }
     h
 }
@@ -694,149 +631,178 @@ unsafe fn draw_project_zomboid_card(dc: HDC, x: i32, y: i32, w: i32, user: &str,
 
 pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
     let s = st();
-    let mut y = y0;
     let gx = s.layout.content_x;
     let gw = s.layout.content_w.max(420);
     let (top, bottom) = s.clip.unwrap_or((i32::MIN, i32::MAX));
     let user = crate::win::user_name();
-
-    // The global header already names the page, so this strip is only a compact toolbar:
-    // collection summary on the left, "Add game" on the right. No repeated title or mascot.
     s.content_transform = false;
-    let hero_h = 56;
-    let add_w = if gw >= 700 { 132 } else { 112 };
-    let add_x = gx + gw - add_w - 14;
-    let title_w = (add_x - gx - 28).max(120);
-    layered_frame(dc, gx, y, gw, hero_h, 12, false);
-    accent_strip(dc, gx + 6, y + 10, 4, hero_h - 20, 4, HAIR_D);
-    dt(
-        dc,
-        gx + 16,
-        y + 8,
-        title_w,
-        20,
-        &format!("{} game{}", s.games.len(), if s.games.len() == 1 { "" } else { "s" }),
-        PLUM,
-        F_BODY,
-        4,
-    );
-    dt(dc, gx + 16, y + 30, title_w, 18, "Local collection · select a game to tune it", MUTE, F_SMALL, 4);
-    button(dc, add_x, y + (hero_h - 34) / 2, add_w, 34, "+ Add game", K::Fill, Act::AddGame);
-    y += hero_h + 14;
+    let mut y = y0;
 
-    let gap = 18;
-    let left_w = ((gw * 29) / 100).clamp(210, 330).min(gw - 210);
-    let right_x = gx + left_w + gap;
-    let right_w = (gw - left_w - gap).max(190);
-    let left_h = draw_library_global_panel(dc, gx, y, left_w, s);
-
-    let mut right_y = y;
-    let shelf_header = gamegrid::shelf_header_for(right_x, right_y, right_w, right_w >= 240);
-    fillr(dc, right_x, right_y + 5, 4, 22, HAIR_D);
-    dt(dc, right_x + 16, right_y, right_w - 108, 28, "MY GAMES", PLUM, F_MID, 4);
-    button(dc, shelf_header.previous.x, shelf_header.previous.y, shelf_header.previous.w, shelf_header.previous.h, "‹", K::Soft, Act::LibraryMove(-1));
-    button(dc, shelf_header.next.x, shelf_header.next.y, shelf_header.next.w, shelf_header.next.h, "›", K::Soft, Act::LibraryMove(1));
-    dt(
-        dc,
-        shelf_header.subtitle.x,
-        shelf_header.subtitle.y,
-        shelf_header.subtitle.w,
-        shelf_header.subtitle.h,
-        if s.games.is_empty() { "Add or scan games to build your collection." } else { "Installed games and profiles" },
-        MUTE,
-        F_SMALL,
-        4,
-    );
-    button(dc, shelf_header.scan.x, shelf_header.scan.y, shelf_header.scan.w, shelf_header.scan.h, "Scan libraries", K::Soft, Act::ScanGames);
-    if let Some(running) = shelf_header.running {
-        button(dc, running.x, running.y, running.w, running.h, "Pick running", K::Soft, Act::PickRunning);
+    // Compact page toolbar. The collection itself is the visual focus.
+    dt(dc, gx + 4, y, gw - 300, 26,
+        &format!("{} GAME{} IN YOUR COLLECTION", s.games.len(),
+            if s.games.len() == 1 { "" } else { "S" }), PLUM, F_MID, 4);
+    let add_w = if gw < 620 { 86 } else { 104 };
+    let scan_w = if gw < 620 { 80 } else { 96 };
+    let pick_w = if gw < 620 { 96 } else { 112 };
+    let add_x = gx + gw - add_w - 8;
+    let scan_x = add_x - scan_w - 6;
+    let pick_x = scan_x - pick_w - 6;
+    button(dc, add_x, y - 2, add_w, 30, "ADD GAME", K::Fill, Act::AddGame);
+    button(dc, scan_x, y - 2, scan_w, 30, "SCAN", K::Soft, Act::ScanGames);
+    if gw >= 520 {
+        button(dc, pick_x, y - 2, pick_w, 30, "PICK RUNNING", K::Soft, Act::PickRunning);
     }
-    right_y = shelf_header.content_y;
-
-    if let Some((_, path)) = &s.heur {
-        card(dc, right_x, right_y, right_w, 48);
-        dt(dc, right_x + 12, right_y, right_w - 176, 48, &format!("Possible game: {}", path.rsplit('\\').next().unwrap_or(path)), PLUM, F_SMALL, 4);
-        button(dc, right_x + right_w - 164, right_y + 8, 88, 32, "Add + boost", K::Fill, Act::HeurAdd);
-        button(dc, right_x + right_w - 68, right_y + 8, 58, 32, "Ignore", K::Soft, Act::HeurIgnore);
-        right_y += 58;
-    }
+    y += 42;
 
     s.sel_game = gamegrid::prune(s.sel_game.take(), &s.games);
+    if s.sel_game.is_none() && !s.games.is_empty() {
+        s.sel_game = Some(gamegrid::key(&s.games[0]));
+    }
     let selected_index = s.sel_game.as_deref().and_then(|k| gamegrid::find_by_key(&s.games, k));
 
+    // Featured game stage: large art, strong typography, and real actions, like a console home screen.
+    let hero_h = if gw < 620 { 244 } else if gw < 900 { 270 } else { 296 };
+    rrect(dc, gx, y, gw, hero_h, 14, Some(SURFACE_ALT), Some(BORDER_SUBTLE));
+    fillr(dc, gx + 12, y + 16, 4, 28, HAIR_D);
+
+    if let Some(index) = selected_index {
+        let game = &s.games[index];
+        let id = gamegrid::id_of(game);
+        let source = Launcher::from_source(&game.source);
+        let source_label = source.label();
+        let art_w = if gw < 620 { 158 } else if gw < 900 { 198 } else { 238 };
+        let art_h = hero_h - 28;
+        let progress = library_anim_progress();
+        let scale = 0.94 + 0.06 * progress;
+        let draw_w = (art_w as f32 * scale).round() as i32;
+        let draw_h = (art_h as f32 * scale).round() as i32;
+        let art_x = gx + gw - art_w - 16 + (art_w - draw_w) / 2;
+        let art_y = y + 14 + (art_h - draw_h) / 2;
+        let text_w = (gw - art_w - 64).max(120);
+
+        // A diagonal plate creates the same slanted split as the selected wireframe.
+        poly(dc, &[(gx + gw - art_w - 35, y + 1), (gx + gw - 2, y + 1),
+            (gx + gw - 2, y + hero_h - 1), (gx + gw - art_w - 54, y + hero_h - 1)],
+            Some(HAIR_T), None);
+
+        dt(dc, gx + 28, y + 20, text_w - 16, 18, "NOW SELECTED", MUTE, F_TINY, 4);
+        dt(dc, gx + 28, y + 48, text_w - 16, 38, &game.display(), PLUM, F_TITLE, 4);
+        let mut badge_x = gx + 28;
+        let badge_y = y + 92;
+        badge_x += badge(dc, badge_x, badge_y, source_label, launcher_rgb(&game.source));
+        if game.name_only() {
+            badge(dc, badge_x, badge_y, "LEGACY PROFILE", AMBER);
+        } else {
+            badge(dc, badge_x, badge_y, "READY TO LAUNCH", OK);
+        }
+        let path_line = if game.name_only() {
+            "Re-add this profile with its executable to enable launching.".to_string()
+        } else {
+            redact(&game.path, &user)
+        };
+        dt(dc, gx + 28, y + 120, text_w - 18, 32, &path_line, MUTE, F_SMALL, 4);
+
+        let btn_y = y + hero_h - 48;
+        let gap = 7;
+        let btn_w = (((text_w - 28 - gap * 2) / 3).max(72)).min(132);
+        if !game.name_only() {
+            button(dc, gx + 28, btn_y, btn_w, 32, "PLAY", K::Fill, Act::LaunchGame(id));
+            button(dc, gx + 28 + btn_w + gap, btn_y, btn_w, 32, "COVER", K::Soft, Act::Artwork(id));
+            button(dc, gx + 28 + (btn_w + gap) * 2, btn_y, btn_w, 32, "FOLDER", K::Soft, Act::OpenGameFolder(index));
+        } else {
+            button(dc, gx + 28, btn_y, btn_w, 32, "COVER", K::Soft, Act::Artwork(id));
+        }
+
+        let art_path = library_art_path(game, id);
+        if !art_path.as_deref().map(|p| draw_bitmap(dc, id, p, art_x, art_y, draw_w, draw_h)).unwrap_or(false) {
+            let art = gamegrid::tile_art(&game.path);
+            rrect(dc, art_x, art_y, draw_w, draw_h, 8, Some(c3(art.base)), Some(BORDER_SUBTLE));
+            dt(dc, art_x + 8, art_y + 12, draw_w - 16, draw_h - 24,
+                &gamegrid::monogram(&game.display()), c3(art.ink), F_NUM, 5);
+        }
+        rrect(dc, art_x - 1, art_y - 1, draw_w + 2, draw_h + 2, 8, None, Some(BORDER_FOCUS));
+    } else {
+        dt(dc, gx + 28, y + 28, gw - 56, 30, "YOUR NEXT SESSION STARTS HERE", PLUM, F_TITLE, 4);
+        para(dc, gx + 28, y + 72, gw - 56,
+            "Scan Steam, Epic Games or GOG, or add a game executable. Once a game is registered, its artwork and launch controls will appear here.",
+            MUTE, F_SMALL);
+        button(dc, gx + 28, y + hero_h - 48, 128, 32, "ADD GAME", K::Fill, Act::AddGame);
+        button(dc, gx + 166, y + hero_h - 48, 128, 32, "SCAN LIBRARIES", K::Soft, Act::ScanGames);
+    }
+    y += hero_h + 18;
+
+    // A pending fullscreen suggestion remains visible, but no longer steals the collection's layout.
+    if let Some((_, path)) = &s.heur {
+        card(dc, gx, y, gw, 48);
+        dt(dc, gx + 12, y, gw - 176, 48,
+            &format!("Possible game: {}", path.rsplit('\\').next().unwrap_or(path)), PLUM, F_SMALL, 4);
+        button(dc, gx + gw - 164, y + 8, 88, 32, "ADD + BOOST", K::Fill, Act::HeurAdd);
+        button(dc, gx + gw - 68, y + 8, 58, 32, "IGNORE", K::Soft, Act::HeurIgnore);
+        y += 58;
+    }
+
+    // Horizontal poster row (PS5-style selection strip), with stable page arrows.
+    dt(dc, gx + 4, y, gw - 180, 24, "YOUR GAMES", PLUM, F_MID, 4);
+    dt(dc, gx + 4, y + 22, gw - 180, 18,
+        "Choose a title to preview its artwork and profile.", MUTE, F_SMALL, 4);
+    if !s.games.is_empty() {
+        button(dc, gx + gw - 92, y + 4, 38, 30, "‹", K::Soft, Act::LibraryMove(-1));
+        button(dc, gx + gw - 46, y + 4, 38, 30, "›", K::Soft, Act::LibraryMove(1));
+    }
+    y += 48;
+
     if s.games.is_empty() {
-        card(dc, right_x, right_y, right_w, 260);
-        rrect(dc, right_x + 18, right_y + 22, 46, 46, 12, Some(HAIR_T), Some(HAIR_D));
-        dt(dc, right_x + 18, right_y + 22, 46, 46, "+", HAIR_D, F_TITLE, 5);
-        dt(dc, right_x + 78, right_y + 20, right_w - 96, 28, "Your library is empty", PLUM, F_MID, 4);
-        para(
-            dc,
-            right_x + 78,
-            right_y + 52,
-            right_w - 98,
-            "Scan Steam, Epic Games and GOG, add a game's executable, or choose a program that is already running. You confirm every executable before it is registered.",
-            MUTE,
-            F_SMALL,
-        );
-        button(dc, right_x + 78, right_y + 150, 142, 34, "Add .exe", K::Fill, Act::AddGame);
-        button(dc, right_x + 230, right_y + 150, 142, 34, "Scan libraries", K::Soft, Act::ScanGames);
-        right_y += 276;
+        rrect(dc, gx, y, gw, 92, 12, Some(CARD), Some(BORDER_SUBTLE));
+        dt(dc, gx + 18, y + 6, gw - 36, 24, "No games added yet", PLUM, F_BOLD, 4);
+        dt(dc, gx + 18, y + 34, gw - 36, 36,
+            "Your collection will appear here after scanning or adding an executable.", MUTE, F_SMALL, 4);
+        y += 104;
     } else {
         const CARD_GAP: i32 = 12;
         let slots = boostopia::core::shell::columns_for_width(
-            right_w,
-            165,
-            CARD_GAP,
-            s.layout.breakpoint.max_shelf_columns(),
-        )
-        .count;
-        s.library_page_size = slots;
-        s.library_offset = boostopia::core::shell::page_start_for(
-            s.games.len(),
-            slots,
-            s.library_offset,
-            0,
-        );
-        let start = s.library_offset;
-        let page_count = s.games.len().saturating_sub(start).min(slots);
-        let shelf = boostopia::core::shell::shelf_for(
-            right_w,
-            page_count,
-            165,
-            250,
-            CARD_GAP,
-            s.layout.breakpoint.max_shelf_columns(),
-        );
-        let end = (start + shelf.count).min(s.games.len());
-        let card_w = shelf.item_width;
-        // Use the compact portrait ratio; the tile footer and cover dimensions share one metric.
-        let card_h = gamegrid::library_tile_height(card_w);
-        for index in start..end {
-            let game = &s.games[index];
-            let col = (index - start) as i32;
-            let x = right_x + shelf.x_offset + col * (card_w + CARD_GAP);
-            if right_y + card_h <= top || right_y >= bottom {
-                continue;
-            }
-            library_tile(dc, game, index, x, right_y, card_w, card_h, selected_index == Some(index));
-        }
-        right_y += card_h + 10;
+            gw, 116, CARD_GAP, s.layout.breakpoint.max_shelf_columns()
+        ).count;
+        s.library_page_size = slots.max(1);
+        s.library_offset = s.library_offset.min(s.games.len().saturating_sub(slots));
         if let Some(index) = selected_index {
-            let game = &s.games[index];
-            right_y += 8;
-            right_y += draw_selected_game_panel(dc, right_x, right_y, right_w, game, index, &user) + 14;
+            if index < s.library_offset {
+                s.library_offset = index;
+            } else if index >= s.library_offset + slots {
+                s.library_offset = index + 1 - slots;
+            }
+        }
+        let start = s.library_offset;
+        let count = s.games.len().saturating_sub(start).min(slots);
+        let shelf = boostopia::core::shell::shelf_for(
+            gw, count, 116, 170, CARD_GAP, s.layout.breakpoint.max_shelf_columns()
+        );
+        let card_w = shelf.item_width;
+        let card_h = gamegrid::library_tile_height(card_w);
+        for offset in 0..shelf.count {
+            let index = start + offset;
+            let x = gx + shelf.x_offset + offset as i32 * (card_w + CARD_GAP);
+            if y + card_h <= top || y >= bottom { continue; }
+            library_tile(dc, &s.games[index], index, x, y, card_w, card_h, selected_index == Some(index));
+        }
+        y += card_h + 14;
+
+        if let Some(index) = selected_index {
+            y += 4;
+            y += draw_selected_game_panel(dc, gx, y, gw, &s.games[index], index, &user) + 14;
         }
     }
 
-    let mut content_end = right_y.max(y + left_h);
-    content_end += 10;
-    content_end += draw_project_zomboid_card(dc, gx, content_end, gw, &user, s) + 14;
+    y += 2;
+    y += draw_library_global_panel(dc, gx, y, gw, s) + 14;
+    y += draw_project_zomboid_card(dc, gx, y, gw, &user, s) + 14;
     if !s.last_session.is_empty() {
-        content_end += para(dc, gx + 4, content_end, gw - 8, &s.last_session, MUTE, F_SMALL) + 8;
+        y += para(dc, gx + 4, y, gw - 8, &s.last_session, MUTE, F_SMALL) + 8;
     }
     s.content_transform = false;
-    content_end + 8
+    y + 8
 }
+
 
 pub unsafe fn blackbox(dc: HDC, y0: i32) -> i32 {
     let s = st();

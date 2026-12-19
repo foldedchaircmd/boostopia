@@ -778,23 +778,24 @@ pub unsafe fn draw_all(dc: HDC) {
     let l = s.layout;
     fillr(dc, 0, 0, l.client_w, l.client_h, BG);
 
-    // Wide editorial shell: a dark labeled rail and a crisp content field.
+    // Fourth wireframe translation: a broad left navigation wedge with a crisp open workspace.
     let sw = l.sidebar_w;
-    poly(dc, &[(0, 0), (sw, 0), (sw - 18, l.client_h), (0, l.client_h)], Some(SURFACE_ALT), None);
-    poly(dc, &[(0, 0), (sw, 0), (sw - 16, 76), (0, 76)], Some(HAIR_D), None);
+    let wedge_bottom = sw + l.diagonal_extra;
+    poly(dc, &[(0, 0), (sw, 0), (wedge_bottom, l.footer_y), (0, l.footer_y)], Some(SURFACE_ALT), None);
+    poly(dc, &[(0, 0), (sw, 0), (sw - 18, 76), (0, 76)], Some(HAIR_D), None);
     if s.brand_icon != 0 {
         DrawIconEx(dc, d(13), d(13), s.brand_icon, d(48), d(48), 0, 0, 3);
     } else {
         crescent(dc, 38, 38, 19, MOON, HAIR_D);
     }
-    dt(dc, 70, 11, sw - 82, 30, "BOOSTOPIA", WHITE, F_TITLE, 4);
-    dt(dc, 72, 42, sw - 84, 16, "LUNAR PERFORMANCE", WHITE, F_TINY, 4);
-    accent_strip(dc, 18, 78, sw - 54, 2, 8, HAIR_D);
+    dt(dc, 70, 11, (sw - 82).max(120), 30, "BOOSTOPIA", WHITE, F_TITLE, 4);
+    dt(dc, 72, 42, (sw - 84).max(110), 16, "LUNAR PERFORMANCE", WHITE, F_TINY, 4);
 
-    fillr(dc, l.sidebar_w, 0, l.client_w - l.sidebar_w, HEAD, CARD);
-    fillr(dc, l.sidebar_w, HEAD - 1, l.client_w - l.sidebar_w, 1, BORDER_SUBTLE);
-    poly(dc, &[(l.sidebar_w, HEAD - 4), (l.sidebar_w + 176, HEAD - 4),
-        (l.sidebar_w + 160, HEAD), (l.sidebar_w, HEAD)], Some(HAIR_D), None);
+    // The content field begins beyond the widest part of the diagonal, never beneath it.
+    fillr(dc, l.content_x, 0, l.client_w - l.content_x, HEAD, CARD);
+    fillr(dc, l.content_x, HEAD - 1, l.client_w - l.content_x, 1, BORDER_SUBTLE);
+    poly(dc, &[(l.content_x, HEAD - 4), (l.content_x + 132, HEAD - 4),
+        (l.content_x + 116, HEAD), (l.content_x, HEAD)], Some(HAIR_D), None);
 
     let page_title = if s.welcome {
         "Welcome to Boostopia"
@@ -857,16 +858,16 @@ pub unsafe fn draw_all(dc: HDC) {
     let mut y = l.nav_top - s.nav_scroll;
     let mut group_index = 0u8;
     for group in shell::NavGroup::ORDER {
+        let row_w = (l.sidebar_w - 40).min(300).max(150);
         if group_index > 0 {
             y += shell::NAV_GAP_H;
-            fillr(dc, 22, y, l.sidebar_w - 44, 1, BORDER_SUBTLE);
+            fillr(dc, 14, y, row_w, 1, BORDER_SUBTLE);
         }
-        dt(dc, 24, y, l.sidebar_w - 48, shell::NAV_GROUP_H, group.label(), MUTE, F_TINY, 4);
+        dt(dc, 22, y, row_w - 16, shell::NAV_GROUP_H, group.label(), MUTE, F_TINY, 4);
         y += shell::NAV_GROUP_H;
         for item in shell::NAV_ITEMS.iter().filter(|item| item.group == group) {
             let row_x = 14;
             let row_y = y + 1;
-            let row_w = l.sidebar_w - 40;
             let row_h = shell::NAV_ITEM_H - 3;
             let active = s.page == item.page_id && !s.welcome;
             let hovered = hot(row_x, row_y, row_w, row_h);
@@ -893,14 +894,9 @@ pub unsafe fn draw_all(dc: HDC) {
         let track = (l.nav_bottom - l.nav_top).max(1);
         let thumb = (track * track / (track + nav_max)).max(24);
         let top = l.nav_top + s.nav_scroll * (track - thumb).max(0) / nav_max;
-        fillr(dc, l.sidebar_w - 22, l.nav_top, 2, track, BORDER_SUBTLE);
-        fillr(dc, l.sidebar_w - 22, top, 2, thumb, HAIR_D);
+        fillr(dc, l.sidebar_w - 10, l.nav_top, 2, track, BORDER_SUBTLE);
+        fillr(dc, l.sidebar_w - 10, top, 2, thumb, HAIR_D);
     }
-    rrect(dc, 22, l.footer_y + 7, 9, 9, 5,
-        Some(if s.elevated { OK } else { SURFACE_RAISED }), Some(BORDER_SUBTLE));
-    dt(dc, 40, l.footer_y + 2, l.sidebar_w - 70, 22,
-        if s.elevated { "ADMINISTRATOR" } else { "LOCAL SESSION" }, MUTE, F_TINY, 4);
-
     // Existing pages still render through the same owner-drawn dispatch and hit-test path.
     let saved = SaveDC(dc);
     if saved == 0 { return; }
@@ -940,17 +936,41 @@ pub unsafe fn draw_all(dc: HDC) {
         let max_scroll = s.content_h - view;
         let bar_x = (l.content_x + l.content_w + 4).min(l.client_w - 6);
         fillr(dc, bar_x, l.content_y, 3, view, BORDER_SUBTLE);
-        fillr(
-            dc,
-            bar_x,
-            l.content_y + s.scroll[pg] * (view - thumb) / max_scroll.max(1),
-            3,
-            thumb,
-            HAIR_D,
-        );
+        fillr(dc, bar_x, l.content_y + s.scroll[pg] * (view - thumb) / max_scroll.max(1), 3, thumb, HAIR_D);
     }
 
-
+    // Full-width footer shelf echoes the angled action strip in the chosen wireframe.
+    fillr(dc, 0, l.footer_y, l.client_w, l.client_h - l.footer_y, BG);
+    fillr(dc, 0, l.footer_y, l.client_w, 1, BORDER_SUBTLE);
+    let footer_h = (l.client_h - l.footer_y - 14).max(40);
+    let footer_y = l.footer_y + 7;
+    let tile_w = if l.client_w < 960 { 112 } else { 142 };
+    let tile_gap = 8;
+    for (i, (label, page)) in [("OVERVIEW", 0usize), ("GAME LIBRARY", 1usize), ("LIVE SESSION", 2usize)].iter().enumerate() {
+        let x = 18 + i as i32 * (tile_w + tile_gap);
+        let active = !s.welcome && s.page == *page;
+        poly(dc, &[(x + 12, footer_y), (x + tile_w, footer_y),
+            (x + tile_w - 12, footer_y + footer_h), (x, footer_y + footer_h)],
+            Some(if active { HAIR_T } else { SURFACE_ALT }), None);
+        draw_nav_icon(dc, *page, x + 14, footer_y + (footer_h - 24) / 2, if active { HAIR_D } else { MUTE });
+        dt(dc, x + 46, footer_y, tile_w - 52, footer_h, label,
+            if active { PLUM } else { MUTE }, F_TINY, 4);
+        hit(x, footer_y, tile_w, footer_h, Act::Tab(*page));
+    }
+    let action_w = if l.client_w < 960 { 124 } else { 144 };
+    let action_x = l.client_w - action_w - 20;
+    button(dc, action_x, footer_y + (footer_h - 34) / 2, action_w, 34,
+        if s.boosted { "RESTORE" } else { "BOOST NOW" },
+        if s.boosted { K::Hat } else { K::Fill },
+        if s.boosted { Act::Restore } else { Act::Boost });
+    let state_x = 18 + 3 * (tile_w + tile_gap);
+    let state_w = (action_x - state_x - 12).max(40);
+    if state_w >= 110 {
+        rrect(dc, state_x, footer_y + (footer_h - 24) / 2, 10, 10, 5,
+            Some(if s.elevated { OK } else { MUTE }), None);
+        dt(dc, state_x + 18, footer_y, state_w - 18, footer_h,
+            if s.elevated { "ADMINISTRATOR" } else { "LOCAL SESSION" }, MUTE, F_TINY, 4);
+    }
 }
 
 pub fn clamp_scroll() {

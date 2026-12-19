@@ -9,7 +9,7 @@ pub const CONTENT_TOP: i32 = 72;
 pub const MIN_CLIENT_W: i32 = 780;
 pub const MIN_CLIENT_H: i32 = 500;
 pub const NAV_TOP: i32 = 88;
-pub const NAV_FOOTER_H: i32 = 42;
+pub const NAV_FOOTER_H: i32 = 72;
 pub const NAV_ITEM_H: i32 = 36;
 pub const NAV_GROUP_H: i32 = 18;
 pub const NAV_GAP_H: i32 = 4;
@@ -297,6 +297,7 @@ pub struct Layout {
     pub client_w: i32,
     pub client_h: i32,
     pub sidebar_w: i32,
+    pub diagonal_extra: i32,
     pub compact_nav: bool,
     /// Full responsive content area. New page layouts should use these values directly.
     pub content_x: i32,
@@ -318,12 +319,12 @@ impl Layout {
         let client_h = client_h.max(1);
         let breakpoint = WidthClass::from_width(client_w);
 
-        // The icon rail remains stable. The page area, unlike the old shell, consumes the
-        // available client width and exposes the active breakpoint to width-aware pages.
-        let compact_nav = true;
-        let sidebar_w = NAV_WIDTH;
+        // Wide editorial side panel with a diagonal sweep; leave content outside its widest point.
+        let compact_nav = false;
+        let sidebar_w = ((client_w * 25) / 100).clamp(224, 540);
+        let diagonal_extra = ((client_w * 9) / 100).clamp(56, 180);
         let gutter = breakpoint.content_gutter();
-        let content_x = sidebar_w + gutter;
+        let content_x = sidebar_w + diagonal_extra + gutter;
         let content_w = (client_w - content_x - gutter).max(1);
 
         // Fixed-coordinate pages are kept at a readable size and centered within the fluid
@@ -332,17 +333,19 @@ impl Layout {
         let legacy_x = content_x + (content_w - legacy_w) / 2;
 
         let footer_y = (client_h - NAV_FOOTER_H).max(HEADER_H);
+        let content_bottom = (footer_y - 10).max(CONTENT_TOP);
         let nav_top = NAV_TOP;
         let nav_bottom = (footer_y - 8).max(nav_top);
         Self {
             client_w,
             client_h,
             sidebar_w,
+            diagonal_extra,
             compact_nav,
             content_x,
             content_y: CONTENT_TOP,
             content_w,
-            content_bottom: (client_h - 8).max(CONTENT_TOP),
+            content_bottom,
             legacy_x,
             legacy_w,
             breakpoint,
@@ -532,14 +535,16 @@ mod tests {
         ] {
             let layout = Layout::new(w, h, false);
             let gutter = layout.breakpoint.content_gutter();
-            assert_eq!(layout.sidebar_w, NAV_WIDTH);
-            assert_eq!(layout.content_x, layout.sidebar_w + gutter);
+            assert_eq!(layout.sidebar_w, ((w * 25) / 100).clamp(224, 540));
+            assert_eq!(layout.diagonal_extra, ((w * 9) / 100).clamp(56, 180));
+            assert_eq!(layout.content_x, layout.sidebar_w + layout.diagonal_extra + gutter);
             assert_eq!(layout.content_w, (w - layout.content_x - gutter).max(1));
             assert!(layout.content_w > 0);
             assert!(layout.content_x + layout.content_w <= w - gutter);
             assert!(layout.content_y <= layout.content_bottom);
+            assert_eq!(layout.content_bottom, (layout.footer_y - 10).max(CONTENT_TOP));
             assert!(layout.nav_top <= layout.nav_bottom);
-            assert!(layout.footer_y + NAV_FOOTER_H <= h);
+            assert_eq!(layout.footer_y + NAV_FOOTER_H, h);
             assert!(layout.legacy_x >= layout.content_x);
             assert!(layout.legacy_w > 0);
             assert!(layout.legacy_x + layout.legacy_w <= layout.content_x + layout.content_w);
