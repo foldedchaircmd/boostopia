@@ -23,7 +23,7 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
         dc,
         CX + 16,
         y + 8,
-        520,
+        400,
         18,
         status,
         if s.boosted { OK } else { MUTE },
@@ -37,7 +37,7 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
     } else {
         "No game running".into()
     };
-    dt(dc, CX + 16, y + 26, 570, 28, &identity, PLUM, F_TITLE, 4);
+    dt(dc, CX + 16, y + 26, 400, 28, &identity, PLUM, F_TITLE, 4);
     let detail = if s.boosted {
         format!(
             "Monitoring for {} · {} samples in rolling buffer",
@@ -53,7 +53,7 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
             if s.games.len() == 1 { "" } else { "s" }
         )
     };
-    dt(dc, CX + 16, y + 58, 570, 20, &detail, MUTE, F_SMALL, 4);
+    dt(dc, CX + 16, y + 58, 400, 20, &detail, MUTE, F_SMALL, 4);
 
     // Reisen is part of the main content, not just a tiny navigation icon.
     draw_mascot(dc, CX + CW - 118, y + 3, 106);
