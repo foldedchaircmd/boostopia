@@ -670,7 +670,7 @@ pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
         4,
     );
     button(dc, right_x + right_w - 118, right_y + 24, 108, 28, "Scan libraries", K::Soft, Act::ScanGames);
-    if right_w >= 500 {
+    if right_w >= 240 {
         button(dc, right_x + right_w - 236, right_y + 24, 110, 28, "Pick running", K::Soft, Act::PickRunning);
     }
     right_y += 66;
