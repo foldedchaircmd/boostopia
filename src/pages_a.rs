@@ -437,7 +437,7 @@ unsafe fn library_tile(dc: HDC, g: &Game, index: usize, x: i32, y: i32, w: i32, 
     let _ = selected;
 }
 
-unsafe unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &St) -> i32 {
+unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &St) -> i32 {
     // Leave enough vertical room for wrapped names/descriptions at narrow widths.
     let h = 720;
     card(dc, x, y, w, h);
@@ -537,7 +537,8 @@ unsafe unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &
 
 unsafe fn draw_selected_game_panel(dc: HDC, x: i32, y: i32, w: i32, g: &Game, index: usize, user: &str) -> i32 {
     let stacked = w < 500;
-    let h = if stacked { 350 } else { 286 };
+    let compact_actions = w < 300;
+    let h = if compact_actions { 410 } else if stacked { 350 } else { 286 };
     card(dc, x, y, w, h);
     dt(dc, x + 16, y + 10, w - 32, 24, &g.display(), PLUM, F_BOLD, 4);
     dt(
@@ -595,6 +596,11 @@ unsafe fn draw_selected_game_panel(dc: HDC, x: i32, y: i32, w: i32, g: &Game, in
         button(dc, x + 16, button_y, 132, 30, "Choose cover", K::Soft, Act::Artwork(id));
         button(dc, x + 156, button_y, 132, 30, "Open folder", K::Soft, Act::OpenGameFolder(index));
         button(dc, x + 296, button_y, 116, 30, "Launch game", K::Fill, Act::LaunchGame(id));
+    } else if compact_actions && !g.name_only() {
+        let action_w = (w - 32).max(1);
+        button(dc, x + 16, button_y - 76, action_w, 30, "Launch game", K::Fill, Act::LaunchGame(id));
+        button(dc, x + 16, button_y - 38, action_w, 30, "Choose cover", K::Soft, Act::Artwork(id));
+        button(dc, x + 16, button_y, action_w, 30, "Open folder", K::Soft, Act::OpenGameFolder(index));
     } else if !g.name_only() {
         button(dc, x + 16, button_y - 38, 132, 30, "Launch game", K::Fill, Act::LaunchGame(id));
         button(dc, x + 16, button_y, 132, 30, "Choose cover", K::Soft, Act::Artwork(id));
