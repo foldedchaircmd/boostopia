@@ -22,7 +22,49 @@ pub enum Accent {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Metrics {
+    pub space_xs: i32,
+    pub space_sm: i32,
+    pub space_md: i32,
+    pub space_lg: i32,
+    pub space_xl: i32,
+    pub radius_sm: i32,
+    pub radius_md: i32,
+    pub radius_lg: i32,
+    pub control_height_sm: i32,
+    pub control_height_md: i32,
+    pub control_height_lg: i32,
+    pub font_tiny: i32,
+    pub font_small: i32,
+    pub font_body: i32,
+    pub font_heading: i32,
+    pub font_display: i32,
+}
+
+impl Metrics {
+    pub const DEFAULT: Self = Self {
+        space_xs: 4,
+        space_sm: 8,
+        space_md: 12,
+        space_lg: 16,
+        space_xl: 24,
+        radius_sm: 6,
+        radius_md: 10,
+        radius_lg: 14,
+        control_height_sm: 28,
+        control_height_md: 36,
+        control_height_lg: 42,
+        font_tiny: 11,
+        font_small: 12,
+        font_body: 14,
+        font_heading: 20,
+        font_display: 30,
+    };
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tokens {
+    pub metrics: Metrics,
     pub bg: u32,
     pub card: u32,
     pub ink: u32,
@@ -38,6 +80,11 @@ pub struct Tokens {
     pub warning: u32,
     pub error: u32,
     pub info: u32,
+    pub surface_alt: u32,
+    pub surface_raised: u32,
+    pub surface_hover: u32,
+    pub border_subtle: u32,
+    pub border_focus: u32,
 }
 
 const fn rgb(r: u32, g: u32, b: u32) -> u32 {
@@ -106,43 +153,51 @@ pub fn tokens(mode: Mode, accent: Accent, custom: u32, system_dark: bool) -> Tok
         Accent::Ocean => rgb(30, 110, 200),
         Accent::Custom => custom,
     };
-    let (bg, card, ink, mute, line) = if dark {
+
+    // Neutral navy/slate surfaces keep accent color available for interaction and state.
+    let (bg, card, surface_alt, surface_raised, surface_hover, ink, mute, line) = if dark {
         (
-            rgb(18, 16, 28),
-            rgb(30, 27, 45),
-            rgb(236, 232, 248),
-            rgb(160, 150, 190),
-            rgb(54, 48, 78),
+            rgb(10, 15, 25),
+            rgb(17, 25, 39),
+            rgb(22, 32, 48),
+            rgb(28, 40, 59),
+            rgb(34, 48, 69),
+            rgb(237, 243, 250),
+            rgb(145, 161, 181),
+            rgb(42, 57, 76),
         )
     } else {
         (
-            rgb(247, 246, 250),
+            rgb(246, 248, 252),
             rgb(255, 255, 255),
-            rgb(40, 30, 58),
-            rgb(108, 96, 134),
-            rgb(227, 220, 240),
+            rgb(239, 243, 248),
+            rgb(231, 237, 245),
+            rgb(224, 232, 242),
+            rgb(29, 41, 57),
+            rgb(99, 115, 135),
+            rgb(216, 225, 236),
         )
     };
-    let header = if dark {
-        mix(bg, base, 28)
-    } else {
-        mix(ink, base, 22)
-    };
+    let header = if dark { rgb(12, 19, 31) } else { rgb(250, 251, 253) };
     let accent_soft = mix(
         base,
-        if dark {
-            rgb(220, 215, 240)
-        } else {
-            rgb(255, 255, 255)
-        },
-        if dark { 38 } else { 55 },
+        if dark { rgb(230, 236, 246) } else { rgb(255, 255, 255) },
+        if dark { 78 } else { 86 },
     );
     let tint = mix(
         base,
         if dark { bg } else { rgb(255, 255, 255) },
-        if dark { 72 } else { 86 },
+        if dark { 84 } else { 91 },
     );
+    let border_subtle = if dark { rgb(31, 44, 62) } else { rgb(228, 234, 242) };
+    let border_focus = mix(
+        base,
+        if dark { rgb(225, 233, 245) } else { rgb(255, 255, 255) },
+        if dark { 30 } else { 48 },
+    );
+
     Tokens {
+        metrics: Metrics::DEFAULT,
         bg,
         card,
         ink,
@@ -153,19 +208,16 @@ pub fn tokens(mode: Mode, accent: Accent, custom: u32, system_dark: bool) -> Tok
         accent_text: contrast_text(base),
         accent_soft,
         tint,
-        header_text: if dark {
-            rgb(240, 236, 250)
-        } else {
-            rgb(55, 35, 80)
-        },
-        success: if dark {
-            rgb(76, 205, 135)
-        } else {
-            rgb(28, 132, 80)
-        },
-        warning: rgb(226, 150, 30),
-        error: rgb(222, 58, 58),
+        header_text: if dark { rgb(242, 246, 252) } else { rgb(31, 43, 59) },
+        success: if dark { rgb(74, 201, 135) } else { rgb(25, 133, 83) },
+        warning: if dark { rgb(244, 181, 72) } else { rgb(178, 111, 15) },
+        error: if dark { rgb(239, 98, 105) } else { rgb(190, 49, 58) },
         info: base,
+        surface_alt,
+        surface_raised,
+        surface_hover,
+        border_subtle,
+        border_focus,
     }
 }
 
@@ -189,6 +241,9 @@ mod tests {
         let t = tokens(Mode::Dark, Accent::Ocean, 0, false);
         assert_ne!(t.success, t.error);
         assert_ne!(t.warning, t.info);
+        assert_ne!(t.surface_alt, t.surface_raised);
+        assert!(t.metrics.control_height_md > t.metrics.control_height_sm);
+        assert!(t.metrics.radius_lg > t.metrics.radius_sm);
     }
     #[test]
     fn compact_spacing_is_smaller_but_nonzero() {
