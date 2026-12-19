@@ -272,7 +272,6 @@ pub unsafe fn draw_bitmap(dc: HDC, key: u64, path: &str, x: i32, y: i32, width: 
     };
     let memory_dc = CreateCompatibleDC(dc);
     if memory_dc == 0 {
-        DeleteObject(bitmap as HGDIOBJ);
         return false;
     }
     let old = SelectObject(memory_dc, bitmap as HGDIOBJ);
@@ -323,7 +322,6 @@ pub unsafe fn draw_bitmap(dc: HDC, key: u64, path: &str, x: i32, y: i32, width: 
     }
     SelectObject(memory_dc, old);
     DeleteDC(memory_dc);
-    DeleteObject(bitmap as HGDIOBJ);
     ok
 }
 
