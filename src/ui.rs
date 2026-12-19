@@ -18,7 +18,6 @@ pub const HAIR_D: u32 = 0xFF00_0003;
 pub const HAIR_T: u32 = 0xFF00_0004;
 pub const MUTE: u32 = 0xFF00_0005;
 pub const LINE: u32 = 0xFF00_0006;
-pub const SOFT: u32 = 0xFF00_0007;
 pub const CARD: u32 = 0xFF00_0008;
 pub const WHITE: u32 = rgb(255, 255, 255);
 pub const HAT: u32 = rgb(222, 58, 58);
@@ -31,87 +30,13 @@ pub const SURFACE_RAISED: u32 = 0xFF00_000B;
 pub const SURFACE_HOVER: u32 = 0xFF00_000C;
 pub const BORDER_SUBTLE: u32 = 0xFF00_000D;
 pub const BORDER_FOCUS: u32 = 0xFF00_000F;
+#[allow(dead_code)] // Used by semantic status components as page migrations land.
 pub const WARN: u32 = 0xFF00_0010;
+#[allow(dead_code)]
 pub const ERROR: u32 = 0xFF00_0011;
+#[allow(dead_code)]
 pub const INFO: u32 = 0xFF00_0012;
 // bg, card, ink, mute, line, header, accent, accent light, tint, header text
-pub const THEMES: [(&str, [u32; 10]); 5] = [
-    (
-        "Lavender",
-        [
-            rgb(244, 240, 251),
-            WHITE,
-            rgb(40, 30, 58),
-            rgb(108, 96, 134),
-            rgb(227, 220, 240),
-            rgb(40, 28, 64),
-            rgb(116, 76, 190),
-            rgb(167, 128, 232),
-            rgb(238, 231, 251),
-            rgb(206, 192, 236),
-        ],
-    ),
-    (
-        "Midnight",
-        [
-            rgb(18, 16, 28),
-            rgb(30, 27, 45),
-            rgb(236, 232, 248),
-            rgb(160, 150, 190),
-            rgb(54, 48, 78),
-            rgb(10, 8, 20),
-            rgb(132, 96, 228),
-            rgb(170, 140, 244),
-            rgb(44, 38, 68),
-            rgb(190, 176, 232),
-        ],
-    ),
-    (
-        "Mint",
-        [
-            rgb(239, 248, 245),
-            WHITE,
-            rgb(16, 48, 43),
-            rgb(82, 116, 108),
-            rgb(207, 231, 223),
-            rgb(14, 58, 52),
-            rgb(20, 132, 108),
-            rgb(78, 190, 160),
-            rgb(223, 243, 236),
-            rgb(176, 226, 210),
-        ],
-    ),
-    (
-        "Santa",
-        [
-            rgb(252, 244, 244),
-            WHITE,
-            rgb(62, 24, 30),
-            rgb(140, 92, 98),
-            rgb(240, 218, 220),
-            rgb(88, 20, 34),
-            rgb(190, 44, 58),
-            rgb(232, 112, 114),
-            rgb(252, 230, 230),
-            rgb(246, 198, 200),
-        ],
-    ),
-    (
-        "Ocean",
-        [
-            rgb(238, 245, 252),
-            WHITE,
-            rgb(18, 36, 60),
-            rgb(84, 106, 136),
-            rgb(212, 226, 242),
-            rgb(14, 40, 72),
-            rgb(30, 110, 200),
-            rgb(96, 166, 236),
-            rgb(224, 236, 250),
-            rgb(176, 206, 240),
-        ],
-    ),
-];
 pub fn col(c: u32, text: bool) -> u32 {
     if c >> 24 != 0xFF {
         return c;
@@ -161,10 +86,6 @@ pub fn design_tokens() -> theme::Tokens {
 }
 pub fn gap(v: i32) -> i32 {
     theme::spacing(v, st().density == 1)
-}
-pub fn mix(a: u32, b: u32, t: u32) -> u32 {
-    let f = |s: u32| (((a >> s) & 255) * (100 - t) + ((b >> s) & 255) * t) / 100;
-    rgb(f(0), f(8), f(16))
 }
 pub const F_BODY: usize = 0;
 pub const F_SMALL: usize = 1;
@@ -223,15 +144,6 @@ pub fn hit_at(x: i32, y: i32) -> i32 {
         }
     }
     -1
-}
-pub fn level(p: u32) -> u32 {
-    if p < 75 {
-        HAIR_D
-    } else if p < 88 {
-        AMBER
-    } else {
-        HAT
-    }
 }
 
 pub unsafe fn fillr(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, c: u32) {
@@ -769,7 +681,7 @@ pub unsafe fn draw_all(dc: HDC) {
             let hovered = hot(row_x, row_y, row_w, row_h);
 
             if active {
-                rrect(dc, row_x, row_y, row_w, row_h, 12, Some(HAIR_T), Some(BORDER_SUBTLE));
+                rrect(dc, row_x, row_y, row_w, row_h, 12, Some(HAIR_T), Some(BORDER_FOCUS));
                 fillr(dc, 0, row_y + 11, 3, 22, HAIR_D);
             } else if hovered {
                 rrect(dc, row_x, row_y, row_w, row_h, 12, Some(SURFACE_HOVER), None);
@@ -966,7 +878,7 @@ pub unsafe fn apply_caption() {
     for (a, v) in [
         (20u32, 1u32),
         (35, head),
-        (36, rgb(240, 234, 252)),
+        (36, col(PLUM, true)),
         (34, head),
     ] {
         windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(
