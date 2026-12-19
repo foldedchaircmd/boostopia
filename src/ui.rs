@@ -246,7 +246,7 @@ pub unsafe fn draw_bitmap(dc: HDC, key: u64, path: &str, x: i32, y: i32, width: 
     let memory_dc = CreateCompatibleDC(dc);
     if memory_dc == 0 { return false; }
     let old = SelectObject(memory_dc, bitmap as HGDIOBJ);
-    if old == 0 || old == HGDI_ERROR { DeleteDC(memory_dc); return false; }
+    if old == 0 || old == (-1isize) as HGDIOBJ { DeleteDC(memory_dc); return false; }
 
     let dx = d(rx(x));
     let dy = d(y);

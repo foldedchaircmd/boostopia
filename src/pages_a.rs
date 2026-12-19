@@ -373,7 +373,7 @@ fn library_art_path(game: &Game, id: u64) -> Option<String> {
 
     let resolved = boostopia::core::steamart::steam_appid(&game.source).and_then(|appid| {
         let steam_path = crate::win::reg_text(false, "Software\\Valve\\Steam", "SteamPath")
-            .map(|p| p.replace('/', char::from(92)))
+            .map(|p| p.replace('/', "\\"))
             .unwrap_or_else(|| String::from(r"C:\Program Files (x86)\Steam"));
         let steam_root = std::path::PathBuf::from(steam_path);
         let mut roots = vec![steam_root.clone()];

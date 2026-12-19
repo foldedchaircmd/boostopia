@@ -64,7 +64,6 @@ pub struct FullscreenSnapshot {
     pub show_cmd: i32,
 }
 
-pub struct St {
 #[derive(Clone, Debug)]
 pub struct ArtworkCacheEntry {
     pub path: String,
@@ -75,6 +74,7 @@ pub struct ArtworkCacheEntry {
     pub premultiplied_alpha: bool,
 }
 
+pub struct St {
 
     pub hwnd: isize, pub dpi: i32, pub sys_dpi: i32, pub fonts: [isize; 7], pub icon: isize,
     pub page: usize, pub scroll: [i32; 12], pub content_h: i32, pub hits: Vec<(i32, i32, i32, i32, Act)>, pub clip: Option<(i32, i32)>,
