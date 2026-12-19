@@ -229,3 +229,10 @@ Four pure unit tests cover exact identity matching, non-matching PID/creation ti
 
 ## Next recommended task
 After CI and native Restore validation pass, proceed with the first small Game Library UX redesign slice. Preserve page IDs, scanner behavior, per-game settings and the existing GDI architecture.
+
+
+## Session 7 publication commits
+- Initial implementation: [`15f1562`](https://github.com/foldedchaircmd/boostopia/commit/15f15623691cf3fbc70398dfb91f0a890ccd56df) — added process-identity restore hold, four unit tests, README behavior update, and expected test count 161.
+- Follow-up refinement: [`ca09ee9`](https://github.com/foldedchaircmd/boostopia/commit/ca09ee99797e546fb959bb0dc9810019c8823b8f) — manual Boost now releases the hold only if it targets the exact held process; boosting a different process preserves the original hold.
+- Final branch head at handoff update: `ca09ee99797e546fb959bb0dc9810019c8823b8f`; branch remains 9 commits ahead of `main`, 0 behind. `main` was not modified.
+- Validation remains pending for this final head: run `cargo test --lib --locked --target x86_64-unknown-linux-gnu` with Rust 1.100.1 (expected 161), then the `windows-build` workflow on `session2-provenance`. Native regression test remains pending on Windows.
