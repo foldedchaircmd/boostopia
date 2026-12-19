@@ -38,10 +38,10 @@ impl WidthClass {
 
     pub const fn content_gutter(self) -> i32 {
         match self {
-            Self::Compact => 16,
-            Self::Standard => 24,
-            Self::Wide => 28,
-            Self::UltraWide => 36,
+            Self::Compact => 10,
+            Self::Standard => 14,
+            Self::Wide => 18,
+            Self::UltraWide => 22,
         }
     }
 
@@ -319,10 +319,10 @@ impl Layout {
         let client_h = client_h.max(1);
         let breakpoint = WidthClass::from_width(client_w);
 
-        // Wide editorial side panel with a diagonal sweep; leave content outside its widest point.
-        let compact_nav = false;
-        let sidebar_w = ((client_w * 25) / 100).clamp(224, 540);
-        let diagonal_extra = ((client_w * 9) / 100).clamp(56, 180);
+        // Keep navigation compact; the diagonal is a subtle transition, not a second empty column.
+        let compact_nav = client_w < 1120 || _force_compact;
+        let sidebar_w = ((client_w * 15) / 100).clamp(192, 260);
+        let diagonal_extra = ((client_w * 10) / 1000).clamp(10, 18);
         let gutter = breakpoint.content_gutter();
         let content_x = sidebar_w + diagonal_extra + gutter;
         let content_w = (client_w - content_x - gutter).max(1);
@@ -535,8 +535,8 @@ mod tests {
         ] {
             let layout = Layout::new(w, h, false);
             let gutter = layout.breakpoint.content_gutter();
-            assert_eq!(layout.sidebar_w, ((w * 25) / 100).clamp(224, 540));
-            assert_eq!(layout.diagonal_extra, ((w * 9) / 100).clamp(56, 180));
+            assert_eq!(layout.sidebar_w, ((w * 15) / 100).clamp(192, 260));
+            assert_eq!(layout.diagonal_extra, ((w * 10) / 1000).clamp(10, 18));
             assert_eq!(layout.content_x, layout.sidebar_w + layout.diagonal_extra + gutter);
             assert_eq!(layout.content_w, (w - layout.content_x - gutter).max(1));
             assert!(layout.content_w > 0);
@@ -548,6 +548,18 @@ mod tests {
             assert!(layout.legacy_x >= layout.content_x);
             assert!(layout.legacy_w > 0);
             assert!(layout.legacy_x + layout.legacy_w <= layout.content_x + layout.content_w);
+        }
+    }
+
+    #[test]
+    fn sidebar_and_workspace_stay_visually_connected_at_all_target_widths() {
+        for w in [780, 920, 1024, 1280, 1650, 1920, 2560] {
+            let layout = Layout::new(w, 900, false);
+            let gutter = layout.breakpoint.content_gutter();
+            assert!(layout.sidebar_w >= 192 && layout.sidebar_w <= 260, "{w}");
+            assert!(layout.diagonal_extra <= 18, "{w}");
+            assert_eq!(layout.content_x - (layout.sidebar_w + layout.diagonal_extra), gutter, "{w}");
+            assert!(layout.content_w >= w - 340, "{w}: {}", layout.content_w);
         }
     }
 

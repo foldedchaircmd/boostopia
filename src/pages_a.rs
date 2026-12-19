@@ -11,33 +11,34 @@ use windows_sys::Win32::Graphics::Gdi::HDC;
 
 pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
     let s = st();
+    // Overview uses the live workspace rectangle rather than shrinking a fixed 900px canvas.
+    s.content_transform = false;
+    let gx = s.layout.content_x;
+    let gw = s.layout.content_w.max(1);
     let now = windows_sys::Win32::System::SystemInformation::GetTickCount64();
     let mut y = y0;
-    let status = if s.boosted {
-        "LIVE SESSION"
-    } else {
-        "READY TO PLAY"
-    };
-    card(dc, CX, y, CW, 132);
-    dt(
-        dc,
-        CX + 16,
-        y + 8,
-        CW - 360,
-        18,
-        status,
-        if s.boosted { OK } else { MUTE },
-        F_TINY,
-        4,
-    );
+
+    // Hero banner: copy and action stay separate from the lunar artwork pocket.
+    let hero_h = 132;
+    let art_w = if gw < 620 { 126 } else { 154 };
+    let action_w = if gw < 560 { 102 } else { 116 };
+    let art_x = gx + gw - art_w;
+    let action_x = art_x - action_w - 14;
+    let text_x = gx + 16;
+    let text_w = (action_x - text_x - 18).max(100);
+    card(dc, gx, y, gw, hero_h);
+
+    let status = if s.boosted { "LIVE SESSION" } else { "READY TO PLAY" };
+    dt(dc, text_x, y + 8, text_w, 18, status,
+        if s.boosted { OK } else { MUTE }, F_TINY, 4);
     let identity = if s.boosted {
         s.gname.clone()
     } else if s.games.is_empty() {
-        "No game configured".into()
+        "No game configured".to_string()
     } else {
-        "No game running".into()
+        "No game running".to_string()
     };
-    dt(dc, CX + 16, y + 28, CW - 360, 30, &identity, PLUM, F_TITLE, 4);
+    dt(dc, text_x, y + 28, text_w, 30, &identity, PLUM, F_TITLE, 4);
     let detail = if s.boosted {
         format!(
             "Monitoring for {} · {} samples in rolling buffer",
@@ -45,7 +46,7 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
             s.ring.len()
         )
     } else if s.games.is_empty() {
-        "Add a game to enable detection and session monitoring.".into()
+        "Add a game to enable detection and session monitoring.".to_string()
     } else {
         format!(
             "{} game{} in your library · monitoring starts automatically",
@@ -53,130 +54,103 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
             if s.games.len() == 1 { "" } else { "s" }
         )
     };
-    dt(dc, CX + 16, y + 65, CW - 360, 26, &detail, MUTE, F_SMALL, 4);
+    dt(dc, text_x, y + 65, text_w, 26, &detail, MUTE, F_SMALL, 4);
 
-    // The moon and large Reisen illustration are the Overview's single character moment.
-    let art_x = CX + CW - 178;
-    poly(dc, &[(art_x + 18, y + 1), (CX + CW - 2, y + 1),
-        (CX + CW - 2, y + 132), (art_x - 18, y + 132)], Some(HAIR_T), None);
-    // Keep the crescent in its own left-side pocket so it remains visible at windowed widths.
-    crescent(dc, CX + CW - 158, y + 64, 22, MOON, HAIR_T);
+    poly(dc, &[
+        (art_x + 16, y + 1),
+        (gx + gw - 2, y + 1),
+        (gx + gw - 2, y + hero_h - 2),
+        (art_x - 2, y + hero_h - 2),
+    ], Some(HAIR_T), None);
+    // The moon is deliberately beside the portrait, not behind or underneath it.
+    let moon_x = art_x + 22;
+    crescent(dc, moon_x, y + 65, 18, MOON, HAIR_T);
     if cfg(3) == 1 {
-        draw_mascot(dc, CX + CW - 116, y + 12, 108);
+        let mascot_size = (art_w - 48).clamp(72, 100);
+        let mascot_x = gx + gw - mascot_size - 5;
+        draw_mascot(dc, mascot_x, y + 15, mascot_size);
     }
-    accent_strip(dc, art_x + 3, y + 122, 138, 4, 12, HAIR_D);
-    if s.boosted {
-        button(
-            dc,
-            CX + CW - 316,
-            y + 43,
-            128,
-            34,
-            "Restore",
-            K::Hat,
-            Act::Restore,
-        );
-    } else {
-        button(
-            dc,
-            CX + CW - 316,
-            y + 43,
-            128,
-            34,
-            if s.games.is_empty() { "Add a game" } else { "Game Library" },
-            K::Fill,
-            Act::Tab(1),
-        );
-    }
-    y += 144;
+
+    button(
+        dc,
+        action_x,
+        y + 45,
+        action_w,
+        34,
+        if s.boosted {
+            "Restore"
+        } else if s.games.is_empty() {
+            "Add game"
+        } else {
+            "Library"
+        },
+        if s.boosted { K::Hat } else { K::Fill },
+        if s.boosted { Act::Restore } else { Act::Tab(1) },
+    );
+    y += hero_h + 12;
 
     let mem_ready = s.avail_mb.is_some() && s.ram_total > 0.0;
     let cpu_ready = s.cpu.is_some();
-    let commit = s
-        .commit
-        .map(|(used, limit)| format!("{:.1}%", used * 100.0 / limit.max(0.1)));
+    let commit = s.commit.map(|(used, limit)| format!("{:.1}%", used * 100.0 / limit.max(0.1)));
     let metrics = [
         (
             "Memory",
-            if mem_ready {
-                format!("{:.0}%", s.ram_pct)
-            } else {
-                "Unavailable".into()
-            },
+            if mem_ready { format!("{:.0}%", s.ram_pct) } else { "Unavailable".to_string() },
             if mem_ready {
                 format!("{:.1} GB available", s.avail_mb.unwrap_or_default() as f64 / 1024.0)
             } else {
-                "Windows memory source unavailable".into()
+                "Windows memory source unavailable".to_string()
             },
         ),
         (
             "Processor",
-            if cpu_ready {
-                format!("{:.0}%", s.cpu.unwrap_or_default())
-            } else {
-                "Unavailable".into()
-            },
+            if cpu_ready { format!("{:.0}%", s.cpu.unwrap_or_default()) } else { "Unavailable".to_string() },
             if cpu_ready {
                 format!("{} logical threads", s.ncpu)
             } else {
-                "System CPU source unavailable".into()
+                "System CPU source unavailable".to_string()
             },
         ),
         (
             "Commit",
-            commit.unwrap_or_else(|| "Unavailable".into()),
+            commit.unwrap_or_else(|| "Unavailable".to_string()),
             if s.commit.is_some() {
-                "system commit / limit".into()
+                "system commit / limit".to_string()
             } else {
-                "commit source unavailable".into()
+                "commit source unavailable".to_string()
             },
         ),
     ];
-    // Real percentages only; None leaves an empty meter for unavailable sources.
     let pcts: [Option<f64>; 3] = [
         if mem_ready { Some(s.ram_pct as f64) } else { None },
         s.cpu.map(|c| c as f64),
         s.commit.map(|(used, limit)| (used * 100.0 / limit.max(0.1)) as f64),
     ];
+
+    let grid_gap = 12;
+    let metric_w = ((gw - grid_gap * 2) / 3).max(1);
     for (i, (label, value, sub)) in metrics.iter().enumerate() {
-        let x = CX + i as i32 * 244;
-        layered_frame(dc, x, y, 228, 104, 10, pcts[i].is_some());
-        accent_strip(dc, x + 14, y + 12, 4, 12, 4, HAIR_D);
-        dt(dc, x + 28, y + 8, 186, 18, &label.to_uppercase(), MUTE, F_SMALL, 4);
-        hud_meter(dc, x + 14, y + 62, 200, pcts[i]);
-        dt(
-            dc,
-            x + 14,
-            y + 26,
-            200,
-            30,
-            value,
-            if value == "Unavailable" { MUTE } else { PLUM },
-            F_NUM,
-            4,
-        );
-        dt(dc, x + 14, y + 76, 200, 16, sub, MUTE, F_TINY, 4);
+        let x = gx + i as i32 * (metric_w + grid_gap);
+        layered_frame(dc, x, y, metric_w, 104, 10, pcts[i].is_some());
+        dt(dc, x + 14, y + 8, metric_w - 28, 18, &label.to_uppercase(), MUTE, F_SMALL, 4);
+        dt(dc, x + 14, y + 27, metric_w - 28, 30, value,
+            if value == "Unavailable" { MUTE } else { PLUM }, F_NUM, 4);
+        hud_meter(dc, x + 14, y + 63, metric_w - 28, pcts[i]);
+        dt(dc, x + 14, y + 78, metric_w - 28, 16, sub, MUTE, F_TINY, 4);
     }
     y += 116;
 
-    y = section(dc, y, "Monitoring sources");
+    dt(dc, gx + 4, y, gw - 8, 22, "Monitoring sources", PLUM, F_MID, 4);
+    y += 26;
     let sources = [
         (
             "System memory",
-            if mem_ready {
-                "Available"
-            } else {
-                "Unavailable"
-            },
+            if mem_ready { "Available" } else { "Unavailable" },
             mem_ready,
         ),
         (
             "Commit telemetry",
-            if s.commit.is_some() {
-                "Available"
-            } else {
-                "Unavailable"
-            },
+            if s.commit.is_some() { "Available" } else { "Unavailable" },
             s.commit.is_some(),
         ),
         (
@@ -192,166 +166,64 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
         ),
     ];
     for (i, (label, value, good)) in sources.iter().enumerate() {
-        let x = CX + i as i32 * 244;
-        card(dc, x, y, 228, 54);
+        let x = gx + i as i32 * (metric_w + grid_gap);
+        card(dc, x, y, metric_w, 54);
         let tone = if *good { OK } else { AMBER };
-        accent_strip(dc, x + 2, y + 8, 3, 38, 0, tone);
-        poly(dc, &[(x + 19, y + 18), (x + 25, y + 24), (x + 19, y + 30), (x + 13, y + 24)], Some(tone), None);
-        dt(dc, x + 32, y + 7, 180, 18, label, PLUM, F_SMALL, 4);
-        dt(dc, x + 32, y + 28, 180, 16, value, MUTE, F_TINY, 4);
+        poly(dc, &[
+            (x + 18, y + 17),
+            (x + 24, y + 23),
+            (x + 18, y + 29),
+            (x + 12, y + 23),
+        ], Some(tone), None);
+        dt(dc, x + 32, y + 6, metric_w - 42, 18, label, PLUM, F_SMALL, 4);
+        dt(dc, x + 32, y + 28, metric_w - 42, 16, value, MUTE, F_TINY, 4);
     }
     y += 68;
 
-    let left = CX;
-    let right = CX + 374;
-    card(dc, left, y, 350, 122);
-    dt(
-        dc,
-        left + 14,
-        y + 8,
-        320,
-        20,
-        "Recent findings",
-        PLUM,
-        F_BOLD,
-        4,
-    );
+    let bottom_gap = 14;
+    let bottom_w = ((gw - bottom_gap) / 2).max(1);
+    let left = gx;
+    let right = gx + bottom_w + bottom_gap;
+    let bottom_h = 122;
+    card(dc, left, y, bottom_w, bottom_h);
+    dt(dc, left + 14, y + 8, bottom_w - 28, 20, "Recent findings", PLUM, F_BOLD, 4);
     if let Some((findings, _)) = &s.incident {
         for (i, finding) in findings.iter().take(2).enumerate() {
-            dt(
-                dc,
-                left + 14,
-                y + 36 + i as i32 * 30,
-                320,
-                22,
-                finding.title,
-                if i == 0 { AMBER } else { MUTE },
-                F_SMALL,
-                4,
-            );
+            dt(dc, left + 14, y + 36 + i as i32 * 30, bottom_w - 28, 22,
+                finding.title, if i == 0 { AMBER } else { MUTE }, F_SMALL, 4);
         }
     } else {
-        dt(
-            dc,
-            left + 14,
-            y + 40,
-            320,
-            22,
-            "No marked lag finding yet.",
-            MUTE,
-            F_SMALL,
-            4,
-        );
-        dt(
-            dc,
-            left + 14,
-            y + 68,
-            320,
-            18,
-            "Mark a moment in Black Box to analyse it.",
-            MUTE,
-            F_TINY,
-            4,
-        );
+        dt(dc, left + 14, y + 40, bottom_w - 28, 22,
+            "No marked lag finding yet.", MUTE, F_SMALL, 4);
+        dt(dc, left + 14, y + 68, bottom_w - 28, 18,
+            "Mark a moment in Black Box to analyse it.", MUTE, F_TINY, 4);
     }
-    card(dc, right, y, 342, 122);
-    dt(
-        dc,
-        right + 14,
-        y + 8,
-        310,
-        20,
-        "Next useful action",
-        PLUM,
-        F_BOLD,
-        4,
-    );
-    if s.boosted {
-        dt(
-            dc,
-            right + 14,
-            y + 36,
-            300,
-            20,
-            "Mark lag when the stutter happens.",
-            MUTE,
-            F_SMALL,
-            4,
-        );
-        button(
-            dc,
-            right + 14,
-            y + 72,
-            150,
-            30,
-            "Open Black Box",
-            K::Soft,
-            Act::Tab(2),
-        );
-    } else if s.games.is_empty() {
-        dt(
-            dc,
-            right + 14,
-            y + 36,
-            300,
-            20,
-            "Add your first game to begin.",
-            MUTE,
-            F_SMALL,
-            4,
-        );
-        button(
-            dc,
-            right + 14,
-            y + 72,
-            150,
-            30,
-            "Open Game Library",
-            K::Fill,
-            Act::Tab(1),
-        );
-    } else {
-        dt(
-            dc,
-            right + 14,
-            y + 36,
-            300,
-            20,
-            "Start a listed game to monitor it.",
-            MUTE,
-            F_SMALL,
-            4,
-        );
-        button(
-            dc,
-            right + 14,
-            y + 72,
-            150,
-            30,
-            "Boost now",
-            K::Fill,
-            Act::Boost,
-        );
-    }
-    y += 136;
 
-    card(dc, CX, y, CW, 62);
-    dt(dc, CX + 14, y + 8, 150, 20, "Last session", PLUM, F_BOLD, 4);
-    dt(
-        dc,
-        CX + 150,
-        y + 8,
-        CW - 166,
-        42,
+    card(dc, right, y, gw - bottom_w - bottom_gap, bottom_h);
+    let action_card_w = gw - bottom_w - bottom_gap;
+    dt(dc, right + 14, y + 8, action_card_w - 28, 20, "Next useful action", PLUM, F_BOLD, 4);
+    let (action_text, action_label, action) = if s.boosted {
+        ("Mark lag when the stutter happens.", "Open Black Box", Act::Tab(2))
+    } else if s.games.is_empty() {
+        ("Add your first game to begin.", "Open Game Library", Act::Tab(1))
+    } else {
+        ("Start a listed game to monitor it.", "Boost now", Act::Boost)
+    };
+    dt(dc, right + 14, y + 36, action_card_w - 28, 20, action_text, MUTE, F_SMALL, 4);
+    let action_button_w = (action_card_w - 28).clamp(112, 150);
+    button(dc, right + 14, y + 72, action_button_w, 30, action_label,
+        if s.boosted { K::Soft } else { K::Fill }, action);
+    y += bottom_h + 14;
+
+    card(dc, gx, y, gw, 62);
+    dt(dc, gx + 14, y + 8, 132, 20, "Last session", PLUM, F_BOLD, 4);
+    dt(dc, gx + 150, y + 8, (gw - 166).max(1), 42,
         if s.last_session.is_empty() {
             "No completed session recorded yet."
         } else {
             &s.last_session
         },
-        MUTE,
-        F_SMALL,
-        4,
-    );
+        MUTE, F_SMALL, 4);
     y + 76
 }
 

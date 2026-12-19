@@ -511,17 +511,14 @@ pub unsafe fn crescent(dc: HDC, cx: i32, cy: i32, r: i32, c: u32, bg: u32) {
 
 /// Segmented meter for real telemetry. None means unavailable, never an invented zero.
 pub unsafe fn hud_meter(dc: HDC, x: i32, y: i32, wd: i32, pct: Option<f64>) {
-    const SEGS: i32 = 20;
-    let seg = ((wd - (SEGS - 1) * 3) / SEGS).max(2);
-    let tone = match pct {
-        Some(p) if p >= 90.0 => HAT,
-        Some(p) if p >= 75.0 => AMBER,
-        _ => VIOLET,
-    };
-    for i in 0..SEGS {
-        let on = pct.map(|p| ((i as f64) + 0.5) / SEGS as f64 * 100.0 <= p).unwrap_or(false);
-        accent_strip(dc, x + i * (seg + 3), y, seg, 6, 2, if on { tone } else { BORDER_SUBTLE });
-    }
+    if wd <= 0 { return; }
+    let h = 7;
+    rrect(dc, x, y, wd, h, 4, Some(BORDER_SUBTLE), None);
+    let Some(value) = pct else { return; };
+    let fill_w = ((wd as f64 * (value.clamp(0.0, 100.0) / 100.0)).round() as i32).clamp(0, wd);
+    if fill_w <= 0 { return; }
+    let tone = if value >= 90.0 { HAT } else if value >= 75.0 { AMBER } else { VIOLET };
+    rrect(dc, x, y, fill_w, h, 4, Some(tone), None);
 }
 
 /// Thin HUD corner brackets.
@@ -794,9 +791,6 @@ pub unsafe fn draw_all(dc: HDC) {
     // The content field begins beyond the widest part of the diagonal, never beneath it.
     fillr(dc, l.content_x, 0, l.client_w - l.content_x, HEAD, CARD);
     fillr(dc, l.content_x, HEAD - 1, l.client_w - l.content_x, 1, BORDER_SUBTLE);
-    poly(dc, &[(l.content_x, HEAD - 4), (l.content_x + 132, HEAD - 4),
-        (l.content_x + 116, HEAD), (l.content_x, HEAD)], Some(HAIR_D), None);
-
     let page_title = if s.welcome {
         "Welcome to Boostopia"
     } else {
@@ -830,8 +824,6 @@ pub unsafe fn draw_all(dc: HDC) {
     } else {
         l.client_w - title_x - 190
     };
-    // One restrained title marker keeps the header hierarchy without decorative slashes.
-    fillr(dc, title_x - 12, 10, 3, 22, HAIR_D);
     dt(dc, title_x, 6, 460, 27, &page_title.to_uppercase(), PLUM, F_TITLE, 4);
     dt(dc, title_x, 32, subtitle_w.max(100), 17, &subtitle, MUTE, F_SMALL, 4);
 
