@@ -763,7 +763,7 @@ fn dispatch(a: Act) {
         }
         Act::Theme(i) => { s.cfg[0] = i; set("theme", &i.to_string()); unsafe { apply_caption(); } }
         Act::ThemeMode(i) => { s.theme_mode = i.min(2); set("theme_mode", &s.theme_mode.to_string()); unsafe { apply_caption(); } }
-        Act::Accent(i) => { s.accent = i.min(5); set("accent", &s.accent.to_string()); unsafe { apply_caption(); } }
+        Act::Accent(i) => { s.accent = i.min(6); set("accent", &s.accent.to_string()); unsafe { apply_caption(); } }
         Act::CustomAccent => unsafe {
             if let Some(value) = custom_hex_dialog(s.custom_accent) {
                 s.custom_accent = value;
@@ -1244,7 +1244,7 @@ fn load_settings() {
         None if s.kv.get("theme").is_some() => if s.kv.u32_or("theme", 0) == 1 { 1 } else { 0 },
         None => 2,
     };
-    s.accent = s.kv.u32_or("accent", 4).min(5) as usize;
+    s.accent = s.kv.u32_or("accent", 6).min(6) as usize;
     s.custom_accent = s.kv.get("custom_accent").and_then(|v| boostopia::core::theme::parse_hex(v)).unwrap_or(0x00CC66CC);
     s.density = s.kv.u32_or("density", 0).min(1) as usize;
     s.reduced_motion = s.kv.bool_or("reduced_motion", false);

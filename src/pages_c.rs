@@ -541,7 +541,7 @@ pub unsafe fn style(dc: HDC, y0: i32) -> i32 {
         dc,
         CX + 4,
         y,
-        108,
+        96,
         &[
             "Discord",
             "GitHub",
@@ -549,6 +549,7 @@ pub unsafe fn style(dc: HDC, y0: i32) -> i32 {
             "Monochrome",
             "Ocean",
             "Custom",
+            "Reisen",
         ],
         s.accent,
         Act::Accent,

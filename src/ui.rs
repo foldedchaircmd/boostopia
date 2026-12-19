@@ -71,12 +71,13 @@ pub fn refresh_theme() {
         2 => Mode::FollowSystem,
         _ => Mode::Light,
     };
-    let accent = match s.accent.min(5) {
+    let accent = match s.accent.min(6) {
         0 => Accent::Discord,
         1 => Accent::GitHub,
         2 => Accent::Reddit,
         3 => Accent::Monochrome,
         4 => Accent::Ocean,
+        6 => Accent::Reisen,
         _ => Accent::Custom,
     };
     s.resolved_theme = theme::tokens(mode, accent, s.custom_accent, s.system_dark);
@@ -136,6 +137,15 @@ pub fn hit(x: i32, y: i32, wd: i32, ht: i32, a: Act) {
     if y1 > y0 {
         s.hits.push((x, y0, wd, y1 - y0, a));
     }
+}
+/// Registers conservative hit rectangles for a slanted panel, excluding its cut corners.
+pub fn hit_slant(x: i32, y: i32, w: i32, h: i32, cut: i32, a: Act) {
+    for (rx_, ry, rw_, rh) in shell::slant_hit_rects(x, y, w, h, cut) {
+        hit(rx_, ry, rw_, rh, a);
+    }
+}
+pub fn hot_slant(x: i32, y: i32, w: i32, h: i32, cut: i32) -> bool {
+    shell::slant_hit_rects(x, y, w, h, cut).into_iter().any(|r| hot(r.0, r.1, r.2, r.3))
 }
 pub fn hit_at(x: i32, y: i32) -> i32 {
     for (i, h) in st().hits.iter().enumerate().rev() {
@@ -302,6 +312,11 @@ pub unsafe fn rrect(
     fill: Option<u32>,
     line: Option<u32>,
 ) {
+    // Panels, chips and inputs share the angular language; pills, dots and thin bars stay round.
+    if rad >= 5 && rad * 2 < ht && wd > 16 {
+        slant_panel(dc, x, y, wd, ht, rad.min(10), fill, line);
+        return;
+    }
     let (x, wd) = (rx(x), rw(wd));
     match fill {
         Some(c) => {
@@ -381,7 +396,8 @@ pub unsafe fn para(dc: HDC, x: i32, y: i32, wd: i32, s: &str, c: u32, f: usize) 
     h
 }
 pub unsafe fn button(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, label: &str, k: K, a: Act) {
-    let h = hot(x, y, wd, ht);
+    let cut = (ht / 4).clamp(4, 8);
+    let h = hot_slant(x, y, wd, ht, cut);
     let (fill, line, tc) = match k {
         K::Fill => (if h { HAIR } else { HAIR_D }, None, ACCENT_TEXT),
         K::Soft => (if h { HAIR_T } else { CARD }, Some(HAIR), PLUM),
@@ -389,9 +405,14 @@ pub unsafe fn button(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, label: &str, k: 
         K::Hat => (if h { rgb(240, 84, 84) } else { HAT }, None, WHITE),
         K::Ghost => (if h { HAIR_D } else { PLUM }, Some(HAIR), WHITE),
     };
-    rrect(dc, x, y, wd, ht, design_tokens().metrics.radius_md, Some(fill), line);
+    slant_panel(dc, x, y, wd, ht, cut, Some(fill), line);
+    if h {
+        // Hover underline follows the bottom-left diagonal of the button silhouette.
+        let c = if matches!(k, K::Fill | K::Hat) { WHITE } else { HAIR_D };
+        poly(dc, &[(x + cut - 3, y + ht - 4), (x + wd - 6, y + ht - 4), (x + wd - 10, y + ht - 1), (x + cut, y + ht - 1)], Some(c), None);
+    }
     dt(dc, x + 4, y, wd - 8, ht, label, tc, F_BOLD, 5);
-    hit(x, y, wd, ht, a);
+    hit_slant(x, y, wd, ht, cut, a);
 }
 pub unsafe fn toggle(dc: HDC, x: i32, y: i32, on: bool) {
     rrect(
@@ -435,9 +456,114 @@ pub unsafe fn draw_mascot(dc: HDC, x: i32, y: i32, size: i32) {
         3,
     );
 }
+// ---- Lunar Phantom drawing primitives -------------------------------------------------------
+// All primitives take design coordinates and go through rx()/rw()/d(), exactly like rrect(),
+// so drawn shapes and the hit regions registered by hit()/hit_slant() stay aligned.
+pub const VIOLET: u32 = rgb(150, 122, 232);
+pub const MOON: u32 = rgb(226, 224, 240);
+
+/// Filled/outlined polygon in design coordinates (x goes through the legacy canvas mapping).
+pub unsafe fn poly(dc: HDC, pts: &[(i32, i32)], fill: Option<u32>, line: Option<u32>) {
+    if pts.len() < 3 {
+        return;
+    }
+    let v: Vec<POINT> = pts.iter().map(|&(x, y)| POINT { x: d(rx(x)), y: d(y) }).collect();
+    let saved = SaveDC(dc);
+    if saved == 0 { return; }
+    match fill {
+        Some(c) => {
+            SetDCBrushColor(dc, col(c, false));
+            SelectObject(dc, GetStockObject(DC_BRUSH));
+        }
+        None => {
+            SelectObject(dc, GetStockObject(NULL_BRUSH));
+        }
+    }
+    match line {
+        Some(c) => {
+            SetDCPenColor(dc, col(c, false));
+            SelectObject(dc, GetStockObject(DC_PEN));
+        }
+        None => {
+            SelectObject(dc, GetStockObject(NULL_PEN));
+        }
+    }
+    Polygon(dc, v.as_ptr(), v.len() as i32);
+    RestoreDC(dc, saved);
+}
+
+/// Sharp panel with the top-right and bottom-left corners cut at 45 degrees.
+pub unsafe fn slant_panel(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, cut: i32, fill: Option<u32>, line: Option<u32>) {
+    let (x, wd) = (x, wd);
+    let c = cut.min(wd / 3).min(ht / 3).max(0);
+    poly(
+        dc,
+        &[(x, y), (x + wd - c, y), (x + wd, y + c), (x + wd, y + ht), (x + c, y + ht), (x, y + ht - c)],
+        fill,
+        line,
+    );
+}
+
+/// Diagonal accent strip (parallelogram) leaning right by `lean` pixels.
+pub unsafe fn accent_strip(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, lean: i32, c: u32) {
+    poly(dc, &[(x + lean, y), (x + wd + lean, y), (x + wd, y + ht), (x, y + ht)], Some(c), None);
+}
+
+/// Layered Persona-style frame: dark outer plate, crimson edge, inner plate.
+pub unsafe fn layered_frame(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, cut: i32, active: bool) {
+    slant_panel(dc, x, y, wd, ht, cut, Some(if active { HAIR_D } else { BORDER_SUBTLE }), None);
+    slant_panel(dc, x + 2, y + 2, wd - 4, ht - 4, (cut - 2).max(0), Some(CARD), None);
+}
+
+/// Abstract rabbit-ear silhouette on a 24px grid, scaled to `sz`.
+pub unsafe fn ear_mark(dc: HDC, x: i32, y: i32, sz: i32, c: u32) {
+    let s = |v: i32| v * sz / 24;
+    poly(dc, &[(x + s(3), y + s(24)), (x + s(1), y + s(3)), (x + s(7), y), (x + s(11), y + s(24))], Some(c), None);
+    poly(dc, &[(x + s(13), y + s(24)), (x + s(17), y), (x + s(23), y + s(3)), (x + s(21), y + s(24))], Some(c), None);
+}
+
+/// Crescent: a disc with a second background-colored disc offset over it.
+pub unsafe fn crescent(dc: HDC, cx: i32, cy: i32, r: i32, c: u32, bg: u32) {
+    let saved = SaveDC(dc);
+    if saved == 0 { return; }
+    for (dx, color) in [(0, c), (r * 2 / 5, bg)] {
+        SetDCBrushColor(dc, col(color, false));
+        SelectObject(dc, GetStockObject(DC_BRUSH));
+        SelectObject(dc, GetStockObject(NULL_PEN));
+        Ellipse(dc, d(rx(cx - r + dx)), d(cy - r), d(rx(cx + r + dx)) + 1, d(cy + r) + 1);
+    }
+    RestoreDC(dc, saved);
+}
+
+/// Segmented meter for real telemetry. None means unavailable, never an invented zero.
+pub unsafe fn hud_meter(dc: HDC, x: i32, y: i32, wd: i32, pct: Option<f64>) {
+    const SEGS: i32 = 20;
+    let seg = ((wd - (SEGS - 1) * 3) / SEGS).max(2);
+    let tone = match pct {
+        Some(p) if p >= 90.0 => HAT,
+        Some(p) if p >= 75.0 => AMBER,
+        _ => VIOLET,
+    };
+    for i in 0..SEGS {
+        let on = pct.map(|p| ((i as f64) + 0.5) / SEGS as f64 * 100.0 <= p).unwrap_or(false);
+        accent_strip(dc, x + i * (seg + 3), y, seg, 6, 2, if on { tone } else { BORDER_SUBTLE });
+    }
+}
+
+/// Thin HUD corner brackets.
+pub unsafe fn hud_corners(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, c: u32) {
+    let n = 14;
+    fillr(dc, x, y, n, 2, c);
+    fillr(dc, x, y, 2, n, c);
+    fillr(dc, x + wd - n, y + ht - 2, n, 2, c);
+    fillr(dc, x + wd - 2, y + ht - n, 2, n, c);
+}
+
 pub unsafe fn card(dc: HDC, x: i32, y: i32, wd: i32, ht: i32) {
-    let m = design_tokens().metrics;
-    rrect(dc, x, y, wd, ht, m.radius_lg, Some(CARD), Some(BORDER_SUBTLE));
+    let cut = (ht / 4).clamp(4, 10);
+    slant_panel(dc, x, y, wd, ht, cut, Some(CARD), Some(BORDER_SUBTLE));
+    // Crimson tick on the top edge gives every panel the same Persona-style anchor.
+    accent_strip(dc, x + cut + 2, y, 30_i32.min(wd / 3), 3, 6, HAIR_D);
 }
 pub unsafe fn badge(dc: HDC, x: i32, y: i32, s: &str, c: u32) -> i32 {
     let wd = 12 + s.chars().count() as i32 * 6;
@@ -449,8 +575,9 @@ pub unsafe fn badge(dc: HDC, x: i32, y: i32, s: &str, c: u32) -> i32 {
 pub unsafe fn trow(dc: HDC, y: i32, on: bool, title: &str, desc: &str, a: Act) -> i32 {
     let ht = gap(48);
     card(dc, CX, y, CW, ht);
-    if hot(CX, y, CW, ht) {
-        rrect(dc, CX, y, CW, ht, 10, Some(HAIR_T), Some(LINE));
+    let cut = (ht / 4).clamp(4, 10);
+    if hot_slant(CX, y, CW, ht, cut) {
+        slant_panel(dc, CX, y, CW, ht, cut, Some(HAIR_T), Some(HAIR_D));
     }
     toggle(dc, CX + 12, y + gap(13), on);
     dt(
@@ -475,7 +602,7 @@ pub unsafe fn trow(dc: HDC, y: i32, on: bool, title: &str, desc: &str, a: Act) -
         F_SMALL,
         4,
     );
-    hit(CX, y, CW, ht, a);
+    hit_slant(CX, y, CW, ht, cut, a);
     y + gap(54)
 }
 pub unsafe fn stepper(dc: HDC, x: i32, y: i32, text: &str, minus: Act, plus: Act) {
@@ -694,11 +821,15 @@ pub unsafe fn draw_all(dc: HDC) {
     fillr(dc, l.sidebar_w - 1, 0, 1, l.client_h, BORDER_SUBTLE);
 
     // Use the application mark in the rail. The optional mascot remains user-controlled.
+    // Logo plate: crimson wedge, rabbit-ear mark and crescent.
+    let sw = l.sidebar_w;
+    poly(dc, &[(0, 0), (sw, 0), (sw, 44), (sw - 14, 58), (0, 58)], Some(HAIR_D), None);
+    accent_strip(dc, 0, 50, sw - 16, 3, 6, VIOLET);
     if cfg(3) == 1 && s.icon != 0 {
-        DrawIconEx(dc, d(14), d(8), s.icon, d(40), d(40), 0, 0, 3);
+        DrawIconEx(dc, d((sw - 36) / 2), d(8), s.icon, d(36), d(36), 0, 0, 3);
     } else {
-        rrect(dc, 14, 8, 40, 40, 12, Some(HAIR_D), None);
-        dt(dc, 14, 8, 40, 40, "B", WHITE, F_TITLE, 5);
+        ear_mark(dc, (sw - 26) / 2 - 4, 8, 28, WHITE);
+        crescent(dc, (sw - 26) / 2 + 28, 40, 6, MOON, HAIR_D);
     }
 
     let page_title = if s.welcome {
@@ -734,7 +865,12 @@ pub unsafe fn draw_all(dc: HDC) {
     } else {
         l.client_w - title_x - 190
     };
-    dt(dc, title_x, 6, 460, 27, page_title, PLUM, F_TITLE, 4);
+    // Header detailing: crimson/violet slashes along the bottom edge and HUD ticks at the corner.
+    accent_strip(dc, l.sidebar_w, HEAD - 4, 190, 4, 10, HAIR_D);
+    accent_strip(dc, l.sidebar_w + 204, HEAD - 4, 70, 4, 10, VIOLET);
+    accent_strip(dc, l.sidebar_w + 288, HEAD - 4, 14, 4, 10, MUTE);
+    accent_strip(dc, title_x - 14, 9, 5, 22, 4, HAIR_D);
+    dt(dc, title_x, 6, 460, 27, &page_title.to_uppercase(), PLUM, F_TITLE, 4);
     dt(dc, title_x, 32, subtitle_w.max(100), 17, &subtitle, MUTE, F_SMALL, 4);
 
     if s.boosted {
@@ -752,6 +888,7 @@ pub unsafe fn draw_all(dc: HDC) {
 
     // Draw the icon rail without group headings or permanent text labels.
     let nav_saved = SaveDC(dc);
+    if nav_saved == 0 { return; }
     IntersectClipRect(dc, d(0), d(l.nav_top), d(l.sidebar_w), d(l.nav_bottom));
     s.clip = Some((l.nav_top, l.nav_bottom));
     let mut y = l.nav_top - s.nav_scroll;
@@ -772,13 +909,16 @@ pub unsafe fn draw_all(dc: HDC) {
             let row_w = 52;
             let row_h = 44;
             let active = s.page == item.page_id && !s.welcome;
-            let hovered = hot(row_x, row_y, row_w, row_h);
+            let hovered = hot_slant(row_x, row_y, row_w, row_h, 12);
 
             if active {
-                rrect(dc, row_x, row_y, row_w, row_h, 12, Some(HAIR_T), Some(BORDER_FOCUS));
-                fillr(dc, 0, row_y + 11, 3, 22, HAIR_D);
+                slant_panel(dc, row_x, row_y, row_w, row_h, 12, Some(HAIR_T), Some(HAIR_D));
+                // Angular "blade" marker: a stepped wedge reads as a slash, not a plain bar.
+                fillr(dc, 0, row_y + 8, 4, 28, HAIR_D);
+                fillr(dc, 4, row_y + 12, 3, 20, HAIR_D);
+                fillr(dc, 7, row_y + 16, 2, 12, HAIR_D);
             } else if hovered {
-                rrect(dc, row_x, row_y, row_w, row_h, 12, Some(SURFACE_HOVER), None);
+                slant_panel(dc, row_x, row_y, row_w, row_h, 12, Some(SURFACE_HOVER), None);
             }
 
             let icon_x = (l.sidebar_w - 24) / 2;
@@ -786,7 +926,7 @@ pub unsafe fn draw_all(dc: HDC) {
             let icon_color = if active { HAIR_D } else { MUTE };
             draw_nav_ears(dc, icon_x, icon_y, icon_color);
             draw_nav_icon(dc, item.page_id, icon_x, icon_y, icon_color);
-            hit(row_x, row_y, row_w, row_h, Act::Tab(item.page_id));
+            hit_slant(row_x, row_y, row_w, row_h, 12, Act::Tab(item.page_id));
             if hovered {
                 tooltip = Some((item.label, row_y + 7));
             }
@@ -823,6 +963,7 @@ pub unsafe fn draw_all(dc: HDC) {
 
     // Existing pages still render through the same owner-drawn dispatch and hit-test path.
     let saved = SaveDC(dc);
+    if saved == 0 { return; }
     IntersectClipRect(
         dc,
         d(l.content_x),

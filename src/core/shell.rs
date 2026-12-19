@@ -148,6 +148,26 @@ pub fn page_start_for(total: usize, page_size: usize, current: usize, delta_page
     next_page * page_size
 }
 
+/// Rectangles that conservatively approximate a panel whose top-right and bottom-left
+/// corners are cut by `cut`. Clicks in the visually empty corners must not activate it.
+pub fn slant_hit_rects(x: i32, y: i32, w: i32, h: i32, cut: i32) -> Vec<(i32, i32, i32, i32)> {
+    let c = cut.min(w / 3).min(h / 3).max(0);
+    if c == 0 {
+        return vec![(x, y, w, h)];
+    }
+    let n = (c / 3).max(1);
+    let mut out = Vec::new();
+    for k in 0..n {
+        let (t0, t1) = (k * c / n, (k + 1) * c / n);
+        if t1 > t0 {
+            out.push((x, y + t0, w - c + t0, t1 - t0));
+            out.push((x + t1, y + h - c + t0, w - t1, t1 - t0));
+        }
+    }
+    out.push((x, y + c, w, h - 2 * c));
+    out
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 #[repr(u8)]
 pub enum NavGroup {
@@ -380,6 +400,31 @@ pub fn nav_scroll_max(layout: Layout, collapsed_groups: u8) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    fn in_rects(r: &[(i32, i32, i32, i32)], px: i32, py: i32) -> bool {
+        r.iter().any(|q| px >= q.0 && px < q.0 + q.2 && py >= q.1 && py < q.1 + q.3)
+    }
+
+    #[test]
+    fn slant_hit_rects_exclude_cut_corners_but_keep_body() {
+        let r = slant_hit_rects(100, 50, 200, 120, 14);
+        assert!(in_rects(&r, 200, 110));
+        assert!(in_rects(&r, 101, 51));
+        assert!(in_rects(&r, 298, 168));
+        assert!(!in_rects(&r, 299, 50));
+        assert!(!in_rects(&r, 100, 169));
+    }
+
+    #[test]
+    fn slant_hit_rects_stay_inside_panel_and_handle_zero_cut() {
+        for (w, h, c) in [(40, 20, 14), (200, 100, 0), (30, 30, 30)] {
+            for q in slant_hit_rects(10, 10, w, h, c) {
+                assert!(q.2 > 0 && q.3 > 0, "{q:?}");
+                assert!(q.0 >= 10 && q.1 >= 10 && q.0 + q.2 <= 10 + w && q.1 + q.3 <= 10 + h, "{q:?}");
+            }
+        }
+        assert_eq!(slant_hit_rects(1, 2, 30, 40, 0), vec![(1, 2, 30, 40)]);
+    }
+
     #[test]
     fn shelf_never_reserves_empty_slots() {
         for n in [1usize, 3, 4, 6, 8, 12] {

@@ -55,8 +55,13 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
     };
     dt(dc, CX + 16, y + 58, 400, 20, &detail, MUTE, F_SMALL, 4);
 
-    // Reisen is part of the main content, not just a tiny navigation icon.
+    // Reisen is the Overview centerpiece: crimson/violet wedges and a crescent frame her portrait.
+    poly(dc, &[(CX + CW - 190, y + 1), (CX + CW - 2, y + 1), (CX + CW - 2, y + 112), (CX + CW - 232, y + 112)], Some(HAIR_T), None);
+    accent_strip(dc, CX + CW - 226, y + 100, 150, 5, 12, HAIR_D);
+    accent_strip(dc, CX + CW - 70, y + 100, 46, 5, 12, VIOLET);
+    crescent(dc, CX + CW - 150, y + 28, 12, MOON, HAIR_T);
     draw_mascot(dc, CX + CW - 118, y + 3, 106);
+    hud_corners(dc, CX + 4, y + 4, CW - 8, 104, HAIR_D);
     if s.boosted {
         button(
             dc,
@@ -124,10 +129,18 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
             },
         ),
     ];
+    // Real percentages only; None leaves an empty meter for unavailable sources.
+    let pcts: [Option<f64>; 3] = [
+        if mem_ready { Some(s.ram_pct as f64) } else { None },
+        s.cpu.map(|c| c as f64),
+        s.commit.map(|(used, limit)| (used * 100.0 / limit.max(0.1)) as f64),
+    ];
     for (i, (label, value, sub)) in metrics.iter().enumerate() {
         let x = CX + i as i32 * 244;
-        card(dc, x, y, 228, 84);
-        dt(dc, x + 14, y + 8, 200, 18, label, MUTE, F_SMALL, 4);
+        layered_frame(dc, x, y, 228, 104, 10, pcts[i].is_some());
+        accent_strip(dc, x + 14, y + 12, 4, 12, 4, HAIR_D);
+        dt(dc, x + 28, y + 8, 186, 18, &label.to_uppercase(), MUTE, F_SMALL, 4);
+        hud_meter(dc, x + 14, y + 62, 200, pcts[i]);
         dt(
             dc,
             x + 14,
@@ -139,9 +152,9 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
             F_NUM,
             4,
         );
-        dt(dc, x + 14, y + 62, 200, 16, sub, MUTE, F_TINY, 4);
+        dt(dc, x + 14, y + 76, 200, 16, sub, MUTE, F_TINY, 4);
     }
-    y += 96;
+    y += 116;
 
     y = section(dc, y, "Monitoring sources");
     let sources = [
@@ -178,16 +191,9 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
     for (i, (label, value, good)) in sources.iter().enumerate() {
         let x = CX + i as i32 * 244;
         card(dc, x, y, 228, 54);
-        rrect(
-            dc,
-            x + 14,
-            y + 19,
-            10,
-            10,
-            5,
-            Some(if *good { OK } else { AMBER }),
-            None,
-        );
+        let tone = if *good { OK } else { AMBER };
+        accent_strip(dc, x + 2, y + 8, 3, 38, 0, tone);
+        poly(dc, &[(x + 19, y + 18), (x + 25, y + 24), (x + 19, y + 30), (x + 13, y + 24)], Some(tone), None);
         dt(dc, x + 32, y + 7, 180, 18, label, PLUM, F_SMALL, 4);
         dt(dc, x + 32, y + 28, 180, 16, value, MUTE, F_TINY, 4);
     }
@@ -391,14 +397,10 @@ fn launcher_rgb(source: &str) -> u32 {
 }
 
 unsafe fn library_tile(dc: HDC, g: &Game, index: usize, x: i32, y: i32, w: i32, h: i32, selected: bool) {
-    if selected {
-        rrect(dc, x, y, w, h, 10, Some(HAIR_T), Some(HAIR_D));
-        rrect(dc, x + 2, y + 2, w - 4, h - 4, 8, Some(CARD), Some(HAIR_D));
-    } else if hot(x, y, w, h) {
-        rrect(dc, x, y, w, h, 10, Some(HAIR_T), Some(LINE));
-    } else {
-        card(dc, x, y, w, h);
-    }
+    // Poster frame: crimson when selected, violet on hover, quiet otherwise.
+    let hovered = hot_slant(x, y, w, h, 14);
+    slant_panel(dc, x, y, w, h, 14, Some(if selected { HAIR_D } else if hovered { VIOLET } else { BORDER_SUBTLE }), None);
+    slant_panel(dc, x + 2, y + 2, w - 4, h - 4, 12, Some(CARD), None);
 
     let inset = 8;
     let cover_x = x + inset;
@@ -434,27 +436,33 @@ unsafe fn library_tile(dc: HDC, g: &Game, index: usize, x: i32, y: i32, w: i32, 
         );
     }
 
+    // The inner panel is CARD, so the cut corners reveal that same backing surface.
+    let frame = CARD;
+    poly(dc, &[(cover_x + cover_w - 14, cover_y), (cover_x + cover_w + 1, cover_y), (cover_x + cover_w + 1, cover_y + 15)], Some(frame), None);
+    poly(dc, &[(cover_x - 1, cover_y + cover_h - 15), (cover_x - 1, cover_y + cover_h + 1), (cover_x + 15, cover_y + cover_h + 1)], Some(frame), None);
     // Keep the close/remove affordance separate from the card's selection target.
-    let remove_x = cover_x + cover_w - 25;
-    let remove_y = cover_y + 3;
-    rrect(dc, remove_x, remove_y, 22, 22, 7, Some(BG), None);
+    let remove_x = cover_x + cover_w - 29;
+    let remove_y = cover_y + 5;
+    let remove_hovered = hot_slant(remove_x, remove_y, 22, 22, 6);
+    slant_panel(dc, remove_x, remove_y, 22, 22, 6, Some(BG), Some(if remove_hovered { HAIR_D } else { BORDER_SUBTLE }));
     dt(dc, remove_x, remove_y, 22, 22, "×", WHITE, F_MID, 5);
     let title_y = cover_y + cover_h + 7;
+    accent_strip(dc, x + 10, title_y - 5, 22, 2, 4, if selected { HAIR_D } else { VIOLET });
     dt(dc, x + 10, title_y, w - 20, 22, &g.display(), PLUM, F_BOLD, 4);
 
     let source = Launcher::from_source(&g.source);
     let source_label = source.label();
     let mut bx = x + 10;
     let badge_width = (source_label.chars().count() as i32 * 6 + 14).min(w - 30);
-    rrect(dc, bx, title_y + 27, badge_width, 18, 8, Some(launcher_rgb(&g.source)), None);
+    poly(dc, &[(bx + 5, title_y + 27), (bx + badge_width, title_y + 27), (bx + badge_width - 5, title_y + 45), (bx, title_y + 45)], Some(launcher_rgb(&g.source)), None);
     dt(dc, bx, title_y + 27, badge_width, 18, source_label, WHITE, F_TINY, 5);
     bx += badge_width + 6;
 
     if !g.auto && bx + 52 < x + w - 8 {
         badge(dc, bx, title_y + 27, "Auto off", AMBER);
     }
-    hit(x, y, w, h, Act::SelGame(id));
-    hit(remove_x, remove_y, 22, 22, Act::RemoveGame(index));
+    hit_slant(x, y, w, h, 14, Act::SelGame(id));
+    hit_slant(remove_x, remove_y, 22, 22, 6, Act::RemoveGame(index));
     // Register selection first, then the close button wins its overlapping hit region.
     let _ = selected;
 }
@@ -463,7 +471,9 @@ unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &St) -> 
     // Leave enough vertical room for wrapped names/descriptions at narrow widths.
     let h = 720;
     card(dc, x, y, w, h);
-    dt(dc, x + 16, y + 12, w - 88, 22, "GLOBAL OPTIONS", PLUM, F_BOLD, 4);
+    accent_strip(dc, x + 4, y + 10, 4, 24, 4, HAIR_D);
+    accent_strip(dc, x + w - 70, y + 8, 40, 3, 8, VIOLET);
+    dt(dc, x + 18, y + 12, w - 88, 22, "GLOBAL OPTIONS", PLUM, F_BOLD, 4);
     para(
         dc,
         x + 16,
@@ -489,7 +499,7 @@ unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &St) -> 
         F_SMALL,
         4,
     );
-    hit(x + 12, auto_y, w - 24, 64, Act::Auto);
+    hit_slant(x + 12, auto_y, w - 24, 64, 8, Act::Auto);
 
     let detect_y = auto_y + 76;
     dt(dc, x + 16, detect_y, w - 32, 18, "DETECT WHEN", MUTE, F_TINY, 4);
@@ -539,7 +549,7 @@ unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &St) -> 
             MUTE,
             F_TINY,
         );
-        hit(x + 10, row_y, w - 20, ROW_H, Act::Opt(opt_id));
+        hit_slant(x + 10, row_y, w - 20, ROW_H, 7, Act::Opt(opt_id));
         row_y += ROW_H + 4;
     }
 
@@ -560,8 +570,9 @@ unsafe fn draw_selected_game_panel(dc: HDC, x: i32, y: i32, w: i32, g: &Game, in
     let stacked = w < 500;
     let compact_actions = w < 300;
     let h = if compact_actions { 410 } else if stacked { 350 } else { 286 };
-    card(dc, x, y, w, h);
-    dt(dc, x + 16, y + 10, w - 32, 24, &g.display(), PLUM, F_BOLD, 4);
+    layered_frame(dc, x, y, w, h, 12, true);
+    accent_strip(dc, x + 6, y + 12, 4, 34, 4, HAIR_D);
+    dt(dc, x + 18, y + 10, w - 36, 24, &g.display(), PLUM, F_BOLD, 4);
     dt(
         dc,
         x + 16,
@@ -697,7 +708,8 @@ pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
     let add_w = if gw >= 700 { 132 } else { 112 };
     let add_x = gx + gw - add_w - 14;
     let title_w = (add_x - gx - 28).max(120);
-    card(dc, gx, y, gw, hero_h);
+    layered_frame(dc, gx, y, gw, hero_h, 12, false);
+    accent_strip(dc, gx + 6, y + 10, 4, hero_h - 20, 4, HAIR_D);
     dt(
         dc,
         gx + 16,
@@ -721,7 +733,9 @@ pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
 
     let mut right_y = y;
     let shelf_header = gamegrid::shelf_header_for(right_x, right_y, right_w, right_w >= 240);
-    dt(dc, right_x, right_y, right_w - 82, 28, "My Games", PLUM, F_MID, 4);
+    accent_strip(dc, right_x, right_y + 5, 5, 18, 4, HAIR_D);
+    accent_strip(dc, right_x + 12, right_y + 5, 3, 18, 4, VIOLET);
+    dt(dc, right_x + 26, right_y, right_w - 108, 28, "MY GAMES", PLUM, F_MID, 4);
     button(dc, shelf_header.previous.x, shelf_header.previous.y, shelf_header.previous.w, shelf_header.previous.h, "‹", K::Soft, Act::LibraryMove(-1));
     button(dc, shelf_header.next.x, shelf_header.next.y, shelf_header.next.w, shelf_header.next.h, "›", K::Soft, Act::LibraryMove(1));
     dt(
