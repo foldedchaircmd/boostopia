@@ -377,7 +377,7 @@ pub unsafe fn draw_mascot(dc: HDC, x: i32, y: i32, size: i32) {
         d(rx(x)),
         d(y),
         icon,
-        d(rw(size)),
+        d(size),
         d(size),
         0,
         0,
