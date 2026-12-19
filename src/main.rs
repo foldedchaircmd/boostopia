@@ -22,7 +22,7 @@ use boostopia::core::pulse::{Extras, HardwareFacts, Provenance, VolumeFacts};
 use boostopia::core::collect::ReadStatus;
 use boostopia::core::metric::MetricId;
 use boostopia::core::profiles::{self, Game};
-use boostopia::core::restore::{self, HoldObservation, ProcessLiveness, RestoreHold};
+use boostopia::core::restore::{self, ProcessLiveness, RestoreHold};
 use boostopia::core::shell;
 use exec::{Cmd, TWEAKS};
 use std::{fs, mem, ptr};
