@@ -142,3 +142,44 @@ After pinned CI and Windows cross-build pass, test the status message on a real 
 - Artifact: [boostopia-windows-x64-gnullvm](https://github.com/foldedchaircmd/boostopia/actions/runs/50427372262/artifacts/17284715448) (artifact ID `17284715448`, 542,481 bytes, expires `2027-01-02T01:47:45Z`).
 - Artifact manifest SHA-256: `BUILD_INFO.txt` = `a968908956ba34d74214d90cc2e9fb0c5ff73c1a033e5e5b524d36cf2f25f2b5`; `IMPORTS.txt` = `af72453e716b43a5381dd75bf89346d2ff7f9fba16ce477402daadb828275e80`; `boostopia.exe` = `7aad6d04fd23bde9e3b9c167e750a54668ac43b7e015fd5f01aaa7cd68992762`.
 - Result: **pinned Linux-host library tests and Windows cross-build/package verification passed**. This is not a native Windows execution test. Actual app launch, PDH collection, Auto-Clean status behaviour, and runtime effects remain unverified on Windows hardware.
+
+---
+
+# Session 5 — Native Windows runtime validation (status: BLOCKED, static review only)
+
+## Environment (observed)
+Linux x86_64 sandbox, no display, no Windows. Checkout fast-forwarded `62c82a1` -> `c684858` (clean tree; earlier uncommitted copy of the same patch kept in `git stash`, not needed). Binary SHA-256 `7aad6d04...2762` was NOT checked (artifact needs GitHub auth). **No native runtime test was performed.** Every runtime item below is BLOCKED / NOT TESTED.
+
+| Area | Result |
+|---|---|
+| A. Startup, rendering, navigation, responsiveness | BLOCKED |
+| B. Live Session readings, `Why n/a`, zero values, expiry | BLOCKED |
+| C. Auto-Clean Gentle | BLOCKED |
+| D. Auto-Clean Gamer (in-game-only gate, in-game sensors) | BLOCKED |
+| E. Master switch off, persistence after restart, no unexpected cleanup | BLOCKED |
+
+## Source analysis (NOT observations)
+- Tick order is correct: `mem_status`/`perf_info`/`mem_lists` (main.rs ~305-313) run before `autoclean::evaluate` (~337), so the first sample is not missing data merely because of ordering. Lists are read whenever Auto-Clean is enabled.
+- `Act::AcPreset` resets `s.acs` to default, so right after choosing a preset the line shows "Armed - waiting for the first reading." until the next tick. Expected.
+- `evaluate` is only called while enabled, so `acs.phase/missing` go stale while Off; `status_line` checks `cfg.enabled` first (shows Off), but on re-enable the previous phase can show for one tick. Cosmetic.
+- Game-exit evaluation (main.rs ~241) calls `evaluate` outside the tick with `gaming=false`; it can briefly overwrite `phase`. Cosmetic, pre-existing path.
+- Gamer outside a game: the in-game-only gate runs before the sensor check, so no sensor warning is shown (also unit-tested).
+- Settings persistence is unchanged by Session 4 (`Phase`/`missing` are runtime-only and not saved).
+- RISK 1 (unverified): the status text is drawn single-line with end-ellipsis in a 716 px design-width box (`dt`, flags 0x20|0x8000). The longest new message ("Armed - waiting for sustained pressure: ... (needs 30 s). Also waiting for sensor data: Commit charge.") is ~137 chars vs ~118 for the existing Off text, so the "Also waiting..." tail may be truncated. Needs visual confirmation; no code change made.
+- RISK 2 (unverified): standby/free come only from `NtQuerySystemInformation(80)` (`win.rs mem_lists`). If that call fails on a given Windows setup (e.g. not elevated), Gamer would show "Waiting for sensor data: Standby cache and free memory" permanently while the other triggers keep working. That would be correct reporting, but check whether it happens in normal use.
+
+## Manual QA checklist (do in order; do NOT use Run now, do NOT create memory pressure)
+1. Download artifact `boostopia-windows-x64-gnullvm` from run 50427372262; run `Get-FileHash boostopia.exe -Algorithm SHA256`; expect `7aad6d04...2762`. Note Windows version and whether you run it elevated.
+2. Launch; confirm window renders, every sidebar page opens, UI stays responsive for 1 minute.
+3. Live Session (start a game or session): CPU, RAM, commit show numbers; disk/GPU show numbers or a `Why n/a` reason; no `0` shown where a value is unavailable; note any `Why n/a` text exactly.
+4. Auto-Clean page, master switch OFF: status starts with "Off."; wait 2 minutes; confirm no cleanup entry in history.
+5. Click Gentle: expect briefly "Armed - waiting for the first reading.", then either "Armed - all enabled pressure triggers have data and are quiet." or "Waiting for sensor data: ...". Screenshot it. Confirm Standby trigger is off (no standby text).
+6. If any "Waiting for sensor data" appears, record which names and for how long.
+7. Click Gamer with no game running: expect "Armed - only runs while a game is active." even if sensors are missing.
+8. Start a game with Gamer active: record status each ~30 s (quiet, sensor wait, sustained pressure, cooldown, or paused). Note if the line is cut off with "..." (RISK 1) and whether Standby/Free are ever reported missing (RISK 2).
+9. Exit the game; confirm no unexpected cleanup beyond configured game-exit behavior, and check the history list.
+10. Choose a preset, close Boostopia, reopen: confirm preset/thresholds persisted and the status line is sensible.
+11. Report PASS/FAIL per step with screenshots and `Why n/a` / status texts.
+
+## Code changes this session
+None. No defect was confirmed by evidence, so nothing speculative was changed.
