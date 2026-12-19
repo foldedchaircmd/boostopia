@@ -6,13 +6,13 @@ Purpose: Current implementation handoff. This file is a snapshot; fetch the live
 
 - Repository: https://github.com/foldedchaircmd/boostopia
 - Working branch: `session2-provenance`
-- Latest source implementation commit: `ccba8c163674e565c5e67e8619fcfe11a24fb015`
+- Latest source implementation commit: `a7999b651207e6d367848b9344c8d241699511ae`
 - Latest branch tip after handoff/config update: read the live branch head before editing.
 - Main HEAD: `f810f9b5e784d7ef2541d8c951dfbaf08398ff34` (untouched)
 - Cargo package version: 1.0.0.
 - Latest UI milestone: Session 11.2 continuation — responsive shell foundation, Game Library multi-column shelf and bunny navigation accent.
-- Latest verified CI run: #50449493598 — SUCCESS.
-- Linux library test baseline: 180 passed (was 178 before the new responsive geometry tests).
+- Latest verified CI run: see current workflow for source commit `a7999b651207e6d367848b9344c8d241699511ae` (pending at handoff update).
+- Linux library test baseline: 184 expected (180 after responsive-shell tests, +3 shelf tests, +1 final-page navigation test).
 - Native Windows visual QA: NOT YET DONE.
 
 Boostopia is a native Rust/Win32/GDI Windows x64 gaming optimization utility. Keep it native, local-first and lightweight. A successful Linux-hosted Windows cross-build does not prove native rendering.
@@ -32,23 +32,24 @@ Fetch the live `session2-provenance` HEAD before modifying anything. Read this f
 
 ---
 
-## Latest update — responsive shell and bunny navigation
+## Latest update — Game Library toolbar, shelf sizing, and final-page navigation
 
-Implementation commit: `ccba8c163674e565c5e67e8619fcfe11a24fb015`.
+Implementation commits: `ccba8c163674e565c5e67e8619fcfe11a24fb015`, `98d6a96eea60b9341149e0110de9bf84daba85bd`, `a933c6d0534dc0ab034db392c3cb363371a07b96`, and `a7999b651207e6d367848b9344c8d241699511ae`.
 
 - Full content width is no longer capped at 1080px.
 - Added Compact / Standard / Wide / UltraWide breakpoints and reusable responsive column geometry.
 - Older pages still use a centered compatibility canvas; do not claim every page has completed responsive reflow.
-- Game Library uses the full responsive content width and displays up to 8 covers depending on viewport class.
+- Game Library uses the full responsive content width, sizes cover cards according to the actual game count, centers short rows, and displays up to 8 cards based on viewport class.
 - Navigation semantic icons use a shared subtle bunny-ear motif.
-- Tests: 180 passed, 0 failed; Windows type-check and release packaging passed.
+- Tests: 184 expected after latest shelf/paging tests. Source commit `a933c6d` previously passed Windows cross-build; current latest source requires CI rerun.
 - Native fullscreen, DPI, icon and layout review still requires the user to run the build and share screenshots.
 
 Next steps:
-1. Run the artifact natively and check the six requested sizes and DPI matrix.
-2. Migrate Overview, Live Session, Diagnostics and Black Box from the compatibility canvas to width-aware layouts.
-3. Implement local Steam/Epic artwork discovery and WIC PNG/JPEG decoding only after reviewing existing manifest/profile matching and GDI/COM lifetime behavior.
-4. Keep work on `session2-provenance`; `main` is not a target.
+1. Verify CI for `a7999b651207e6d367848b9344c8d241699511ae`.
+2. Run the latest artifact natively; check 920x640, 1024x700, 1240x720, 1440x900, 1920x1080 and 2560x1440 where available.
+3. Implement local Steam/Epic artwork discovery and WIC PNG/JPEG decoding after reviewing manifest/profile matching and GDI/COM lifetime behavior.
+4. Migrate Overview, Live Session, Diagnostics and Black Box from the compatibility canvas to width-aware layouts.
+5. Keep work on `session2-provenance`; `main` is not a target.
 
 ## 1. User intent, product direction and working arrangement
 
@@ -567,3 +568,11 @@ Main must remain unchanged.
 2. Artwork: Steam appid -> local librarycache images; then WIC decode (PNG/JPEG) with decode-once cache. Offline only.
 3. Compact-window (920x700) optimization panel spacing/scroll; verify the Game Library title clipping natively.
 4. Icon family refinement, Reisen placement cleanup, then Overview redesign.
+
+
+## Session 11.3 — shelf sizing and navigation completion
+- Claude commits: `98d6a96eea60b9341149e0110de9bf84daba85bd` (compact toolbar/no duplicate page title), `a933c6d0534dc0ab034db392c3cb363371a07b96` (count-based 165–250px centered cards and slot-based paging), `6b3e26c17fbacb6e9883bf46866497428daa645f` (handoff; accidentally tracked local Cargo target cache).
+- Cleanup commit `aba2f474f4e4a22cbf530ca88e46c404464b350b` removed all 551 target-cache entries (~113.6 MB) and added a root `.gitignore` entry for `/target/`. Main remains unchanged.
+- ChatGPT follow-up source commit: `a7999b651207e6d367848b9344c8d241699511ae`; final partial shelf pages are centered using actual remaining item count, and navigation advances between non-overlapping page boundaries. Added one test for 9/12-game partial-page behavior, stale offsets and empty libraries.
+- Expected test baseline is now 184. Latest Windows artifact from pre-follow-up shelf source is not proof for this final change; wait for the new workflow.
+- Not done: Steam/Epic artwork discovery, PNG/JPEG WIC, icon refinement beyond current bunny accent, compact-panel fixes and Overview redesign.
