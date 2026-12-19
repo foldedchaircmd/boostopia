@@ -236,3 +236,14 @@ After CI and native Restore validation pass, proceed with the first small Game L
 - Follow-up refinement: [`ca09ee9`](https://github.com/foldedchaircmd/boostopia/commit/ca09ee99797e546fb959bb0dc9810019c8823b8f) — manual Boost now releases the hold only if it targets the exact held process; boosting a different process preserves the original hold.
 - Final branch head at handoff update: `ca09ee99797e546fb959bb0dc9810019c8823b8f`; branch remains 9 commits ahead of `main`, 0 behind. `main` was not modified.
 - Validation remains pending for this final head: run `cargo test --lib --locked --target x86_64-unknown-linux-gnu` with Rust 1.100.1 (expected 161), then the `windows-build` workflow on `session2-provenance`. Native regression test remains pending on Windows.
+
+
+## Session 7 CI verification (passed)
+- Workflow: [windows-build run #33](https://github.com/foldedchaircmd/boostopia/actions/runs/50432310868), manually dispatched against `session2-provenance`.
+- Tested code + handoff commit: `12df31fefcd22758d84da8fb3d80b5bcc9675fce`.
+- Library tests: **161 passed, 0 failed**, pinned `rustc 1.100.1 (20ddd0171)` and `cargo 1.100.1 (3acc79c0c)`, command `cargo test --lib --locked --target x86_64-unknown-linux-gnu`. Workflow logged "All 161 expected library tests passed."
+- Windows cross-build: success for `x86_64-pc-windows-gnullvm`; Windows cargo check, release build, PE inspection/package and artifact upload all succeeded.
+- Artifact: [boostopia-windows-x64-gnullvm](https://github.com/foldedchaircmd/boostopia/actions/runs/50432310868/artifacts/17287270603), artifact ID `17287270603`, 542,738 bytes, expires `2027-01-02T02:34:39Z`.
+- Executable SHA-256: `d56ea635e3af9d46d5d10aa6ab8295e7e38ea7f830089ac1c446560786807b98`. Artifact package digest: `fb3e0c47f060a2da024c8c6d59340332a69e9c63fe2068567885f614415a36b5`.
+- PE architecture: PE32+ AMD64. **This is still a Linux-hosted cross-build, not native Windows runtime verification.** Native Restore behavior remains to be tested manually on Windows.
+- Native test checklist: with global and per-game Auto-Boost both enabled, start a listed game, press Restore, confirm it remains unboosted for the rest of that process; close and relaunch the game, confirm Auto-Boost works again. Then test manual Boost now during the held process and confirm it overrides the hold.
