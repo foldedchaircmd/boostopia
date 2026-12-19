@@ -561,3 +561,9 @@ Development branch:
 https://github.com/foldedchaircmd/boostopia/tree/session2-provenance
 
 Main must remain unchanged.
+
+## Next (after 11.3 partial, base a933c6d + handoff commit)
+1. Run the Windows build workflow first; fix any compile error in src/pages_a.rs (shelf_for wiring, toolbar).
+2. Artwork: Steam appid -> local librarycache images; then WIC decode (PNG/JPEG) with decode-once cache. Offline only.
+3. Compact-window (920x700) optimization panel spacing/scroll; verify the Game Library title clipping natively.
+4. Icon family refinement, Reisen placement cleanup, then Overview redesign.

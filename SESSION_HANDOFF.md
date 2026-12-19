@@ -664,3 +664,9 @@ Do not claim native visual acceptance until screenshots from the actual Windows 
 - Existing semantic rail glyphs now have a shared bunny-ear motif; a full individually redrawn icon family may still be refined after visual review.
 - Next: review native screenshots, then migrate Overview/Live Session/Diagnostics/Black Box to the fluid layout engine. After that, implement local launcher artwork discovery and WIC decoding with careful GDI/COM lifetime handling.
 
+
+## Session 11.3 (partial)
+- 98d6a96: Game Library duplicate in-page title and large mascot removed; compact toolbar (count, hint, Add game). Underlying clipping cause NOT reproduced or verified.
+- a933c6d: `shell::shelf_for` sizes shelf cards by actual game count (165-250px, centered, paged by slots). Files: src/core/shell.rs, src/pages_a.rs, tools/toolchain.env.
+- Tests: 183 passed on Linux (`EXPECTED_LIB_TESTS=183`). Windows cross-build/CI NOT run; native visual QA NOT done; pages_a.rs changes are uncompiled on Windows.
+- Not done: Steam/Epic local artwork, WIC PNG/JPEG, icon refinement, compact-window fixes, Overview redesign. Artwork today: BMP only, monogram fallback.
