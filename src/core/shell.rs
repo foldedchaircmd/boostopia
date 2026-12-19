@@ -4,15 +4,15 @@
 pub const NAV_WIDTH: i32 = 224;
 pub const BASE_CONTENT_X: i32 = NAV_WIDTH + 16;
 pub const BASE_CONTENT_W: i32 = 900;
-pub const HEADER_H: i32 = 56;
+pub const HEADER_H: i32 = 52;
 pub const CONTENT_TOP: i32 = 72;
 pub const MIN_CLIENT_W: i32 = 780;
 pub const MIN_CLIENT_H: i32 = 500;
-pub const NAV_TOP: i32 = 88;
+pub const NAV_TOP: i32 = 56;
 pub const NAV_FOOTER_H: i32 = 72;
-pub const NAV_ITEM_H: i32 = 36;
+pub const NAV_ITEM_H: i32 = 42;
 pub const NAV_GROUP_H: i32 = 18;
-pub const NAV_GAP_H: i32 = 4;
+pub const NAV_GAP_H: i32 = 6;
 
 /// Viewport classes are based on logical client width (96-DPI units), not physical pixels.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -38,10 +38,10 @@ impl WidthClass {
 
     pub const fn content_gutter(self) -> i32 {
         match self {
-            Self::Compact => 10,
-            Self::Standard => 14,
-            Self::Wide => 18,
-            Self::UltraWide => 22,
+            Self::Compact => 16,
+            Self::Standard => 20,
+            Self::Wide => 24,
+            Self::UltraWide => 30,
         }
     }
 
@@ -311,39 +311,44 @@ pub struct Layout {
     pub footer_y: i32,
     pub nav_top: i32,
     pub nav_bottom: i32,
+    pub nav_columns: usize,
+    pub nav_rows: usize,
 }
 
 impl Layout {
-    pub fn new(client_w: i32, client_h: i32, _force_compact: bool) -> Self {
+    pub fn new(client_w: i32, client_h: i32, force_compact: bool) -> Self {
         let client_w = client_w.max(1);
         let client_h = client_h.max(1);
         let breakpoint = WidthClass::from_width(client_w);
 
-        // Keep navigation compact; the diagonal is a subtle transition, not a second empty column.
-        let compact_nav = client_w < 1120 || _force_compact;
-        let sidebar_w = ((client_w * 15) / 100).clamp(192, 260);
-        let diagonal_extra = ((client_w * 10) / 1000).clamp(10, 18);
+        // A horizontal console rail replaces the sidebar. Narrow windows use icon-led
+        // compact tabs; normal widths wrap labeled destinations into two rows.
+        let compact_nav = force_compact || client_w < 900;
+        let nav_columns = if compact_nav || client_w >= 1560 { NAV_ITEMS.len() } else { 6 };
+        let nav_rows = (NAV_ITEMS.len() + nav_columns - 1) / nav_columns;
         let gutter = breakpoint.content_gutter();
-        let content_x = sidebar_w + diagonal_extra + gutter;
-        let content_w = (client_w - content_x - gutter).max(1);
+        let content_x = gutter;
+        let content_w = (client_w - gutter * 2).max(1);
 
-        // Fixed-coordinate pages are kept at a readable size and centered within the fluid
-        // content region. Game Library and future migrated pages use content_x/content_w.
+        // Compatibility canvas for older pages, now centred in the full-width workspace.
         let legacy_w = content_w.min(breakpoint.legacy_max_width()).max(1);
         let legacy_x = content_x + (content_w - legacy_w) / 2;
 
-        let footer_y = (client_h - NAV_FOOTER_H).max(HEADER_H);
-        let content_bottom = (footer_y - 10).max(CONTENT_TOP);
         let nav_top = NAV_TOP;
-        let nav_bottom = (footer_y - 8).max(nav_top);
+        let nav_bottom = nav_top
+            + nav_rows as i32 * NAV_ITEM_H
+            + nav_rows.saturating_sub(1) as i32 * NAV_GAP_H;
+        let content_y = nav_bottom + 12;
+        let footer_y = (client_h - NAV_FOOTER_H).max(content_y + 100);
+        let content_bottom = (footer_y - 10).max(content_y);
         Self {
             client_w,
             client_h,
-            sidebar_w,
-            diagonal_extra,
+            sidebar_w: 0,
+            diagonal_extra: 0,
             compact_nav,
             content_x,
-            content_y: CONTENT_TOP,
+            content_y,
             content_w,
             content_bottom,
             legacy_x,
@@ -352,6 +357,8 @@ impl Layout {
             footer_y,
             nav_top,
             nav_bottom,
+            nav_columns,
+            nav_rows,
         }
     }
 
@@ -396,8 +403,8 @@ pub fn nav_height(collapsed_groups: u8, _compact: bool) -> i32 {
     height
 }
 
-pub fn nav_scroll_max(layout: Layout, collapsed_groups: u8) -> i32 {
-    (layout.nav_top + nav_height(collapsed_groups, layout.compact_nav) - layout.nav_bottom).max(0)
+pub fn nav_scroll_max(_layout: Layout, _collapsed_groups: u8) -> i32 {
+    0
 }
 
 
@@ -535,10 +542,10 @@ mod tests {
         ] {
             let layout = Layout::new(w, h, false);
             let gutter = layout.breakpoint.content_gutter();
-            assert_eq!(layout.sidebar_w, ((w * 15) / 100).clamp(192, 260));
-            assert_eq!(layout.diagonal_extra, ((w * 10) / 1000).clamp(10, 18));
-            assert_eq!(layout.content_x, layout.sidebar_w + layout.diagonal_extra + gutter);
-            assert_eq!(layout.content_w, (w - layout.content_x - gutter).max(1));
+            assert_eq!(layout.sidebar_w, 0);
+            assert_eq!(layout.diagonal_extra, 0);
+            assert_eq!(layout.content_x, gutter);
+            assert_eq!(layout.content_w, (w - gutter * 2).max(1));
             assert!(layout.content_w > 0);
             assert!(layout.content_x + layout.content_w <= w - gutter);
             assert!(layout.content_y <= layout.content_bottom);
@@ -552,14 +559,33 @@ mod tests {
     }
 
     #[test]
-    fn sidebar_and_workspace_stay_visually_connected_at_all_target_widths() {
-        for w in [780, 920, 1024, 1280, 1650, 1920, 2560] {
+    fn console_workspace_is_full_width_and_has_no_sidebar() {
+        for w in [780, 920, 1024, 1280, 1440, 1650, 1920, 2560] {
             let layout = Layout::new(w, 900, false);
             let gutter = layout.breakpoint.content_gutter();
-            assert!(layout.sidebar_w >= 192 && layout.sidebar_w <= 260, "{w}");
-            assert!(layout.diagonal_extra <= 18, "{w}");
-            assert_eq!(layout.content_x - (layout.sidebar_w + layout.diagonal_extra), gutter, "{w}");
-            assert!(layout.content_w >= w - 340, "{w}: {}", layout.content_w);
+            assert_eq!(layout.sidebar_w, 0, "{w}");
+            assert_eq!(layout.diagonal_extra, 0, "{w}");
+            assert_eq!(layout.content_x, gutter, "{w}");
+            assert!(layout.content_w >= w - 60, "{w}: {}", layout.content_w);
+            assert!(layout.content_y > layout.nav_bottom, "{w}");
+            assert!(layout.content_bottom < layout.footer_y, "{w}");
+        }
+    }
+
+    #[test]
+    fn horizontal_tabs_fit_all_destinations_at_supported_widths() {
+        for w in [780, 920, 1024, 1280, 1440, 1560, 1920, 2560] {
+            let layout = Layout::new(w, 900, false);
+            let cell = (w - 40 - NAV_GAP_H * (layout.nav_columns as i32 - 1))
+                / layout.nav_columns as i32;
+            assert!(cell >= 50, "tab width {cell} at {w}");
+            assert_eq!(layout.nav_rows, (NAV_ITEMS.len() + layout.nav_columns - 1) / layout.nav_columns);
+            assert_eq!(
+                layout.nav_bottom,
+                layout.nav_top + layout.nav_rows as i32 * NAV_ITEM_H
+                    + layout.nav_rows.saturating_sub(1) as i32 * NAV_GAP_H
+            );
+            assert!(layout.nav_bottom < layout.footer_y, "{w}");
         }
     }
 
@@ -574,7 +600,7 @@ mod tests {
             (2560, 1440),
         ] {
             let layout = Layout::new(w, h, false);
-            let rect = layout.content_rect(BASE_CONTENT_X + 20, CONTENT_TOP + 30, 120, 32);
+            let rect = layout.content_rect(BASE_CONTENT_X + 20, layout.content_y + 30, 120, 32);
             let center = (rect.0 + rect.2 / 2, rect.1 + rect.3 / 2);
             assert!(layout.contains_content_point(rect, center.0, center.1));
             assert!(!layout.contains_content_point(rect, rect.0 + rect.2, center.1));
@@ -622,24 +648,13 @@ mod tests {
     }
 
     #[test]
-    fn sidebar_scroll_range_keeps_navigation_above_the_pinned_footer() {
-        for (w, h) in [
-            (920, 640),
-            (1024, 700),
-            (1240, 720),
-            (1440, 900),
-            (1920, 1080),
-            (2560, 1440),
-        ] {
+    fn horizontal_navigation_does_not_need_a_vertical_scroll_range() {
+        for (w, h) in [(780, 500), (920, 640), (1280, 720), (1920, 1080)] {
             let layout = Layout::new(w, h, false);
-            let max = nav_scroll_max(layout, 0);
-            let last_content_edge = layout.nav_top + nav_height(0, layout.compact_nav) - max;
-            assert!(last_content_edge <= layout.nav_bottom);
-            assert!(layout.nav_bottom < layout.footer_y);
-            assert_eq!(
-                max,
-                (layout.nav_top + nav_height(0, layout.compact_nav) - layout.nav_bottom).max(0)
-            );
+            assert_eq!(nav_scroll_max(layout, 0), 0);
+            assert!(layout.nav_top >= HEADER_H);
+            assert!(layout.nav_bottom < layout.content_y);
+            assert!(layout.content_y < layout.footer_y);
         }
     }
 }

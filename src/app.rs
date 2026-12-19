@@ -136,7 +136,7 @@ impl St {
     pub fn new() -> St {
         St {
             hwnd: 0, dpi: 96, sys_dpi: 96, fonts: [0; 8], icon: 0, brand_icon: 0, page: 0, scroll: [0; 12], content_h: 0, hits: vec![], clip: None,
-            layout: Layout::new(W, H, false), content_transform: false, nav_scroll: 0, nav_collapsed: 0, nav_compact_user: true, fullscreen: None, placement_show_cmd: 1,
+            layout: Layout::new(W, H, false), content_transform: false, nav_scroll: 0, nav_collapsed: 0, nav_compact_user: false, fullscreen: None, placement_show_cmd: 1,
             mx: -1000, my: -1000, hot: -1, tracking: false, kv: Kv::default(), opts: [false; 11], cfg: [0, 0, 0, 1], theme_mode: 2, accent: 6, custom_accent: 0x00CC66CC, density: 0, reduced_motion: false, system_dark: false,
             resolved_theme: boostopia::core::theme::tokens(boostopia::core::theme::Mode::FollowSystem, boostopia::core::theme::Accent::Reisen, 0x00CC66CC, false),
             tick: 0, last_sys: None, cpu: None, ram_total: 0.0, ram_used: 0.0, ram_pct: 0, avail_mb: None, mem_raw: None, commit_raw: None, lists_ms: None, gdrive: None,

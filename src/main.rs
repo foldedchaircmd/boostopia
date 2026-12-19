@@ -1291,7 +1291,7 @@ fn load_settings() {
     s.density = s.kv.u32_or("density", 0).min(1) as usize;
     s.reduced_motion = s.kv.bool_or("reduced_motion", false);
     s.nav_collapsed = (s.kv.u32_or("nav_collapsed", 0) as u8) & 0x3f;
-    s.nav_compact_user = s.kv.bool_or("nav_compact", true);
+    s.nav_compact_user = s.kv.bool_or("nav_compact", false);
     s.system_dark = system_dark();
     let kv = s.kv.clone();
     s.ac = Cfg::from_lookup(|k| kv.get(k).map(|v| v.to_string()));

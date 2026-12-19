@@ -698,112 +698,101 @@ pub unsafe fn draw_all(dc: HDC) {
     let l = s.layout;
     fillr(dc, 0, 0, l.client_w, l.client_h, BG);
 
-    // Fourth wireframe translation: a broad left navigation wedge with a crisp open workspace.
-    let sw = l.sidebar_w;
-    let wedge_bottom = sw + l.diagonal_extra;
-    poly(dc, &[(0, 0), (sw, 0), (wedge_bottom, l.footer_y), (0, l.footer_y)], Some(SURFACE_ALT), None);
-    poly(dc, &[(0, 0), (sw, 0), (sw - 18, 76), (0, 76)], Some(HAIR_D), None);
+    // Top chrome: app identity and current destination, no redundant sidebar.
+    fillr(dc, 0, 0, l.client_w, 52, CARD);
+    fillr(dc, 0, 51, l.client_w, 1, BORDER_SUBTLE);
     if s.brand_icon != 0 {
-        DrawIconEx(dc, d(13), d(13), s.brand_icon, d(48), d(48), 0, 0, 3);
+        DrawIconEx(dc, d(16), d(5), s.brand_icon, d(40), d(40), 0, 0, 3);
     } else {
-        crescent(dc, 38, 38, 19, MOON, HAIR_D);
+        crescent(dc, 36, 25, 16, MOON, CARD);
     }
-    dt(dc, 70, 11, (sw - 82).max(120), 30, "BOOSTOPIA", WHITE, F_TITLE, 4);
-    dt(dc, 72, 42, (sw - 84).max(110), 16, "LUNAR PERFORMANCE", WHITE, F_TINY, 4);
-
-    // The content field begins beyond the widest part of the diagonal, never beneath it.
-    fillr(dc, l.content_x, 0, l.client_w - l.content_x, HEAD, CARD);
-    fillr(dc, l.content_x, HEAD - 1, l.client_w - l.content_x, 1, BORDER_SUBTLE);
+    dt(dc, 66, 6, 142, 24, "BOOSTOPIA", WHITE, F_TITLE, 4);
+    dt(dc, 68, 29, 140, 14, "LUNAR PERFORMANCE", MUTE, F_TINY, 4);
     let page_title = if s.welcome {
         "Welcome to Boostopia"
     } else {
         shell::nav_item_for_page(s.page).map(|item| item.label).unwrap_or("Overview")
     };
-    let now = windows_sys::Win32::System::SystemInformation::GetTickCount64();
-    let msg_on = now < s.msg_until;
-    let subtitle = if msg_on {
+    let subtitle = if windows_sys::Win32::System::SystemInformation::GetTickCount64() < s.msg_until {
         s.msg.clone()
     } else if s.boosted {
         format!("LIVE SESSION  ·  {}  ·  CPU {}  ·  RAM {}", s.gname, s.cpu_txt(), s.ram_txt())
     } else {
         match s.page {
             0 => "System overview and optimization status".to_string(),
-            1 => "Your installed games and per-game optimization profiles".to_string(),
+            1 => "Your games, artwork and per-game profiles".to_string(),
             2 => "Live performance telemetry and session markers".to_string(),
-            3 => "Review cleanup operations and their impact".to_string(),
-            4 => "Review available system tweaks and safeguards".to_string(),
+            3 => "Cleanup tools and reversible maintenance".to_string(),
+            4 => "System tweaks with exact undo".to_string(),
             5 => "Manage applications that start with Windows".to_string(),
             6 => "Crash evidence and diagnostic findings".to_string(),
             7 => "Hardware inventory and system information".to_string(),
-            8 => "A record of changes and restoration history".to_string(),
-            9 => "Application behavior and safety preferences".to_string(),
+            8 => "Restoration history and safety tools".to_string(),
+            9 => "Application behavior and preferences".to_string(),
             10 => "Themes, density and visual preferences".to_string(),
-            _ => "Set up your local gaming optimization workspace".to_string(),
+            _ => "Set up your local gaming workspace".to_string(),
         }
     };
-    let title_x = l.content_x;
-    let subtitle_w = if s.boosted {
-        l.client_w - title_x - 430
-    } else {
-        l.client_w - title_x - 190
-    };
-    dt(dc, title_x, 6, 460, 27, &page_title.to_uppercase(), PLUM, F_TITLE, 4);
-    dt(dc, title_x, 32, subtitle_w.max(100), 17, &subtitle, MUTE, F_SMALL, 4);
+    fillr(dc, 224, 12, 1, 28, BORDER_SUBTLE);
+    dt(dc, 246, 5, (l.client_w - 266).max(180), 25, &page_title.to_uppercase(), PLUM, F_TITLE, 4);
+    dt(dc, 246, 29, (l.client_w - 266).max(180), 16, &subtitle, MUTE, F_SMALL, 4);
 
-    // Session actions are consolidated in the persistent bottom dock.
-
-
-    // Labeled navigation follows the broad, editorial side-panel layout.
-    let nav_max = shell::nav_scroll_max(l, 0);
-    s.nav_scroll = s.nav_scroll.clamp(0, nav_max);
+    // Horizontal console navigation. Every destination remains one click away.
+    let nav_gap = shell::NAV_GAP_H;
+    let columns = l.nav_columns.max(1);
+    let slot_w = ((l.client_w - 40 - nav_gap * (columns as i32 - 1)) / columns as i32).max(1);
     let nav_saved = SaveDC(dc);
     if nav_saved == 0 { return; }
-    IntersectClipRect(dc, d(0), d(l.nav_top), d(l.sidebar_w), d(l.nav_bottom));
+    IntersectClipRect(dc, d(0), d(l.nav_top), d(l.client_w), d(l.nav_bottom));
     s.clip = Some((l.nav_top, l.nav_bottom));
-    let mut y = l.nav_top - s.nav_scroll;
-    let mut group_index = 0u8;
-    for group in shell::NavGroup::ORDER {
-        let row_w = (l.sidebar_w - 40).min(300).max(150);
-        if group_index > 0 {
-            y += shell::NAV_GAP_H;
-            fillr(dc, 14, y, row_w, 1, BORDER_SUBTLE);
-        }
-        dt(dc, 22, y, row_w - 16, shell::NAV_GROUP_H, group.label(), MUTE, F_TINY, 4);
-        y += shell::NAV_GROUP_H;
-        for item in shell::NAV_ITEMS.iter().filter(|item| item.group == group) {
-            let row_x = 14;
-            let row_y = y + 1;
-            let row_h = shell::NAV_ITEM_H - 3;
-            let active = s.page == item.page_id && !s.welcome;
-            let hovered = hot(row_x, row_y, row_w, row_h);
-            if active {
-                rrect(dc, row_x, row_y, row_w, row_h, 7, Some(HAIR_T), Some(BORDER_FOCUS));
-                rrect(dc, 7, row_y + 7, 3, row_h - 14, 2, Some(HAIR_D), None);
-            } else if hovered {
-                rrect(dc, row_x, row_y, row_w, row_h, 7, Some(SURFACE_HOVER), None);
+    for row in 0..l.nav_rows {
+        let first = row * columns;
+        let count = shell::NAV_ITEMS.len().saturating_sub(first).min(columns);
+        if count == 0 { continue; }
+        let row_offset = ((columns - count) as i32 * (slot_w + nav_gap)) / 2;
+        for col_index in 0..count {
+            let page = first + col_index;
+            let Some(item) = shell::nav_item_for_page(page) else { continue; };
+            let x = 20 + row_offset + col_index as i32 * (slot_w + nav_gap);
+            let y = l.nav_top + row as i32 * (shell::NAV_ITEM_H + nav_gap);
+            let active = !s.welcome && s.page == item.page_id;
+            let hovered = hot(x, y, slot_w, shell::NAV_ITEM_H);
+            rrect(
+                dc, x, y, slot_w, shell::NAV_ITEM_H, 8,
+                Some(if active { HAIR_T } else if hovered { SURFACE_HOVER } else { SURFACE_ALT }),
+                Some(if active { BORDER_FOCUS } else { BORDER_SUBTLE }),
+            );
+            if l.compact_nav {
+                let abbreviations = ["OVR", "LIB", "LIVE", "DIAG", "TUNE", "FIX", "PC", "APPS", "LOG", "SET", "LOOK"];
+                draw_nav_icon(dc, item.page_id, x + (slot_w - 24) / 2, y + 1, if active { HAIR_D } else { MUTE });
+                dt(dc, x + 2, y + 24, slot_w - 4, 16, abbreviations[page],
+                    if active { PLUM } else { MUTE }, F_TINY, 5);
+            } else {
+                draw_nav_icon(dc, item.page_id, x + 10, y + 9, if active { HAIR_D } else { MUTE });
+                let label = match page {
+                    0 => "OVERVIEW",
+                    1 => "GAME LIBRARY",
+                    2 => "LIVE SESSION",
+                    3 => "MAINTENANCE",
+                    4 => "TWEAKS",
+                    5 => "STARTUP",
+                    6 => "DIAGNOSTICS",
+                    7 => "HARDWARE",
+                    8 => "JOURNAL",
+                    9 => "SETTINGS",
+                    10 => "APPEARANCE",
+                    _ => item.label,
+                };
+                dt(dc, x + 42, y, slot_w - 48, shell::NAV_ITEM_H, label,
+                    if active { PLUM } else { MUTE }, F_TINY, 4);
             }
-            let icon_x = row_x + 12;
-            let icon_y = row_y + 5;
-            let icon_color = if active { HAIR_D } else { MUTE };
-            draw_nav_icon(dc, item.page_id, icon_x, icon_y, icon_color);
-            dt(dc, row_x + 48, row_y, row_w - 58, row_h, item.label,
-                if active { PLUM } else { MUTE }, F_SMALL, 4);
-            hit(row_x, row_y, row_w, row_h, Act::Tab(item.page_id));
-            y += shell::NAV_ITEM_H;
+            hit(x, y, slot_w, shell::NAV_ITEM_H, Act::Tab(item.page_id));
         }
-        group_index = group_index.saturating_add(1);
     }
     s.clip = None;
     RestoreDC(dc, nav_saved);
-    if nav_max > 0 {
-        let track = (l.nav_bottom - l.nav_top).max(1);
-        let thumb = (track * track / (track + nav_max)).max(24);
-        let top = l.nav_top + s.nav_scroll * (track - thumb).max(0) / nav_max;
-        let nav_scrollbar_x = 14 + (l.sidebar_w - 40).min(300).max(150) + 8;
-        fillr(dc, nav_scrollbar_x, l.nav_top, 2, track, BORDER_SUBTLE);
-        fillr(dc, nav_scrollbar_x, top, 2, thumb, HAIR_D);
-    }
-    // Existing pages still render through the same owner-drawn dispatch and hit-test path.
+
+    // Full-width workspace with matching draw and hit-test transforms for legacy pages.
     let saved = SaveDC(dc);
     if saved == 0 { return; }
     IntersectClipRect(
@@ -816,7 +805,7 @@ pub unsafe fn draw_all(dc: HDC) {
     s.clip = Some((l.content_y, l.content_bottom));
     s.content_transform = true;
     let pg = if s.welcome { P_WELCOME } else { s.page };
-    let y0 = CT - s.scroll[pg];
+    let y0 = l.content_y - s.scroll[pg];
     let end = match pg {
         0 => crate::pages_a::home(dc, y0),
         1 => crate::pages_a::games(dc, y0),
@@ -842,10 +831,14 @@ pub unsafe fn draw_all(dc: HDC) {
         let max_scroll = s.content_h - view;
         let bar_x = (l.content_x + l.content_w + 4).min(l.client_w - 6);
         fillr(dc, bar_x, l.content_y, 3, view, BORDER_SUBTLE);
-        fillr(dc, bar_x, l.content_y + s.scroll[pg] * (view - thumb) / max_scroll.max(1), 3, thumb, HAIR_D);
+        fillr(
+            dc, bar_x,
+            l.content_y + s.scroll[pg] * (view - thumb) / max_scroll.max(1),
+            3, thumb, HAIR_D,
+        );
     }
 
-    // Persistent console-style session dock: status and useful actions, not duplicate navigation.
+    // Persistent console session dock: status and actions, never duplicate navigation.
     fillr(dc, 0, l.footer_y, l.client_w, l.client_h - l.footer_y, CARD);
     fillr(dc, 0, l.footer_y, l.client_w, 1, BORDER_SUBTLE);
     let footer_h = (l.client_h - l.footer_y - 14).max(40);
@@ -861,8 +854,11 @@ pub unsafe fn draw_all(dc: HDC) {
         format!("READY  ·  {} GAMES IN LIBRARY", s.games.len())
     };
     let action_area = if s.boosted { 258 } else { 142 };
-    dt(dc, 42, footer_y + 17, (l.client_w - action_area - 70).max(100), 18,
-        &state, if s.boosted { PLUM } else { MUTE }, F_SMALL, 4);
+    dt(
+        dc, 42, footer_y + 17,
+        (l.client_w - action_area - 70).max(100), 18,
+        &state, if s.boosted { PLUM } else { MUTE }, F_SMALL, 4,
+    );
     if s.boosted {
         button(dc, l.client_w - 264, mid_y, 112, 32, "MARK LAG", K::Soft, Act::MarkLag);
         button(dc, l.client_w - 140, mid_y, 120, 32, "RESTORE", K::Hat, Act::Restore);
@@ -906,8 +902,7 @@ pub unsafe fn refresh_layout(hw: HWND) {
     let w = (rc.right.max(1) * 96 / scale).max(1);
     let h = (rc.bottom.max(1) * 96 / scale).max(1);
     s.layout = boostopia::core::shell::Layout::new(w, h, s.nav_compact_user);
-    let nav_max = boostopia::core::shell::nav_scroll_max(s.layout, 0);
-    s.nav_scroll = s.nav_scroll.clamp(0, nav_max);
+    s.nav_scroll = 0;
     s.hits.clear();
     clamp_scroll();
 }
