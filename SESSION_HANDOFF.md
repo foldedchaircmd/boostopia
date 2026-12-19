@@ -86,3 +86,38 @@ No. Repo `main` (f810f9b, 2026-12-18) had Session 1's `nf()` fix only (`diag.rs`
 
 ## Next recommended session
 Run the new build on Windows during a game session and report what the "Why n/a" line shows at start, with a drive that is/isn't verified. Then: retain raw codes in `Provenance` + diagnostics log view; extend reasons to Home tiles; close non-PDH delta-metric reasons.
+
+
+---
+# Session 4 — Auto-Clean sensor readiness
+
+## Problem
+`autoclean::evaluate()` treated a missing measurement as "condition false", so the UI could say "Armed - all triggers quiet." while an enabled trigger had no data to evaluate.
+
+## Changes (branch `session2-provenance`, main untouched)
+- `src/core/autoclean.rs`
+  - New `Phase` enum (`Pending, Off, Paused, OnlyInGame, NoTriggers, SensorWait, Sustaining, HardFault, Cooldown, Quiet`) and `AcState.phase` / `AcState.missing`.
+  - New `missing_inputs(cfg, sample)`: lists only measurements needed by ENABLED triggers (Available RAM; Commit charge; Standby cache / Free memory / "Standby cache and free memory"). `Some(0)` is a valid reading and is never reported.
+  - New `status_line(cfg, state, running)` builds the UI text (Off / Cleaning now / Waiting for sensor data / Paused while gaming / waiting for sustained pressure / cooldown / quiet / no pressure triggers). Missing data is appended ("Also waiting for sensor data: ...") when another status is more specific, never replacing it.
+  - `evaluate()`: gates (disabled, PauseInGame, in-game-only, game-exit one-shot) run before the sensor check, so their behavior and messages are unchanged and they never show a sensor warning. `st.waiting` gets "Waiting for sensor data: ..." only if nothing more useful was already set.
+  - False-zero fallback formatting was removed defensively. Review found the old fallback strings were only displayed after a trigger had real measurements, so this was not a user-visible bug.
+  - Unchanged: thresholds, sustain/cooldown/backoff math, interval timer, game-exit logic, presets. A missing value resets that trigger's sustain timer.
+- `src/pages_b.rs`: status line calls `autoclean::status_line()`. No layout/design change, no new settings, no raw error codes.
+- `tools/toolchain.env`: `EXPECTED_LIB_TESTS` 143 -> 157.
+
+## Regression tests
+14 new tests in `core::autoclean::t`: Gentle missing RAM/commit; Gamer missing standby/free/both; multiple missing; disabled-trigger missing not reported; genuine zero; fully measured quiet; RAM trigger fires with commit missing; interval timer without pressure sensors; game-exit unaffected; pause/in-game-only precedence; missing reading resets sustain; disabled clears stale status; no-pressure-triggers status.
+
+## Verification status at integration
+- The previous isolated session reported 157 passed, 0 failed on Rust 1.75 in an unlocked scratch copy. This is preliminary only; pinned Rust 1.100.1 with `--locked` must be verified by CI.
+- Formatting check is not clean on the base branch (large pre-existing rustfmt diff); the source formatting was left unchanged outside this patch.
+- Windows-only `src/pages_b.rs` must be verified by the `windows-build` workflow. No native Windows runtime test has been performed.
+- Branch publication and CI run details are recorded after integration.
+
+## Remaining notes
+- When several triggers are sustaining simultaneously, `st.waiting` continues to show only the last one (pre-existing behavior).
+- `Sample.standby_mb/free_mb` come from one `mem_lists()` read; if it fails, both are None and the standby trigger reports "Standby cache and free memory". The read cadence/failure cause is not exposed.
+- Root-level duplicate `.rs` files remain stale mirrors and were not modified.
+
+## Next recommended session
+After pinned CI and Windows cross-build pass, test the status message on a real Windows machine with Auto-Clean enabled (Gentle and Gamer). Only then proceed to the next diagnostics/telemetry milestone.

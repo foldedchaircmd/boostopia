@@ -119,6 +119,54 @@ pub struct AcState {
     pub backoff: u32,
     /// Human-readable reason why a met condition did not fire (shown in the UI).
     pub waiting: String,
+    /// What the last evaluation concluded (the UI reads this instead of guessing from `waiting`).
+    pub phase: Phase,
+    /// Enabled triggers whose required measurements were missing in the last sample.
+    pub missing: Vec<&'static str>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Phase { #[default] Pending, Off, Paused, OnlyInGame, NoTriggers, SensorWait, Sustaining, HardFault, Cooldown, Quiet }
+
+/// Measurements that an ENABLED pressure trigger needs but this sample lacks.
+/// A genuine 0 is `Some(0)` and is never reported here; disabled triggers are never reported.
+pub fn missing_inputs(cfg: &Cfg, s: &Sample) -> Vec<&'static str> {
+    let mut m = Vec::new();
+    if cfg.avail_on && s.avail_mb.is_none() { m.push("Available RAM"); }
+    if cfg.commit_on && s.commit_pct.is_none() { m.push("Commit charge"); }
+    if cfg.standby_on {
+        match (s.standby_mb, s.free_mb) {
+            (None, None) => m.push("Standby cache and free memory"),
+            (None, Some(_)) => m.push("Standby cache"),
+            (Some(_), None) => m.push("Free memory"),
+            _ => {}
+        }
+    }
+    m
+}
+
+/// One-line Auto-Clean status for the UI.
+pub fn status_line(cfg: &Cfg, st: &AcState, running: bool) -> String {
+    if !cfg.enabled { return "Off. Nothing runs automatically. Windows already manages memory well; turn this on if you see real low-memory stutter.".into(); }
+    if running { return "Cleaning now…".into(); }
+    let also = if st.missing.is_empty() || st.phase == Phase::SensorWait { String::new() } else { format!(" Also waiting for sensor data: {}.", st.missing.join(", ")) };
+    match st.phase {
+        Phase::Off | Phase::Pending => "Armed - waiting for the first reading.".into(),
+        Phase::Paused => "Paused while gaming - nothing runs until the game closes.".into(),
+        Phase::OnlyInGame => "Armed - only runs while a game is active.".into(),
+        Phase::NoTriggers => {
+            let mut on = Vec::new();
+            if cfg.interval_min > 0 { on.push("the timer"); }
+            if cfg.on_game_exit { on.push("the game-close trigger"); }
+            if on.is_empty() { "No triggers are enabled - nothing will run automatically.".into() }
+            else { format!("Armed - no pressure triggers enabled; only {} can run.", on.join(" and ")) }
+        }
+        Phase::SensorWait => format!("Waiting for sensor data: {}.", st.missing.join(", ")),
+        Phase::Sustaining => format!("Armed - waiting for sustained pressure: {}.{}", st.waiting, also),
+        Phase::HardFault => format!("Armed - {}.{}", st.waiting, also),
+        Phase::Cooldown => format!("Armed - cooldown: {}.{}", st.waiting, also),
+        Phase::Quiet => "Armed - all enabled pressure triggers have data and are quiet.".into(),
+    }
 }
 
 const MIN_GAP_MS: u64 = 60_000;
@@ -130,13 +178,14 @@ pub fn evaluate(cfg: &Cfg, st: &mut AcState, s: &Sample) -> Option<Plan> {
     let was_gaming = st.was_gaming;
     st.was_gaming = s.gaming;
     st.waiting.clear();
-    if !cfg.enabled { st.since = [None; 3]; return None; }
+    st.missing.clear();
+    if !cfg.enabled { st.since = [None; 3]; st.phase = Phase::Off; return None; }
     if st.last_interval.is_none() { st.last_interval = Some(s.now_ms); }
     let recent = st.last_run.map(|t| s.now_ms.saturating_sub(t) < MIN_GAP_MS).unwrap_or(false);
 
     // Game-aware gating.
     let in_game_only = cfg.game_mode == GameMode::InGameStandbyOnly;
-    if s.gaming && cfg.game_mode == GameMode::PauseInGame { st.since = [None; 3]; st.waiting = "paused while a game runs".into(); return None; }
+    if s.gaming && cfg.game_mode == GameMode::PauseInGame { st.since = [None; 3]; st.phase = Phase::Paused; st.waiting = "paused while a game runs".into(); return None; }
 
     let plan = |trigger: Trigger, reason: String| -> Plan {
         if in_game_only && s.gaming {
@@ -151,36 +200,44 @@ pub fn evaluate(cfg: &Cfg, st: &mut AcState, s: &Sample) -> Option<Plan> {
         st.last_run = Some(s.now_ms);
         st.last_interval = Some(s.now_ms);
         st.since = [None; 3];
+        st.phase = Phase::Quiet;
         return Some(plan(Trigger::GameExit, "game closed".into()));
     }
-    if in_game_only && !s.gaming { st.since = [None; 3]; st.waiting = "only runs while a game is active".into(); return None; }
+    if in_game_only && !s.gaming { st.since = [None; 3]; st.phase = Phase::OnlyInGame; st.waiting = "only runs while a game is active".into(); return None; }
 
-    // Pressure triggers need to be sustained.
-    let conds = [
-        (cfg.avail_on && matches!(s.avail_mb, Some(a) if a < cfg.avail_mb as u64), Trigger::LowAvail, format!("available RAM {} MB < {} MB", s.avail_mb.unwrap_or_default(), cfg.avail_mb)),
-        (cfg.commit_on && matches!(s.commit_pct, Some(c) if c >= cfg.commit_pct), Trigger::HighCommit, format!("commit {}% >= {}%", s.commit_pct.unwrap_or_default(), cfg.commit_pct)),
-        (cfg.standby_on && matches!((s.standby_mb, s.free_mb), (Some(sb), Some(fr)) if sb >= cfg.standby_mb as u64 && fr < cfg.standby_free_mb as u64),
-         Trigger::StandbyBloat, format!("standby {} MB, free {} MB", s.standby_mb.unwrap_or(0), s.free_mb.unwrap_or(0))),
+    // Pressure triggers need to be sustained. A missing measurement yields no condition at all
+    // (never a fabricated 0), which also resets that trigger's sustain timer below.
+    st.missing = missing_inputs(cfg, s);
+    let conds: [Option<(Trigger, String)>; 3] = [
+        if cfg.avail_on { match s.avail_mb { Some(a) if a < cfg.avail_mb as u64 => Some((Trigger::LowAvail, format!("available RAM {} MB < {} MB", a, cfg.avail_mb))), _ => None } } else { None },
+        if cfg.commit_on { match s.commit_pct { Some(c) if c >= cfg.commit_pct => Some((Trigger::HighCommit, format!("commit {}% >= {}%", c, cfg.commit_pct))), _ => None } } else { None },
+        if cfg.standby_on { match (s.standby_mb, s.free_mb) { (Some(sb), Some(fr)) if sb >= cfg.standby_mb as u64 && fr < cfg.standby_free_mb as u64 => Some((Trigger::StandbyBloat, format!("standby {} MB, free {} MB", sb, fr))), _ => None } } else { None },
     ];
     let mut fire: Option<(Trigger, String)> = None;
-    for (i, (met, trig, why)) in conds.iter().enumerate() {
-        if !*met { st.since[i] = None; continue; }
+    let mut sustaining = false;
+    for (i, c) in conds.iter().enumerate() {
+        let Some((trig, why)) = c else { st.since[i] = None; continue; };
         let since = *st.since[i].get_or_insert(s.now_ms);
         let held = s.now_ms.saturating_sub(since);
-        if held < cfg.sustain_s as u64 * 1000 { st.waiting = format!("{} for {} s (needs {} s)", why, held / 1000, cfg.sustain_s); continue; }
+        if held < cfg.sustain_s as u64 * 1000 { st.waiting = format!("{} for {} s (needs {} s)", why, held / 1000, cfg.sustain_s); sustaining = true; continue; }
         if fire.is_none() { fire = Some((*trig, format!("{} for {} s", why, held / 1000))); }
     }
+    st.phase = if sustaining { Phase::Sustaining }
+        else if !st.missing.is_empty() { Phase::SensorWait }
+        else if !(cfg.avail_on || cfg.commit_on || cfg.standby_on) { Phase::NoTriggers }
+        else { Phase::Quiet };
+    if !st.missing.is_empty() && st.waiting.is_empty() { st.waiting = format!("Waiting for sensor data: {}", st.missing.join(", ")); }
     if let Some((trig, why)) = fire {
         if cfg.need_hardfaults {
             match s.page_reads {
                 Some(r) if r >= cfg.hardfault_rate as f64 => {}
-                Some(r) => { st.waiting = format!("{}, but hard-fault reads {:.0}/s < {}/s", why, r, cfg.hardfault_rate); return interval_check(cfg, st, s, &plan); }
-                None => { st.waiting = format!("{}, hard-fault counter unavailable", why); return interval_check(cfg, st, s, &plan); }
+                Some(r) => { st.phase = Phase::HardFault; st.waiting = format!("{}, but hard-fault reads {:.0}/s < {}/s", why, r, cfg.hardfault_rate); return interval_check(cfg, st, s, &plan); }
+                None => { st.phase = Phase::HardFault; st.waiting = format!("{}, hard-fault counter unavailable", why); return interval_check(cfg, st, s, &plan); }
             }
         }
         if let Some(t) = st.last_run {
             let cd = cooldown_ms(cfg, st);
-            if s.now_ms.saturating_sub(t) < cd { st.waiting = format!("{} (cooldown {} min left)", why, (cd - (s.now_ms - t)) / 60_000 + 1); return interval_check(cfg, st, s, &plan); }
+            if s.now_ms.saturating_sub(t) < cd { st.phase = Phase::Cooldown; st.waiting = format!("{} (cooldown {} min left)", why, (cd - (s.now_ms - t)) / 60_000 + 1); return interval_check(cfg, st, s, &plan); }
         }
         st.last_run = Some(s.now_ms);
         st.since = [None; 3];
@@ -380,4 +437,144 @@ mod t {
         let mut st = AcState::default(); report(&mut st, Trigger::LowAvail, None); assert_eq!(st.backoff, 0);
         report(&mut st, Trigger::LowAvail, Some(10)); assert_eq!(st.backoff, 1);
     }
+    // ---- sensor readiness (missing measurements are reported, never treated as quiet or zero) ----
+    fn smp(t: u64, avail: Option<u64>, commit: Option<u32>, sb: Option<u64>, fr: Option<u64>, gaming: bool) -> Sample {
+        Sample { now_ms: t * 1000, avail_mb: avail, commit_pct: commit, standby_mb: sb, free_mb: fr, gaming, ..Default::default() }
+    }
+    #[test]
+    fn gentle_missing_avail_is_reported() {
+        let c = Cfg::preset(1); let mut st = AcState::default();
+        assert!(evaluate(&c, &mut st, &smp(0, None, Some(50), None, None, false)).is_none());
+        assert_eq!(st.missing, vec!["Available RAM"]);
+        assert_eq!(st.phase, Phase::SensorWait);
+        assert_eq!(st.waiting, "Waiting for sensor data: Available RAM");
+        assert!(status_line(&c, &st, false).contains("Waiting for sensor data: Available RAM"));
+    }
+    #[test]
+    fn gentle_missing_commit_is_reported() {
+        let c = Cfg::preset(1); let mut st = AcState::default();
+        assert!(evaluate(&c, &mut st, &smp(0, Some(5000), None, None, None, false)).is_none());
+        assert_eq!(st.missing, vec!["Commit charge"]);
+        assert_eq!(st.phase, Phase::SensorWait);
+        assert!(status_line(&c, &st, false).contains("Waiting for sensor data: Commit charge"));
+    }
+    #[test]
+    fn gamer_missing_standby_or_free_is_reported() {
+        let c = Cfg::preset(2); let mut st = AcState::default();
+        evaluate(&c, &mut st, &smp(0, Some(5000), Some(50), None, Some(2000), true));
+        assert_eq!(st.missing, vec!["Standby cache"]); assert_eq!(st.phase, Phase::SensorWait);
+        evaluate(&c, &mut st, &smp(1, Some(5000), Some(50), Some(100), None, true));
+        assert_eq!(st.missing, vec!["Free memory"]); assert_eq!(st.phase, Phase::SensorWait);
+        evaluate(&c, &mut st, &smp(2, Some(5000), Some(50), None, None, true));
+        assert_eq!(st.missing, vec!["Standby cache and free memory"]);
+        assert!(status_line(&c, &st, false).contains("Waiting for sensor data: Standby cache and free memory"));
+    }
+    #[test]
+    fn multiple_missing_inputs_are_listed_together() {
+        let mut st = AcState::default();
+        evaluate(&Cfg::preset(1), &mut st, &Sample { now_ms: 0, ..Default::default() });
+        assert_eq!(st.waiting, "Waiting for sensor data: Available RAM, Commit charge");
+        let mut st2 = AcState::default();
+        evaluate(&Cfg::preset(2), &mut st2, &Sample { now_ms: 0, gaming: true, ..Default::default() });
+        assert_eq!(st2.waiting, "Waiting for sensor data: Available RAM, Commit charge, Standby cache and free memory");
+    }
+    #[test]
+    fn missing_data_for_a_disabled_trigger_is_not_reported() {
+        // Gentle has the standby trigger off, so absent standby/free numbers are fine.
+        let c = Cfg::preset(1); let mut st = AcState::default();
+        evaluate(&c, &mut st, &smp(0, Some(5000), Some(50), None, None, false));
+        assert!(st.missing.is_empty()); assert_eq!(st.phase, Phase::Quiet);
+        // Custom config: only commit enabled, RAM unreadable -> still fine.
+        let c2 = Cfg { avail_on: false, standby_on: false, ..on() };
+        evaluate(&c2, &mut st, &smp(1, None, Some(50), None, None, false));
+        assert!(st.missing.is_empty()); assert_eq!(st.phase, Phase::Quiet);
+    }
+    #[test]
+    fn genuine_zero_is_a_valid_reading() {
+        let c = Cfg { standby_on: true, standby_mb: 1024, standby_free_mb: 1024, ..on() };
+        let mut st = AcState::default();
+        evaluate(&c, &mut st, &smp(0, Some(0), Some(0), Some(0), Some(0), false));
+        assert!(st.missing.is_empty());
+        assert_eq!(st.phase, Phase::Sustaining);
+        assert!(st.waiting.contains("available RAM 0 MB < 1200 MB"), "{}", st.waiting);
+        // zero commit with plenty of RAM is a measured, quiet reading
+        let mut st2 = AcState::default();
+        evaluate(&on(), &mut st2, &smp(0, Some(5000), Some(0), None, None, false));
+        assert!(st2.missing.is_empty()); assert_eq!(st2.phase, Phase::Quiet);
+    }
+    #[test]
+    fn fully_measured_quiet_is_quiet() {
+        let c = Cfg::preset(1); let mut st = AcState::default();
+        for t in 0..5 { assert!(evaluate(&c, &mut st, &s(t, 5000)).is_none()); }
+        assert_eq!(st.phase, Phase::Quiet); assert!(st.waiting.is_empty()); assert!(st.missing.is_empty());
+        assert!(status_line(&c, &st, false).contains("all enabled pressure triggers have data and are quiet"));
+    }
+    #[test]
+    fn avail_trigger_still_fires_when_commit_is_missing() {
+        let c = Cfg::preset(1); let mut st = AcState::default();
+        evaluate(&c, &mut st, &smp(0, Some(500), None, None, None, false));
+        assert_eq!(st.phase, Phase::Sustaining);
+        let line = status_line(&c, &st, false);
+        assert!(line.contains("sustained pressure") && line.contains("Also waiting for sensor data: Commit charge"), "{}", line);
+        let mut fired = None;
+        for t in 1..40 { if let Some(p) = evaluate(&c, &mut st, &smp(t, Some(500), None, None, None, false)) { fired = Some(p.trigger); break; } }
+        assert_eq!(fired, Some(Trigger::LowAvail));
+    }
+    #[test]
+    fn interval_timer_runs_without_pressure_sensors() {
+        let c = Cfg { interval_min: 1, ..on() }; let mut st = AcState::default();
+        let mut fired_at = None;
+        for t in 0..=70 {
+            if let Some(p) = evaluate(&c, &mut st, &Sample { now_ms: t * 1000, ..Default::default() }) { fired_at = Some((t, p.trigger)); break; }
+            assert_eq!(st.phase, Phase::SensorWait);
+        }
+        assert_eq!(fired_at, Some((60, Trigger::Interval)));
+    }
+    #[test]
+    fn game_exit_is_unaffected_by_missing_sensors() {
+        let c = Cfg { on_game_exit: true, ..on() }; let mut st = AcState::default();
+        assert!(evaluate(&c, &mut st, &Sample { now_ms: 0, gaming: true, ..Default::default() }).is_none());
+        let p = evaluate(&c, &mut st, &Sample { now_ms: 5_000, gaming: false, ..Default::default() });
+        assert_eq!(p.map(|p| p.trigger), Some(Trigger::GameExit));
+    }
+    #[test]
+    fn game_pause_and_in_game_only_beat_sensor_wait() {
+        let c = Cfg::preset(1); let mut st = AcState::default();
+        assert!(evaluate(&c, &mut st, &Sample { now_ms: 0, gaming: true, ..Default::default() }).is_none());
+        assert_eq!(st.phase, Phase::Paused); assert!(st.missing.is_empty());
+        assert_eq!(st.waiting, "paused while a game runs");
+        assert!(status_line(&c, &st, false).starts_with("Paused while gaming"));
+        let g = Cfg::preset(2); let mut st2 = AcState::default();
+        assert!(evaluate(&g, &mut st2, &Sample { now_ms: 0, gaming: false, ..Default::default() }).is_none());
+        assert_eq!(st2.phase, Phase::OnlyInGame); assert!(st2.missing.is_empty());
+        assert_eq!(st2.waiting, "only runs while a game is active");
+    }
+    #[test]
+    fn missing_reading_resets_the_sustain_timer() {
+        let c = Cfg::preset(1); let mut st = AcState::default();
+        for t in 0..=20 { assert!(evaluate(&c, &mut st, &smp(t, Some(500), Some(50), None, None, false)).is_none()); }
+        assert!(st.since[0].is_some());
+        assert!(evaluate(&c, &mut st, &smp(21, None, Some(50), None, None, false)).is_none());
+        assert!(st.since[0].is_none(), "missing data must reset the sustain timer");
+        // pressure resumes at t=22: needs a fresh 30 s, not the 20 s accumulated before the gap
+        for t in 22..52 { assert!(evaluate(&c, &mut st, &smp(t, Some(500), Some(50), None, None, false)).is_none(), "fired early at {}", t); }
+        assert!(evaluate(&c, &mut st, &smp(52, Some(500), Some(50), None, None, false)).is_some());
+    }
+    #[test]
+    fn disabled_clears_stale_status() {
+        let mut st = AcState { waiting: "stale".into(), missing: vec!["Available RAM"], phase: Phase::SensorWait, ..Default::default() };
+        assert!(evaluate(&Cfg::preset(0), &mut st, &Sample::default()).is_none());
+        assert!(st.waiting.is_empty() && st.missing.is_empty()); assert_eq!(st.phase, Phase::Off);
+        assert!(status_line(&Cfg::preset(0), &st, false).starts_with("Off."));
+    }
+    #[test]
+    fn no_pressure_triggers_status() {
+        let c = Cfg { avail_on: false, commit_on: false, standby_on: false, ..on() }; let mut st = AcState::default();
+        evaluate(&c, &mut st, &Sample { now_ms: 0, ..Default::default() });
+        assert_eq!(st.phase, Phase::NoTriggers);
+        assert!(status_line(&c, &st, false).starts_with("No triggers are enabled"));
+        let c2 = Cfg { interval_min: 5, ..c };
+        assert!(status_line(&c2, &st, false).contains("only the timer can run"));
+    }
+
 }

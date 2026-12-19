@@ -27,10 +27,7 @@ pub unsafe fn clean(dc: HDC, y0: i32) -> i32 {
     dt(dc, CX + 356, y + 10, 90, 24, "Presets:", MUTE, F_SMALL, 2 | 4);
     chips(dc, CX + 452, y + 8, 80, &["Gentle", "Gamer"], 9, |i| Act::AcPreset(i as u8 + 1));
     button(dc, CX + 624, y + 8, 80, 28, "Run now", K::Fill, Act::AcRunNow);
-    let status = if !c.enabled { "Off. Nothing runs automatically. Windows already manages memory well; turn this on if you see real low-memory stutter.".to_string() }
-                 else if s.ac_running { "Cleaning now…".into() }
-                 else if !s.acs.waiting.is_empty() { format!("Armed - {}", s.acs.waiting) }
-                 else { "Armed - all triggers quiet.".into() };
+    let status = boostopia::core::autoclean::status_line(&c, &s.acs, s.ac_running);
     dt(dc, CX + 14, y + 46, CW - 28, 22, &status, MUTE, F_SMALL, 4);
     y += 88;
     y = section(dc, y, "Triggers (must hold for the sustain time)");
