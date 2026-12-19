@@ -33,7 +33,7 @@ No Boostopia account or launcher login is needed; scanning only reads local file
 
 Older entries that only have a program name (no full path) are marked "name only - re-add with the exact .exe for safe matching". Re-adding gives safer matching.
 
-The Game Library uses a launcher-style layout with a horizontally paged shelf of your own registered games. Select a game to see its existing per-game Auto-Boost and tuning controls. **Choose cover** imports a local BMP image into `%LOCALAPPDATA%\\Boostopia\\artwork`; covers are cached during the session and are not downloaded. This initial importer accepts BMP files only (maximum file size 25 MB).
+The Game Library uses a launcher-style layout with a horizontally paged shelf of your own registered games. Select a game to see its existing per-game Auto-Boost and tuning controls. **Choose cover** imports a local BMP image into `%LOCALAPPDATA%\Boostopia\artwork`; covers are cached during the session and are not downloaded. This initial importer accepts BMP files only (maximum file size 25 MB).
 
 **Launch game** starts the registered executable directly using its install folder as the working directory. Some store-managed games require Steam, Epic Games or GOG to be running, or must be launched through the original store client; use that client if direct launch does not work. This is not a store-protocol launcher.
 
