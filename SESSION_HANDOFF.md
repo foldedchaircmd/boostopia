@@ -284,3 +284,15 @@ Claude's read-only review identified single-slot holds (F1), restart persistence
 - Expected library tests: **165** using Rust 1.100.1 with `cargo test --lib --locked --target x86_64-unknown-linux-gnu`.
 - Run the `windows-build` workflow on `session2-provenance`; no CI result is claimed until the new run completes.
 - Native Windows test: with global and per-game Auto-Boost enabled, restore two listed games while both remain running and verify neither is re-boosted; restart Boostopia while one restored game remains open and verify it stays restored; close that game and relaunch to verify Auto-Boost resumes; test manual Boost now on the held process.
+
+
+## Session 8 CI verification (passed)
+- Workflow: [windows-build run #34](https://github.com/foldedchaircmd/boostopia/actions/runs/50433401033), automatically triggered by push to `session2-provenance`.
+- Tested code and CI-trigger commit: `c85c6bce26e8e3b843fc8ada61264509bc37f82e`.
+- Pinned library tests: **165 passed, 0 failed** with rustc 1.100.1 (20ddd0171), cargo 1.100.1 (3acc79c0c), command `cargo test --lib --locked --target x86_64-unknown-linux-gnu`. CI printed "All 165 expected library tests passed."
+- Windows target: `x86_64-pc-windows-gnullvm`. Windows `cargo check`, release build, PE inspection, package checksum verification and artifact upload all succeeded.
+- Artifact: [boostopia-windows-x64-gnullvm](https://github.com/foldedchaircmd/boostopia/actions/runs/50433401033/artifacts/17287655471), ID `17287655471`, 543,780 bytes, expires `2027-01-02T02:45:23Z`.
+- `boostopia.exe` SHA-256: `7d0aedf4b2d32053c84173ad12fb867efb1b75e67d20b3186654cac803a4c10a`. ZIP SHA-256: `c6311ef85f6a76dfd3c351481d4c4a79b14755c59c8ee95acc8de34a0d1e398b`. Artifact package digest: `ca2234e43af32d19dae66f0d655a972bce53404b066c7af736a7ea73194c85af`.
+- `BUILD_INFO.txt` SHA-256: `433cad677abf3e0ec8ae41d81150216382fc3c23071fe90969dd231893e378f4`; `IMPORTS.txt` SHA-256: `af72453e716b43a5381dd75bf89346d2ff7f9fba16ce477402daadb828275e80`.
+- The workflow now runs on pushes to `main` and `session2-provenance`; ordinary feature pushes no longer require manual dispatch. Main remains untouched.
+- Result: **pinned tests and Windows cross-build/package pass**. This remains a Linux-hosted Windows cross-build, not native Windows runtime verification. The user still needs to run the Restore regression test on their PC.
