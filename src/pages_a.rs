@@ -478,7 +478,7 @@ unsafe fn library_tile(dc: HDC, g: &Game, index: usize, x: i32, y: i32, w: i32, 
 }
 
 unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &St) -> i32 {
-    let h = 582;
+    let h = 552;
     card(dc, x, y, w, h);
     dt(dc, x + 16, y + 12, w - 32, 24, "GLOBAL OPTIMIZATION", PLUM, F_BOLD, 4);
     dt(dc, x + 16, y + 38, w - 32, 34, "Temporary changes while a game runs.", MUTE, F_SMALL, 4);
@@ -514,11 +514,11 @@ unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &St) -> 
         (O_HEUR, "Suggest fullscreen apps", "Asks before adding an unknown app"),
     ];
     for (i, (opt_id, label, desc)) in options.iter().enumerate() {
-        let row_y = options_y + 24 + i as i32 * 48;
+        let row_y = options_y + 24 + i as i32 * 42;
         toggle(dc, x + 16, row_y + 5, opt(*opt_id));
         dt(dc, x + 64, row_y, w - 82, 20, label, PLUM, F_SMALL, 4);
         dt(dc, x + 64, row_y + 20, w - 82, 18, desc, MUTE, F_TINY, 4);
-        hit(x + 10, row_y - 2, w - 20, 44, Act::Opt(*opt_id));
+        hit(x + 10, row_y - 2, w - 20, 40, Act::Opt(*opt_id));
     }
 
     button(dc, x + 14, y + h - 46, w - 28, 32, "Advanced tweaks", K::Soft, Act::Tab(4));
@@ -648,7 +648,7 @@ pub unsafe fn games(dc: HDC, y0: i32) -> i32 {
     dt(dc, gx, y, gw - 150, 34, "Games Library", PLUM, F_TITLE, 4);
     dt(dc, gx, y + 34, gw - 150, 20, &format!("{} games · local collection", s.games.len()), MUTE, F_SMALL, 4);
     button(dc, gx + gw - 138, y + 4, 124, 34, "＋ Add game", K::Fill, Act::AddGame);
-    y += 64;
+    y += 56;
 
     let gap = 18;
     let left_w = ((gw * 29) / 100).clamp(210, 330).min(gw - 210);

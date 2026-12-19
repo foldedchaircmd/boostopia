@@ -12,8 +12,8 @@ use boostopia::core::pulse::{HardwareFacts, PulseContext};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
-pub const W: i32 = 1280;
-pub const H: i32 = 800;
+pub const W: i32 = 1240;
+pub const H: i32 = 720;
 pub const HEAD: i32 = 92;
 pub const SIDE: i32 = 164;
 pub const CX: i32 = 180;
