@@ -644,7 +644,7 @@ pub unsafe fn spark(
 unsafe fn nav_pen(color: u32) -> HPEN {
     // Geometric pens give consistent thickness with rounded caps and joins at Windows DPI scales.
     let brush = LOGBRUSH { lbStyle: 0, lbColor: col(color, false), lbHatch: 0 };
-    ExtCreatePen(0x0001_0000, d(2).max(1) as u32, &brush, 0, ptr::null())
+    ExtCreatePen(0x0001_1200, d(2).max(1) as u32, &brush, 0, ptr::null())
 }
 
 unsafe fn nav_poly<const N: usize>(dc: HDC, x: i32, y: i32, points: [(i32, i32); N], color: u32) {
@@ -894,7 +894,7 @@ pub unsafe fn draw_all(dc: HDC) {
     }
     rrect(dc, 22, l.footer_y + 7, 9, 9, 5,
         Some(if s.elevated { OK } else { SURFACE_RAISED }), Some(BORDER_SUBTLE));
-    dt(dc, 40, l.footer_y + 2, l.sidebar_w - 54, 22,
+    dt(dc, 40, l.footer_y + 2, l.sidebar_w - 70, 22,
         if s.elevated { "ADMINISTRATOR" } else { "LOCAL SESSION" }, MUTE, F_TINY, 4);
 
     // Existing pages still render through the same owner-drawn dispatch and hit-test path.

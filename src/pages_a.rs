@@ -61,7 +61,7 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
         (CX + CW - 2, y + 132), (art_x - 18, y + 132)], Some(HAIR_T), None);
     crescent(dc, CX + CW - 92, y + 48, 36, MOON, HAIR_T);
     if cfg(3) == 1 {
-        draw_mascot(dc, CX + CW - 152, y + 3, 126);
+        draw_mascot(dc, CX + CW - 180, y + 3, 126);
     }
     accent_strip(dc, art_x + 3, y + 122, 138, 4, 12, HAIR_D);
     if s.boosted {
