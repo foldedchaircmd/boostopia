@@ -55,13 +55,11 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
     };
     dt(dc, CX + 16, y + 58, 400, 20, &detail, MUTE, F_SMALL, 4);
 
-    // Reisen is the Overview centerpiece: crimson/violet wedges and a crescent frame her portrait.
-    poly(dc, &[(CX + CW - 190, y + 1), (CX + CW - 2, y + 1), (CX + CW - 2, y + 112), (CX + CW - 232, y + 112)], Some(HAIR_T), None);
-    accent_strip(dc, CX + CW - 226, y + 100, 150, 5, 12, HAIR_D);
-    accent_strip(dc, CX + CW - 70, y + 100, 46, 5, 12, VIOLET);
-    crescent(dc, CX + CW - 150, y + 28, 12, MOON, HAIR_T);
-    draw_mascot(dc, CX + CW - 118, y + 3, 106);
-    hud_corners(dc, CX + 4, y + 4, CW - 8, 104, HAIR_D);
+    // Quiet status tile: a theme-aware lunar mark replaces the oversized character artwork.
+    let aside_x = CX + CW - 116;
+    rrect(dc, aside_x, y + 16, 100, 80, 10, Some(SURFACE_ALT), Some(BORDER_SUBTLE));
+    crescent(dc, aside_x + 50, y + 43, 14, HAIR_D, SURFACE_ALT);
+    dt(dc, aside_x + 8, y + 65, 84, 14, if s.boosted { "LIVE" } else { "READY" }, MUTE, F_TINY, 4);
     if s.boosted {
         button(
             dc,

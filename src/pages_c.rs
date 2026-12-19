@@ -641,8 +641,8 @@ pub unsafe fn style(dc: HDC, y0: i32) -> i32 {
         dc,
         y,
         cfg(3) == 1,
-        "Show the mascot in the header",
-        "She stands on the header line.",
+        "Show the Boostopia mark in the sidebar",
+        "Display the lunar app emblem above navigation.",
         Act::Mascot,
     );
     y = trow(

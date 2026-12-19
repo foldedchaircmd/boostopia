@@ -515,13 +515,6 @@ pub unsafe fn layered_frame(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, cut: i32,
     slant_panel(dc, x + 2, y + 2, wd - 4, ht - 4, (cut - 2).max(0), Some(CARD), None);
 }
 
-/// Abstract rabbit-ear silhouette on a 24px grid, scaled to `sz`.
-pub unsafe fn ear_mark(dc: HDC, x: i32, y: i32, sz: i32, c: u32) {
-    let s = |v: i32| v * sz / 24;
-    poly(dc, &[(x + s(3), y + s(24)), (x + s(1), y + s(3)), (x + s(7), y), (x + s(11), y + s(24))], Some(c), None);
-    poly(dc, &[(x + s(13), y + s(24)), (x + s(17), y), (x + s(23), y + s(3)), (x + s(21), y + s(24))], Some(c), None);
-}
-
 /// Crescent: a disc with a second background-colored disc offset over it.
 pub unsafe fn crescent(dc: HDC, cx: i32, cy: i32, r: i32, c: u32, bg: u32) {
     let saved = SaveDC(dc);
