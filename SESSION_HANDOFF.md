@@ -247,3 +247,40 @@ After CI and native Restore validation pass, proceed with the first small Game L
 - Executable SHA-256: `d56ea635e3af9d46d5d10aa6ab8295e7e38ea7f830089ac1c446560786807b98`. Artifact package digest: `fb3e0c47f060a2da024c8c6d59340332a69e9c63fe2068567885f614415a36b5`.
 - PE architecture: PE32+ AMD64. **This is still a Linux-hosted cross-build, not native Windows runtime verification.** Native Restore behavior remains to be tested manually on Windows.
 - Native test checklist: with global and per-game Auto-Boost both enabled, start a listed game, press Restore, confirm it remains unboosted for the rest of that process; close and relaunch the game, confirm Auto-Boost works again. Then test manual Boost now during the held process and confirm it overrides the hold.
+
+
+---
+# Session 8 — Restore review hardening (implementation published; CI pending)
+
+## Independent review findings assessed
+Claude's read-only review identified single-slot holds (F1), restart persistence (F2), heuristic bypass (F4), early manual hold clearing (F5), exited-process object handling (F6), and a process identity race (F7). The following were addressed in source.
+
+## Changes
+- `src/core/restore.rs`
+  - Holds are now a set of `RestoreHold { pid, created }` identities, rather than one optional item.
+  - Added pure helpers to add/remove independent holds, fail closed when creation time is unavailable for a held PID, classify liveness/exit/PID reuse, and encode/decode the local settings representation.
+  - Process liveness classification gives a confirmed exit precedence over readable process creation time, covering an exited process object that remains queryable.
+  - Added four tests (8 restore-policy tests total) for multiple independent holds, exact removal, unavailable identity fail-closed behavior, confirmed exit/PID reuse classification, and persistence parsing/round-trip.
+- `src/app.rs`: UI state now stores `Vec<RestoreHold>`.
+- `src/main.rs`
+  - Restore appends an independent hold and persists it to the local settings file.
+  - Startup reloads persisted holds. They remain until confirmed exit or PID reuse; unknown state stays held.
+  - Game detection checks the exact PID + creation time and passes the detected creation time into `boost_start`, which rechecks it before starting (reduces the detection-to-start identity race).
+  - Fullscreen heuristic suggestions skip games already in the library and held processes. Restore clears any stale heuristic prompt.
+  - Manual Boost now / Pick running / accepted heuristic requests remove a matching hold only after `boost_start` successfully starts the process. A failed/no-op boost no longer drops the hold.
+- `README.md`: documents persistence and the exact-process scope.
+- `tools/toolchain.env`: expected library tests changed 161 -> 165.
+
+## Deliberate behavior and remaining review notes
+- Holds are process-specific, not installation-wide: another distinct process using the same executable is considered independently eligible. This avoids suppressing a separate process the user did not restore. If native testing shows that launchers/bootstrapper child processes cause confusing behavior, revisit the scope with a process-tree identity model.
+- The prior single-slot overwrite issue is fixed by independent holds.
+- Restart persistence is implemented; stale holds are pruned on the first monitoring tick after startup.
+- The heuristic cannot re-prompt for a registered or held process.
+- Manual boost only removes a hold after a successful start for the exact resulting process identity.
+- The small time-of-check/time-of-use window for manual process selection remains bounded by the existing Windows process-query model; automatic detection now passes the observed creation time through to the start function and revalidates it.
+- No Auto-Boost preference, game profile, priority, power plan, Auto-Clean threshold, or game configuration is changed by the hold mechanism.
+
+## Verification required
+- Expected library tests: **165** using Rust 1.100.1 with `cargo test --lib --locked --target x86_64-unknown-linux-gnu`.
+- Run the `windows-build` workflow on `session2-provenance`; no CI result is claimed until the new run completes.
+- Native Windows test: with global and per-game Auto-Boost enabled, restore two listed games while both remain running and verify neither is re-boosted; restart Boostopia while one restored game remains open and verify it stays restored; close that game and relaunch to verify Auto-Boost resumes; test manual Boost now on the held process.
