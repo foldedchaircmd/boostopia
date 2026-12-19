@@ -398,6 +398,10 @@ fn library_art_path(id: u64) -> String {
     format!("{}\\artwork\\{:016x}.bmp", crate::win::data_dir(), id)
 }
 
+fn c3(c: [u8; 3]) -> u32 {
+    rgb(c[0] as u32, c[1] as u32, c[2] as u32)
+}
+
 fn launcher_rgb(source: &str) -> u32 {
     let l = Launcher::from_source(source);
     let c = l.rgb();
@@ -453,8 +457,6 @@ unsafe fn library_tile(dc: HDC, g: &Game, index: usize, x: i32, y: i32, w: i32, 
     let remove_y = cover_y + 3;
     rrect(dc, remove_x, remove_y, 22, 22, 7, Some(BG), None);
     dt(dc, remove_x, remove_y, 22, 22, "×", WHITE, F_MID, 5);
-    hit(remove_x, remove_y, 22, 22, Act::RemoveGame(index));
-
     let title_y = cover_y + cover_h + 7;
     dt(dc, x + 10, title_y, w - 20, 22, &g.display(), PLUM, F_BOLD, 4);
 
@@ -470,6 +472,7 @@ unsafe fn library_tile(dc: HDC, g: &Game, index: usize, x: i32, y: i32, w: i32, 
         badge(dc, bx, title_y + 27, "Auto off", AMBER);
     }
     hit(x, y, w, h, Act::SelGame(id));
+    hit(remove_x, remove_y, 22, 22, Act::RemoveGame(index));
     // Register selection first, then the close button wins its overlapping hit region.
     let _ = selected;
 }
