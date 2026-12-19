@@ -131,3 +131,14 @@ After pinned CI and Windows cross-build pass, test the status message on a real 
 - The `windows-build` workflow defines `workflow_dispatch`, `push` on `main` only, and `pull_request`. Therefore a push to `session2-provenance` does not start it. The available GitHub connection in this session can inspect runs but does not expose a workflow-dispatch action. Run it manually from [the windows-build Actions workflow](https://github.com/foldedchaircmd/boostopia/actions/workflows/windows-build.yml), select `session2-provenance`, and record its resulting run URL here.
 - CI validation remains pending: pinned Rust 1.100.1 `cargo test --lib --locked` (expected 157) and Windows cross-build. The prior 157/157 result was from Rust 1.75 in an unlocked scratch copy, not this published commit.
 - Native Windows runtime verification also remains pending.
+
+
+## Session 4 CI verification (passed)
+- Workflow: [windows-build run #32](https://github.com/foldedchaircmd/boostopia/actions/runs/50427372262), manually dispatched against branch `session2-provenance`.
+- Tested commit: `1e45cad9d9e16d7f5d4d31180be21d001fbd5796` (the Session 4 handoff commit; same tree contains implementation commit `370d1a0`).
+- Library tests: **157 passed, 0 failed**, using pinned `rustc 1.100.1 (20ddd0171)` and `cargo 1.100.1 (3acc79c0c)`, with `cargo test --lib --locked --target x86_64-unknown-linux-gnu`. CI also printed "All 157 expected library tests passed."
+- Windows target: `x86_64-pc-windows-gnullvm`; "Check Windows compilation", "Build Boostopia release", "Inspect PE imports and package release", and "Upload portable Windows package" all succeeded.
+- Release manifest: built `2026-12-19T01:47:45Z`; `Cargo.lock` SHA-256 `13e900d92f3a4949fabb7112284307aad2eee74f3fff8171d9fc6aa56e597715`; executable architecture PE32+ AMD64; PE GUI subsystem; pinned LLVM-MinGW tag `20260616`, asset digest `534b92e067b22a6b4441f48ae9240a3341b17825d04d577eab0cf85c44b4deda`.
+- Artifact: [boostopia-windows-x64-gnullvm](https://github.com/foldedchaircmd/boostopia/actions/runs/50427372262/artifacts/17284715448) (artifact ID `17284715448`, 542,481 bytes, expires `2027-01-02T01:47:45Z`).
+- Artifact manifest SHA-256: `BUILD_INFO.txt` = `a968908956ba34d74214d90cc2e9fb0c5ff73c1a033e5e5b524d36cf2f25f2b5`; `IMPORTS.txt` = `af72453e716b43a5381dd75bf89346d2ff7f9fba16ce477402daadb828275e80`; `boostopia.exe` = `7aad6d04fd23bde9e3b9c167e750a54668ac43b7e015fd5f01aaa7cd68992762`.
+- Result: **pinned Linux-host library tests and Windows cross-build/package verification passed**. This is not a native Windows execution test. Actual app launch, PDH collection, Auto-Clean status behaviour, and runtime effects remain unverified on Windows hardware.
