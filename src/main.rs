@@ -22,7 +22,7 @@ use boostopia::core::pulse::{Extras, HardwareFacts, Provenance, VolumeFacts};
 use boostopia::core::collect::ReadStatus;
 use boostopia::core::metric::MetricId;
 use boostopia::core::profiles::{self, Game};
-use boostopia::core::restore::{HoldObservation, RestoreHold};
+use boostopia::core::restore::{self, HoldObservation, ProcessLiveness, RestoreHold};
 use boostopia::core::shell;
 use exec::{Cmd, TWEAKS};
 use std::{fs, mem, ptr};
@@ -183,50 +183,61 @@ fn running_apps() -> Vec<(u32, String, String)> {
 }
 
 // ---------------- game sessions ----------------
-fn find_game(ps: &[Proc]) -> Option<(u32, String, usize)> {
+fn find_game(ps: &[Proc]) -> Option<(u32, String, usize, u64)> {
     let s = st();
     let fg = if opt(O_FOCUS) { Some(fg_pid()) } else { None };
     for p in ps {
         if fg.is_some_and(|f| f != p.pid) { continue; }
         let lname = p.name.to_lowercase();
         if !s.games.iter().any(|g| g.auto && g.exe() == lname) { continue; }
-        if let Some(hold) = s.restore_hold {
-            match proc_times(p.pid) {
-                Some((created, _)) if hold.blocks(p.pid, created) => continue,
-                // If we cannot verify the held PID's identity, fail closed rather than re-boost it.
-                None if hold.pid == p.pid => continue,
-                _ => {}
-            }
-        }
+        // Capture process creation time during detection; boost_start rechecks it before applying.
+        let Some((created, _)) = proc_times(p.pid) else { continue; };
+        if restore::blocks_pid(&s.restore_holds, p.pid, Some(created)) { continue; }
         let path = proc_path(p.pid);
-        if let Some(i) = s.games.iter().position(|g| g.auto && g.matches(path.as_deref(), &lname)) { return Some((p.pid, path.unwrap_or(lname), i)); }
+        if let Some(i) = s.games.iter().position(|g| g.auto && g.matches(path.as_deref(), &lname)) {
+            return Some((p.pid, path.unwrap_or(lname), i, created));
+        }
     }
     None
 }
-/// An explicit manual boost overrides a hold only for the exact process being requested.
-fn clear_restore_hold_for(pid: u32) {
-    let Some(hold) = st().restore_hold else { return; };
-    if proc_times(pid).map(|(created, _)| hold.blocks(pid, created)).unwrap_or(false) {
-        st().restore_hold = None;
+fn persist_restore_holds() {
+    let encoded = restore::encode_holds(&st().restore_holds);
+    st().kv.set("restore_holds", &encoded);
+    save_kv();
+}
+/// Remove a hold only after an explicit boost successfully starts for that process identity.
+fn clear_restore_hold_for(hold: RestoreHold) {
+    if restore::remove_hold(&mut st().restore_holds, hold) {
+        persist_restore_holds();
     }
 }
-/// Release a restore hold only when the original process has exited or its PID is reused.
+/// Prune holds only after confirmed exit or PID reuse. Unknown process state remains held.
 fn refresh_restore_hold() {
-    let Some(hold) = st().restore_hold else { return; };
-    let observed = match proc_times(hold.pid) {
-        Some((created, _)) if created == hold.created => HoldObservation::SameProcess,
-        Some(_) => HoldObservation::PidReused,
-        None => match proc_alive(hold.pid) {
-            Alive::No => HoldObservation::Exited,
-            Alive::Yes | Alive::Unknown => HoldObservation::Unknown,
-        },
-    };
-    st().restore_hold = hold.after_observation(observed);
+    let holds = st().restore_holds.clone();
+    if holds.is_empty() { return; }
+    let mut kept = Vec::with_capacity(holds.len());
+    for hold in holds {
+        let (liveness, created) = match proc_alive(hold.pid) {
+            Alive::No => (ProcessLiveness::Exited, None),
+            Alive::Yes => (ProcessLiveness::Running, proc_times(hold.pid).map(|t| t.0)),
+            Alive::Unknown => (ProcessLiveness::Unknown, proc_times(hold.pid).map(|t| t.0)),
+        };
+        let observed = restore::observe(hold.created, liveness, created);
+        if let Some(hold) = hold.after_observation(observed) { kept.push(hold); }
+    }
+    if kept != st().restore_holds {
+        st().restore_holds = kept;
+        persist_restore_holds();
+    }
 }
-fn boost_start(pid: u32, path: &str, gi: Option<usize>) {
+fn boost_start(pid: u32, path: &str, gi: Option<usize>, expected_created: Option<u64>) -> Option<RestoreHold> {
     let s = st();
-    if s.boosted { return; }
-    let Some((created, _)) = proc_times(pid) else { say("Could not open that process."); return };
+    if s.boosted { return None; }
+    let Some((created, _)) = proc_times(pid) else { say("Could not open that process."); return None; };
+    if expected_created.is_some_and(|expected| expected != created) {
+        say("The game process changed during detection. Try Boost now again.");
+        return None;
+    }
     let g = gi.and_then(|i| s.games.get(i).cloned());
     s.boosted = true; s.gpid = pid; s.gcreated = created; s.gpath = path.to_string();
     s.gname = g.as_ref().map(|g| g.display()).unwrap_or_else(|| path.rsplit('\\').next().unwrap_or(path).trim_end_matches(".exe").to_string());
@@ -249,6 +260,7 @@ fn boost_start(pid: u32, path: &str, gi: Option<usize>) {
     sfx(3);
     balloon("Game session started", &format!("{} - Black Box recording. Ctrl+Alt+B marks a lag.", s.gname));
     log(&format!("session start {}", path));
+    Some(RestoreHold::new(pid, created))
 }
 fn boost_stop(reason: &str) {
     let s = st();
@@ -352,7 +364,7 @@ fn on_tick() {
     refresh_restore_hold();
     // game detection
     if !s.boosted && s.auto {
-        if let Some((pid, path, i)) = find_game(&ps) { boost_start(pid, &path, Some(i)); }
+        if let Some((pid, path, i, created)) = find_game(&ps) { let _ = boost_start(pid, &path, Some(i), Some(created)); }
         else if opt(O_HEUR) && s.heur.is_none() && s.tick % 5 == 0 { heuristic(); }
     }
     // in-session
@@ -384,6 +396,12 @@ fn heuristic() {
         let Some(path) = proc_path(pid) else { return };
         let l = path.to_lowercase();
         if l.contains("\\windows\\") || BROWSERS.iter().any(|b| l.ends_with(b)) || s.ignore.contains(&l) || l.ends_with("explorer.exe") { return; }
+        let exe = l.rsplit('\\').next().unwrap_or(&l);
+        // Do not suggest a game that is already in the library, even if its Auto-Boost toggle is off.
+        if s.games.iter().any(|g| g.matches(Some(&path), exe)) { return; }
+        // A held process must not bypass Restore through the fullscreen-app heuristic.
+        if s.restore_holds.iter().any(|h| h.pid == pid)
+            && restore::blocks_pid(&s.restore_holds, pid, proc_times(pid).map(|t| t.0)) { return; }
         s.heur = Some((pid, path));
     }
 }
@@ -529,14 +547,15 @@ fn dispatch(a: Act) {
         Act::Boost => {
             let ps = procs();
             if let Some((pid, path, i)) = s.games.iter().enumerate().find_map(|(i, g)| ps.iter().find(|p| p.name.to_lowercase() == g.exe()).and_then(|p| { let path = proc_path(p.pid); if g.matches(path.as_deref(), &p.name.to_lowercase()) { Some((p.pid, path.unwrap_or_default(), i)) } else { None } })) {
-                clear_restore_hold_for(pid);
-                boost_start(pid, &path, Some(i));
+                if let Some(hold) = boost_start(pid, &path, Some(i), None) { clear_restore_hold_for(hold); }
             } else { unsafe { pick_running(true); } }
         }
         Act::Restore => {
             if s.boosted {
-                s.restore_hold = Some(RestoreHold::new(s.gpid, s.gcreated));
+                let hold = RestoreHold::new(s.gpid, s.gcreated);
+                if restore::add_hold(&mut s.restore_holds, hold) { persist_restore_holds(); }
             }
+            s.heur = None;
             boost_stop("you pressed Restore");
         }
         Act::CloseBrowsers => { let n = close_browsers(); say(format!("Asked {} browser window(s) to close politely (tabs are restored next time).", n)); }
@@ -564,7 +583,15 @@ fn dispatch(a: Act) {
             save_games();
         }
         Act::OpenGameFolder(i) => { if let Some(g) = s.games.get(i) { if let Some((d, _)) = g.path.rsplit_once('\\') { shell_open(d, None); } } }
-        Act::HeurAdd => { if let Some((pid, p)) = s.heur.take() { profiles::add(&mut s.games, Game::new(&p, "", "running")); save_games(); let i = s.games.len() - 1; boost_start(pid, &p, Some(i)); } }
+        Act::HeurAdd => {
+            if let Some((pid, p)) = s.heur.take() {
+                profiles::add(&mut s.games, Game::new(&p, "", "running"));
+                save_games();
+                let normalized = profiles::normalize(&p);
+                let i = s.games.iter().position(|g| g.path == normalized);
+                if let Some(hold) = boost_start(pid, &p, i, None) { clear_restore_hold_for(hold); }
+            }
+        }
         Act::HeurIgnore => { if let Some((_, p)) = s.heur.take() { s.ignore.push(p.to_lowercase()); set("ignore", &s.ignore.join("|")); } }
         Act::PzDown => { s.pz_gb = s.pz_gb.saturating_sub(1).max(2); }
         Act::PzUp => { s.pz_gb = (s.pz_gb + 1).min(parse::pz_heap_max_gb(s.ram_total)); }
@@ -669,7 +696,9 @@ unsafe fn pick_running(boost: bool) {
         profiles::add(&mut s.games, Game::new(&path, "", "running"));
         save_games();
         let gi = s.games.iter().position(|g| g.path == profiles::normalize(&path));
-        if boost { clear_restore_hold_for(pid); boost_start(pid, &path, gi); } else { say(format!("Added {}.", apps[i].1)); }
+        if boost {
+            if let Some(hold) = boost_start(pid, &path, gi, None) { clear_restore_hold_for(hold); }
+        } else { say(format!("Added {}.", apps[i].1)); }
     }
 }
 fn self_test() {
@@ -994,6 +1023,7 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
 fn load_settings() {
     let s = st();
     s.kv = Kv::parse(&fs::read_to_string(settings_path()).unwrap_or_default());
+    s.restore_holds = restore::decode_holds(s.kv.get("restore_holds").unwrap_or(""));
     s.auto = s.kv.bool_or("auto", true);
     for (i, o) in OPTS.iter().enumerate() { s.opts[i] = s.kv.bool_or(o.0, o.1); }
     for (i, k) in ["theme", "sound", "size", "mascot"].iter().enumerate() { s.cfg[i] = s.kv.u32_or(k, s.cfg[i] as u32) as usize; }
