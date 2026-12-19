@@ -11,8 +11,8 @@ pub const MIN_CLIENT_H: i32 = 500;
 pub const NAV_TOP: i32 = 70;
 pub const NAV_FOOTER_H: i32 = 42;
 pub const NAV_ITEM_H: i32 = 48;
-pub const NAV_GROUP_H: i32 = 10;
-pub const NAV_GAP_H: i32 = 4;
+pub const NAV_GROUP_H: i32 = 8;
+pub const NAV_GAP_H: i32 = 2;
 pub const COMPACT_BREAKPOINT: i32 = 1;
 pub const MAX_CONTENT_W: i32 = 1080;
 
@@ -206,7 +206,7 @@ impl Layout {
     }
 }
 
-pub fn nav_height(collapsed_groups: u8, compact: bool) -> i32 {
+pub fn nav_height(collapsed_groups: u8, _compact: bool) -> i32 {
     let mut height = 0;
     let mut current = None;
     for item in NAV_ITEMS {
