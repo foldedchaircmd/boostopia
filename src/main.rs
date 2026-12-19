@@ -852,6 +852,32 @@ fn on_result(r: Res) {
                 say("No installed Steam / Epic / GOG manifests were found. Check that the store libraries are accessible, then open Boostopia's log for scan diagnostics.");
                 return;
             }
+
+            // An exact executable path was already confirmed by the user when it was manually
+            // added. Enrich that existing profile with its store/AppID provenance without
+            // replacing any optimization flags or custom display name.
+            let s = st();
+            let mut linked = 0usize;
+            for game in &c {
+                let is_store_source = game.source.starts_with("steam:")
+                    || game.source.starts_with("epic:")
+                    || game.source.starts_with("gog:");
+                if !is_store_source { continue; }
+                for path in &game.paths {
+                    let candidate = Game::new(path, &game.name, &game.source);
+                    if let Some(saved) = s.games.iter_mut().find(|saved| saved.path == candidate.path) {
+                        if matches!(saved.source.as_str(), "manual" | "running") {
+                            saved.source = candidate.source.clone();
+                            if saved.name.trim().is_empty() {
+                                saved.name = candidate.name.clone();
+                            }
+                            linked += 1;
+                        }
+                    }
+                }
+            }
+            if linked > 0 { save_games(); }
+
             let mut items = vec![];
             let mut map = vec![];
             for game in &c {
@@ -860,10 +886,27 @@ fn on_result(r: Res) {
                     map.push((game.name.clone(), game.source.clone(), String::new(), game.install_dir.clone()));
                 } else {
                     for path in game.paths.iter().take(2) {
+                        let identity = Game::new(path, &game.name, &game.source).path;
+                        if s.games.iter().any(|saved| saved.path == identity) {
+                            continue;
+                        }
                         items.push(format!("{}  -  {}", game.name, path.rsplit('\\').next().unwrap_or(path)));
                         map.push((game.name.clone(), game.source.clone(), path.clone(), game.install_dir.clone()));
                     }
                 }
+            }
+
+            if items.is_empty() {
+                if linked > 0 {
+                    say(format!("Linked {} existing game(s) to their local store entries. Existing tuning settings were preserved.", linked));
+                } else {
+                    say("All discovered games are already in your collection.");
+                }
+                return;
+            }
+
+            if linked > 0 {
+                say(format!("Linked {} existing game(s) to their local store entries.", linked));
             }
             if let Some(i) = menu(&items) {
                 let (name, source, candidate, install_dir) = &map[i];
