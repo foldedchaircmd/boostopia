@@ -415,3 +415,103 @@ The user must run the artifact above and provide a screenshot of the Game Librar
 - Search, sorting, favorites, keyboard navigation, hover animations, and more sophisticated game-shelf grouping remain future work.
 - Some global actions (such as Pause Windows Search) retain their pre-existing privilege requirements.
 - Visual acceptance remains dependent on native screenshot review. Do not advance to hardware matching or AI Insights until the user accepts the Game Library redesign.
+
+
+---
+
+# Session 11.1 — Design system and application shell (implementation published; CI passed; native visual QA pending)
+
+## Scope
+The user approved a full application-wide UI overhaul, beginning with a foundation stage. This stage updates the reusable design system and shell only. It does **not** claim that the individual content pages have been redesigned.
+
+## What changed
+- `src/core/theme.rs`
+  - Added `Metrics` design tokens: spacing scale, radii, control heights and typography scale.
+  - Expanded semantic surfaces and borders: alternate/raised/hover surfaces, subtle border, focus border.
+  - Updated the default dark palette to a neutral navy/slate foundation, with controlled blue/purple accent usage. Light/dark/accent/custom accent behaviour remains supported.
+  - Kept the theme generation pure and covered by the existing unit tests.
+- `src/core/shell.rs`
+  - Replaced the wide/expanded sidebar geometry with a fixed 68px icon rail.
+  - Reduced the in-client header from 92px to 56px and content top from 104px to 72px.
+  - Rebased the legacy content coordinate canvas from x=180 / width=716 to x=84 / width=900, with a 1080px maximum content width.
+  - Set compact icon-rail layout as the only shell presentation. Existing page IDs and navigation order remain unchanged.
+  - Navigation geometry now uses 48px rows with compact group separators and a matching scroll range.
+- `src/app.rs`
+  - Binds the legacy page constants to the new shell geometry.
+  - Added a cached resolved-theme value to UI-thread state.
+  - New state defaults to icon-rail navigation. The legacy persisted `nav_compact` value remains readable but no longer expands the rail.
+- `src/ui.rs`
+  - Replaced two-letter page labels in navigation with native GDI vector glyphs for all 11 destinations.
+  - Added active/hover states, accent selection marker, group separators and hover labels rendered as small tooltips.
+  - Replaced the large header/banner with a compact page-title/status header. Boost Now remains available when idle; Mark Lag, Close Browsers and Restore remain available during a live session.
+  - Preserved the application icon/mascot preference in the rail, with a Boostopia monogram fallback.
+  - Theme colors are resolved once at the start of a paint and then read from `St::resolved_theme`; color sentinel resolution no longer recalculates the theme per primitive.
+  - Shared button/card primitives now consume radius tokens, and font creation uses the type scale.
+  - Titlebar color/text now follows the active theme.
+  - Vector icon GDI pens are created, restored and deleted within each draw call. Existing hit-list and owner-drawn paint architecture is retained.
+  - Removed the obsolete static `THEMES` palette, unused color mixer, unused status-level helper and old header-only color sentinel.
+- `src/main.rs`
+  - Nav-wheel scroll calculation uses the fixed icon-rail geometry.
+  - Existing keyboard page shortcuts, fullscreen handling, tray actions, Restore and live-session actions remain in place.
+- `src/pages_a.rs`
+  - Removed the obsolete, unused statistic helper / detail-heading constant left behind by the prior Game Library implementation.
+  - Normalized the local card-gap constant name. This does not redesign the page content.
+- No new crate dependencies were added.
+- No game-profile, settings, optimization-worker, process-detection, Restore Hold, Change Journal, Pulse, Black Box or Auto-Clean business logic was intentionally changed.
+
+## Current architecture and known migration boundary
+- The application remains a native Win32 owner-drawn GDI application. No WebView, browser runtime or frontend framework was introduced.
+- The shell continues to call the existing page render functions and rebuild the same hit-test list during paint.
+- Pages A, B and C still contain many fixed `CX/CW`-anchored coordinates. The wider 900px base canvas reduces the old stretching, but it is not a substitute for width-aware page layouts. These pages remain in scope for later stages.
+- The visual token metrics are established and are consumed by the shared card/button primitives and font creation. Not every old page drawing call has been migrated to the new tokens yet.
+- The new rail uses immediate hover labels rather than a separate delayed Win32 tooltip window. No keyboard tab/focus navigation was added in this stage; existing numeric page shortcuts remain.
+- Old navigation group-collapse and compact/expanded state fields remain persisted for compatibility but are no longer visually exposed by the fixed icon rail.
+- The HONE reference is a design direction only. Boostopia keeps its own branding and capabilities.
+
+## Publication
+- Development branch: `session2-provenance`.
+- Implementation/tested source commit: `ff5eba06c9ea09f31bd77d66431d8d20b0bfb4c0`.
+- Latest source HEAD before this handoff update: `ff5eba06c9ea09f31bd77d66431d8d20b0bfb4c0`.
+- `main` remains untouched at `f810f9b5e784d7ef2541d8c951dfbaf08398ff34`.
+- Changed source files: `src/core/theme.rs`, `src/core/shell.rs`, `src/app.rs`, `src/ui.rs`, `src/main.rs`, and `src/pages_a.rs`.
+- No changes were pushed to `main`.
+
+## CI verification — passed
+- Workflow: [windows-build run #50444043816](https://github.com/foldedchaircmd/boostopia/actions/runs/50444043816).
+- Tested HEAD: `ff5eba06c9ea09f31bd77d66431d8d20b0bfb4c0`.
+- Pinned Linux library tests: **178 passed, 0 failed, 0 ignored**.
+- Windows target `x86_64-pc-windows-gnullvm`: Windows `cargo check`, release build, PE inspection, package checksum verification and artifact upload all succeeded.
+- The final Linux and Windows jobs completed without compiler warnings.
+- All shipped executable/DLL files were validated as PE32+ AMD64.
+- Artifact: [boostopia-windows-x64-gnullvm](https://github.com/foldedchaircmd/boostopia/actions/runs/50444043816/artifacts/17292186563), ID `17292186563`, 557,294 bytes, expires `2027-01-02T04:35:57Z`.
+- Artifact ZIP SHA-256: `a3831deb7f19f9d28fc0c9dd9d5af41ef4cfaf771aed55d6a5b0e7a44fbb4346`.
+- `boostopia.exe` SHA-256: `159b7414d8a7057b0e670d6cb0b572e3e5ff1820fe0b156cc318a7d560eaee90`.
+- `BUILD_INFO.txt` SHA-256: `364455ecde53732bcb17c6722129e278b211cb136bfdab9d127f667b27fc7088`.
+- `IMPORTS.txt` SHA-256: `af72453e716b43a5381dd75bf89346d2ff7f9fba16ce477402daadb828275e80`.
+- PE/package checksum verification reported all package entries OK.
+- Library test count remains 178; `tools/toolchain.env` did not need to change.
+
+## Native Windows QA — NOT YET VERIFIED
+The CI job is a Linux-hosted Windows cross-build. It does not prove native rendering or interactions on the user's Windows machine.
+
+Run the artifact and capture screenshots at:
+1. 1240 × 720 logical pixels (default).
+2. 920 × 640.
+3. 1440 × 900.
+4. 100%, 115% and 130% DPI if available.
+
+Inspect:
+- Fixed rail width, all 11 glyphs, active marker, hover tooltip placement, scroll range and pinned footer.
+- Header height, title/subtitle truncation and all live-session actions.
+- Light/dark modes, all accent choices and theme-aware Windows titlebar text.
+- Every page at the new shell dimensions; legacy pages may still need page-specific layout fixes.
+- Navigation click target alignment, hover cursor, mousewheel rail scrolling and numeric page shortcuts.
+- Live-session Mark Lag / Close Browsers / Restore behaviour and Restore Hold regression.
+
+Do not describe the shell as visually accepted until the user reviews native screenshots. Do not move to the next stage without the screenshot feedback.
+
+## Next stages
+- **11.2 — Game Library composition:** proper 30/70 split, wrapped settings labels, real game shelf/details hierarchy.
+- **11.3 — Artwork:** Windows Imaging Component (WIC) PNG/JPEG decoder, executable-icon fallback, decode-once cache and GDI lifetime checks. Add required `windows-sys` features deliberately and update the PE import audit.
+- **11.4 — Overview / Live Session / Diagnostics / Black Box:** page-specific, width-aware layouts and shared components.
+- **11.5 — Remaining pages:** Tweaks, Maintenance, PC & Hardware, Startup & Apps, Change Journal, Settings and Appearance; then size/DPI regression and final handoff.
