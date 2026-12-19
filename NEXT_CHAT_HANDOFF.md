@@ -6,7 +6,7 @@ Purpose: Full context transfer to the next ChatGPT conversation. Read this befor
 
 - Repository: https://github.com/foldedchaircmd/boostopia
 - Working branch: session2-provenance
-- Current branch HEAD: f2e29535f3ce8027b75c6cf57a6c06e0f8b7b999
+- Current branch HEAD: a31f7fd111c97b737f4a486cf1cae71050537b74
 - Main HEAD: f810f9b5e784d7ef2541d8c951dfbaf08398ff34 (untouched)
 - Cargo package version: 1.0.0 (Cargo.toml)
 - Latest changelog/engine lineage label: V12.1.4.1 (CHANGELOG.md; this is NOT the Cargo package version)
@@ -138,8 +138,9 @@ The user ran the Session 10 build and supplied a screenshot. It still looked lik
 Implementation commit:
 ff5eba06c9ea09f31bd77d66431d8d20b0bfb4c0
 
-Latest branch HEAD includes the handoff update:
-f2e29535f3ce8027b75c6cf57a6c06e0f8b7b999
+Latest tested source/handoff checkpoint before this separate file: f2e29535f3ce8027b75c6cf57a6c06e0f8b7b999
+Latest branch HEAD after adding NEXT_CHAT_HANDOFF.md: a31f7fd111c97b737f4a486cf1cae71050537b74
+The a31f7fd commit adds documentation only; it does not change app source.
 
 Files changed:
 - src/core/theme.rs
