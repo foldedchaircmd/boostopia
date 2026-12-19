@@ -248,22 +248,28 @@ pub unsafe fn fillr(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, c: u32) {
 
 /// Draw a locally stored BMP cover, cropped to fill its destination rectangle.
 /// Returns false when the file cannot be loaded so callers can draw a safe generated fallback.
-pub unsafe fn draw_bitmap(dc: HDC, path: &str, x: i32, y: i32, width: i32, height: i32) -> bool {
+pub unsafe fn draw_bitmap(dc: HDC, key: u64, path: &str, x: i32, y: i32, width: i32, height: i32) -> bool {
     if width <= 0 || height <= 0 {
         return false;
     }
-    let path_w = w(path);
-    let bitmap = LoadImageW(
-        0,
-        path_w.as_ptr(),
-        0,
-        0,
-        0,
-        0x0010 | 0x2000, // LR_LOADFROMFILE | LR_CREATEDIBSECTION
-    ) as HBITMAP;
-    if bitmap == 0 {
-        return false;
-    }
+    let bitmap = if let Some(cached) = st().artwork_cache.get(&key).copied() {
+        cached as HBITMAP
+    } else {
+        let path_w = w(path);
+        let loaded = LoadImageW(
+            0,
+            path_w.as_ptr(),
+            0,
+            0,
+            0,
+            0x0010 | 0x2000, // LR_LOADFROMFILE | LR_CREATEDIBSECTION
+        ) as HBITMAP;
+        if loaded == 0 {
+            return false;
+        }
+        st().artwork_cache.insert(key, loaded as isize);
+        loaded
+    };
     let memory_dc = CreateCompatibleDC(dc);
     if memory_dc == 0 {
         DeleteObject(bitmap as HGDIOBJ);
@@ -294,6 +300,11 @@ pub unsafe fn draw_bitmap(dc: HDC, path: &str, x: i32, y: i32, width: i32, heigh
             (0, (sh - crop_h) / 2, sw, crop_h)
         };
         let saved = SaveDC(dc);
+        if saved == 0 {
+            SelectObject(memory_dc, old);
+            DeleteDC(memory_dc);
+            return false;
+        }
         IntersectClipRect(dc, dx, dy, dx + dw, dy + dh);
         ok = StretchBlt(
             dc,
@@ -308,9 +319,7 @@ pub unsafe fn draw_bitmap(dc: HDC, path: &str, x: i32, y: i32, width: i32, heigh
             source_h,
             SRCCOPY,
         ) != 0;
-        if saved != 0 {
-            RestoreDC(dc, saved);
-        }
+        RestoreDC(dc, saved);
     }
     SelectObject(memory_dc, old);
     DeleteDC(memory_dc);

@@ -425,7 +425,7 @@ unsafe fn library_tile(dc: HDC, g: &Game, index: usize, x: i32, y: i32, w: i32, 
     let cover_h = h - 66;
     let id = gamegrid::id_of(g);
     let art_path = library_art_path(id);
-    if !draw_bitmap(dc, &art_path, cover_x, cover_y, cover_w, cover_h) {
+    if !draw_bitmap(dc, id, &art_path, cover_x, cover_y, cover_w, cover_h) {
         let art = gamegrid::tile_art(&g.path);
         rrect(dc, cover_x, cover_y, cover_w, cover_h, 7, Some(c3(art.base)), None);
         // Fallback art is intentionally understated; users can replace it with a local BMP cover.
@@ -478,7 +478,7 @@ unsafe fn library_tile(dc: HDC, g: &Game, index: usize, x: i32, y: i32, w: i32, 
 }
 
 unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &St) -> i32 {
-    let h = 426;
+    let h = 486;
     card(dc, x, y, w, h);
     dt(dc, x + 16, y + 12, w - 32, 24, "GLOBAL OPTIMIZATION", PLUM, F_BOLD, 4);
     dt(dc, x + 16, y + 38, w - 32, 34, "Temporary changes while a game runs.", MUTE, F_SMALL, 4);

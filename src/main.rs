@@ -596,6 +596,9 @@ fn dispatch(a: Act) {
                 }
                 let folder = format!("{}\\artwork", win::data_dir());
                 let target = format!("{}\\{:016x}.bmp", folder, id);
+                if let Some(bitmap) = st().artwork_cache.remove(&id) {
+                    DeleteObject(bitmap as HGDIOBJ);
+                }
                 if let Err(e) = fs::create_dir_all(&folder).and_then(|_| fs::copy(&source, &target).map(|_| ())) {
                     say(format!("Could not save cover art: {}", e));
                 } else {
@@ -603,7 +606,18 @@ fn dispatch(a: Act) {
                 }
             }
         },
-        Act::RemoveGame(i) => { if i < s.games.len() && confirm(&format!("Remove {} from your games?", s.games[i].display())) { let k = gamegrid::key(&s.games[i]); s.games.remove(i); s.sel_game = gamegrid::after_remove(s.sel_game.take(), &k); save_games(); } }
+        Act::RemoveGame(i) => {
+            if i < s.games.len() && confirm(&format!("Remove {} from your games?", s.games[i].display())) {
+                let k = gamegrid::key(&s.games[i]);
+                let id = gamegrid::id_of(&s.games[i]);
+                s.games.remove(i);
+                s.sel_game = gamegrid::after_remove(s.sel_game.take(), &k);
+                if let Some(bitmap) = s.artwork_cache.remove(&id) {
+                    unsafe { DeleteObject(bitmap as HGDIOBJ); }
+                }
+                save_games();
+            }
+        }
         Act::GameFlag(i, k) => {
             let Some(g) = s.games.get_mut(i) else { return };
             match k { 0 => g.auto = !g.auto, 1 => g.high_perf = !g.high_perf, 2 => g.above_normal = !g.above_normal, 3 => g.lower_bg = !g.lower_bg, _ => {
