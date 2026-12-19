@@ -95,6 +95,44 @@ pub fn columns_for_width(
     }
 }
 
+/// Card shelf geometry that depends on the real number of games, not just on width.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Shelf {
+    /// Cards drawn on this page (never more than the games that exist).
+    pub count: usize,
+    pub item_width: i32,
+    pub gap: i32,
+    /// Left inset that centers a short row inside the available width.
+    pub x_offset: i32,
+    /// Slots that fit across; the paging step when the collection is larger.
+    pub slots: usize,
+}
+
+/// Fit `game_count` cards into `available_width` without reserving empty slots.
+/// Widths stay within `min_w..=max_w`; a row narrower than the area is centered.
+pub fn shelf_for(
+    available_width: i32,
+    game_count: usize,
+    min_w: i32,
+    max_w: i32,
+    gap: i32,
+    max_columns: usize,
+) -> Shelf {
+    let fit = columns_for_width(available_width, min_w, gap, max_columns);
+    let slots = fit.count;
+    let count = game_count.min(slots).max(1);
+    let raw = (available_width.max(1) - gap * (count as i32 - 1)) / count as i32;
+    let item_width = raw.clamp(min_w.min(available_width.max(1)), max_w.max(min_w));
+    let total = item_width * count as i32 + gap * (count as i32 - 1);
+    Shelf {
+        count,
+        item_width,
+        gap,
+        x_offset: ((available_width - total) / 2).max(0),
+        slots,
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 #[repr(u8)]
 pub enum NavGroup {
@@ -327,6 +365,32 @@ pub fn nav_scroll_max(layout: Layout, collapsed_groups: u8) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shelf_never_reserves_empty_slots() {
+        for n in [1usize, 3, 4, 6, 8, 12] {
+            let s = shelf_for(1500, n, 165, 250, 12, 8);
+            assert!(s.count <= n && s.count >= 1, "n={n}");
+            assert!(s.item_width >= 165 && s.item_width <= 250, "n={n}");
+            let total = s.item_width * s.count as i32 + 12 * (s.count as i32 - 1);
+            assert!(s.x_offset >= 0 && s.x_offset * 2 + total <= 1500 + 1, "n={n}");
+        }
+    }
+
+    #[test]
+    fn four_games_use_four_capped_centered_cards() {
+        let s = shelf_for(1500, 4, 165, 250, 12, 8);
+        assert_eq!((s.count, s.item_width), (4, 250));
+        assert!(s.x_offset > 0);
+    }
+
+    #[test]
+    fn narrow_shelf_pages_by_slots() {
+        let s = shelf_for(500, 12, 165, 250, 12, 8);
+        assert_eq!(s.count, s.slots);
+        assert!(s.slots < 12);
+        assert_eq!(s.x_offset, 0);
+    }
+
     use super::*;
 
     #[test]
