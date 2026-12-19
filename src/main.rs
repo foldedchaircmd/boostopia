@@ -7,6 +7,7 @@ mod pages_a;
 mod pages_b;
 mod pages_c;
 mod ui;
+mod wic;
 #[allow(dead_code)]
 mod win;
 #[allow(dead_code)]
@@ -569,7 +570,12 @@ fn dispatch(a: Act) {
                 if profiles::add(&mut st().games, Game::new(&p, "", "manual")) { save_games(); say(format!("Added {}.", p.rsplit('\\').next().unwrap_or(&p))); } else { say("Already in your list."); }
             }
         },
-        Act::ScanGames => { say("Scanning Steam / Epic / GOG libraries…"); post(Job::ScanGames); }
+        Act::ScanGames => {
+            // Explicit rescan refreshes local artwork associations too.
+            s.steam_artwork_paths.clear();
+            say("Scanning Steam / Epic / GOG libraries…");
+            post(Job::ScanGames);
+        }
         Act::PickRunning => unsafe { pick_running(false); },
         // The click target carries the game's identity (hash of its normalized exe path), and the selection
         // is stored as that path: neither depends on the game's position in the list.
@@ -630,11 +636,7 @@ fn dispatch(a: Act) {
                 }
                 let folder = format!("{}\\artwork", win::data_dir());
                 let target = format!("{}\\{:016x}.bmp", folder, id);
-                if let Some(bitmap) = st().artwork_cache.remove(&id) {
-                    if bitmap != 0 {
-                        DeleteObject(bitmap as HGDIOBJ);
-                    }
-                }
+                clear_artwork_cache_entry(id);
                 if let Err(e) = fs::create_dir_all(&folder).and_then(|_| fs::copy(&source, &target).map(|_| ())) {
                     say(format!("Could not save cover art: {}", e));
                 } else {
@@ -648,11 +650,8 @@ fn dispatch(a: Act) {
                 let id = gamegrid::id_of(&s.games[i]);
                 s.games.remove(i);
                 s.sel_game = gamegrid::after_remove(s.sel_game.take(), &k);
-                if let Some(bitmap) = s.artwork_cache.remove(&id) {
-                    if bitmap != 0 {
-                        unsafe { DeleteObject(bitmap as HGDIOBJ); }
-                    }
-                }
+                clear_artwork_cache_entry(id);
+                s.steam_artwork_paths.remove(&id);
                 let cover_path = format!("{}\\artwork\\{:016x}.bmp", win::data_dir(), id);
                 let _ = fs::remove_file(cover_path);
                 save_games();

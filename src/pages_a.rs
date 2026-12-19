@@ -354,8 +354,42 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
 
 /// Name + path block at the top of the selected game's panel.
 /// Height of the selected game's panel: header, five toggles, optional "Open folder" row.
-fn library_art_path(id: u64) -> String {
-    format!("{}\\artwork\\{:016x}.bmp", crate::win::data_dir(), id)
+fn library_art_path(game: &Game, id: u64) -> Option<String> {
+    let custom = format!("{}\\artwork\\{:016x}.bmp", crate::win::data_dir(), id);
+    if std::fs::metadata(&custom).map(|m| m.is_file() && m.len() > 0).unwrap_or(false) {
+        return Some(custom);
+    }
+
+    if let Some(cached) = st().steam_artwork_paths.get(&id) {
+        if let Some(path) = cached {
+            if std::fs::metadata(path).map(|m| m.is_file() && m.len() > 0).unwrap_or(false) {
+                return Some(path.clone());
+            }
+            st().steam_artwork_paths.remove(&id);
+        } else {
+            return None;
+        }
+    }
+
+    let resolved = boostopia::core::steamart::steam_appid(&game.source).and_then(|appid| {
+        let steam_path = crate::win::reg_text(false, "Software\\Valve\\Steam", "SteamPath")
+            .map(|p| p.replace('/', char::from(92)))
+            .unwrap_or_else(|| String::from(r"C:\Program Files (x86)\Steam"));
+        let steam_root = std::path::PathBuf::from(steam_path);
+        let mut roots = vec![steam_root.clone()];
+        let vdf = steam_root.join("steamapps").join("libraryfolders.vdf");
+        if let Ok(contents) = std::fs::read_to_string(vdf) {
+            for root in boostopia::core::parse::steam_library_paths(&contents) {
+                let candidate = std::path::PathBuf::from(root);
+                let duplicate = roots.iter().any(|p| p.to_string_lossy().eq_ignore_ascii_case(&candidate.to_string_lossy()));
+                if !duplicate { roots.push(candidate); }
+            }
+        }
+        boostopia::core::steamart::resolve(&roots, appid)
+            .map(|(path, _variant)| path.to_string_lossy().into_owned())
+    });
+    st().steam_artwork_paths.insert(id, resolved.clone());
+    resolved
 }
 
 fn c3(c: [u8; 3]) -> u32 {
@@ -384,8 +418,8 @@ unsafe fn library_tile(dc: HDC, g: &Game, index: usize, x: i32, y: i32, w: i32, 
     let cover_w = w - inset * 2;
     let cover_h = h - 66;
     let id = gamegrid::id_of(g);
-    let art_path = library_art_path(id);
-    if !draw_bitmap(dc, id, &art_path, cover_x, cover_y, cover_w, cover_h) {
+    let art_path = library_art_path(g, id);
+    if !art_path.as_deref().map(|path| draw_bitmap(dc, id, path, cover_x, cover_y, cover_w, cover_h)).unwrap_or(false) {
         let art = gamegrid::tile_art(&g.path);
         rrect(dc, cover_x, cover_y, cover_w, cover_h, 7, Some(c3(art.base)), None);
         // Fallback art is intentionally understated; users can replace it with a local BMP cover.

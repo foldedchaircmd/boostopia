@@ -685,3 +685,12 @@ Do not claim native visual acceptance until screenshots from the actual Windows 
 - Removed the Reisen portrait from the optimization panel (src/pages_a.rs). Overview keeps the large mascot; Game Library toolbar has none.
 - Tests: 190 passed on Linux; `EXPECTED_LIB_TESTS=190`. Windows CI not run for this commit.
 - NOT done: wiring resolver into the card draw path, WIC JPEG/PNG decode (artwork_cache still BMP-only via LoadImageW, and it caches failures as 0 keyed by game id: replace with steamart::cache_key), icon refinement, sidebar brand mark. Steam art does NOT display yet.
+
+
+## Session 11.4 — offline Steam artwork display integration (CI pending)
+- Integrated the existing offline Steam App-ID resolver into Game Library selection. User-selected local BMP remains first priority; when absent, Steam-tagged games resolve a local App-ID match from the Steam install root and library roots. No network requests were introduced.
+- Added `src/wic.rs`, a small Windows Imaging Component decoder for local JPEG/PNG using Windows COM/WIC and no new Cargo dependency. It returns bounded top-down 32bpp premultiplied BGRA pixels.
+- Added cached GDI DIB-section rendering with AlphaBlend for WIC images. Existing BMP custom covers retain LoadImageW/StretchBlt.
+- Cache entries now carry source path and file metadata stamp; source replacement or modification invalidates the previous HBITMAP. Failed-load results are tied to the specific source path/stamp.
+- Steam artwork paths are resolved once per game and refreshed when the user explicitly rescans libraries. Manual covers always take precedence.
+- Native Windows visual QA remains pending; verify actual file naming patterns on the user's Steam installation.

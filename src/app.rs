@@ -65,6 +65,17 @@ pub struct FullscreenSnapshot {
 }
 
 pub struct St {
+#[derive(Clone, Debug)]
+pub struct ArtworkCacheEntry {
+    pub path: String,
+    pub stamp: u128,
+    pub bitmap: isize,
+    pub width: i32,
+    pub height: i32,
+    pub premultiplied_alpha: bool,
+}
+
+
     pub hwnd: isize, pub dpi: i32, pub sys_dpi: i32, pub fonts: [isize; 7], pub icon: isize,
     pub page: usize, pub scroll: [i32; 12], pub content_h: i32, pub hits: Vec<(i32, i32, i32, i32, Act)>, pub clip: Option<(i32, i32)>,
     pub layout: Layout, pub content_transform: bool, pub nav_scroll: i32, pub nav_collapsed: u8, pub nav_compact_user: bool,
@@ -83,7 +94,9 @@ pub struct St {
     pub commit: Option<(f64, f64)>, pub page_size: u64, pub lists: Option<Lists>, pub hogs: Vec<(String, u64, u64, u32)>, pub ncpu: u32,
     pub msg: String, pub msg_until: u64, pub elevated: bool, pub task_mode: u32,
     // games
-    pub games: Vec<Game>, pub auto: bool, pub sel_game: Option<String>, pub artwork_cache: HashMap<u64, isize>, pub library_offset: usize, pub library_page_size: usize, pub heur: Option<(u32, String)>, pub ignore: Vec<String>, pub last_session: String,
+    pub games: Vec<Game>, pub auto: bool, pub sel_game: Option<String>,
+    pub artwork_cache: HashMap<u64, ArtworkCacheEntry>, pub steam_artwork_paths: HashMap<u64, Option<String>>,
+    pub library_offset: usize, pub library_page_size: usize, pub heur: Option<(u32, String)>, pub ignore: Vec<String>, pub last_session: String,
     // boost
     pub boosted: bool, pub gpid: u32, pub gcreated: u64, pub gpath: String, pub gname: String, pub started_ms: u64, pub started_unix: i64,
     /// Processes explicitly restored by the user; held independently across app restarts.
@@ -129,7 +142,8 @@ impl St {
             tick: 0, last_sys: None, cpu: None, ram_total: 0.0, ram_used: 0.0, ram_pct: 0, avail_mb: None, mem_raw: None, commit_raw: None, lists_ms: None, gdrive: None,
             pulse: VecDeque::new(), pulse_hw: Arc::new(HardwareFacts::default()), pulse_logged: 0, commit: None, page_size: 4096, lists: None, hogs: vec![], ncpu: 1,
             msg: String::new(), msg_until: 0, elevated: false, task_mode: 0,
-            games: vec![], auto: true, sel_game: None, artwork_cache: HashMap::new(), library_offset: 0, library_page_size: 4, heur: None, ignore: vec![], last_session: String::new(),
+            games: vec![], auto: true, sel_game: None, artwork_cache: HashMap::new(),
+            steam_artwork_paths: HashMap::new(), library_offset: 0, library_page_size: 4, heur: None, ignore: vec![], last_session: String::new(),
             boosted: false, gpid: 0, gcreated: 0, gpath: String::new(), gname: String::new(), started_ms: 0, started_unix: 0, restore_holds: vec![], boost_lines: vec![], browsers_open: false, warned: false, muted: 0, unknown_alive: 0, game_tree: vec![],
             ring: Ring::new(90), pdh: None, pdh_idle: None, prev_gcpu: None, prev_io: None, mark_at: None, mark_next: false, incident: None, sess: vec![], sess_stride: 1, sess_n: 0,
             sess_path: String::new(), sess_buf: String::new(), top_other: None, prev_cpu_map: HashMap::new(), prev_cpu_ms: 0, frames: [None, None], frame_err: String::new(), sessions_txt: vec![],

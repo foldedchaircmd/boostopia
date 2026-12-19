@@ -160,82 +160,133 @@ pub unsafe fn fillr(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, c: u32) {
 
 /// Draw a locally stored BMP cover, cropped to fill its destination rectangle.
 /// Returns false when the file cannot be loaded so callers can draw a safe generated fallback.
-pub unsafe fn draw_bitmap(dc: HDC, key: u64, path: &str, x: i32, y: i32, width: i32, height: i32) -> bool {
-    if width <= 0 || height <= 0 {
-        return false;
+fn artwork_file_stamp(path: &str) -> u128 {
+    let Ok(meta) = std::fs::metadata(path) else { return 0; };
+    if !meta.is_file() || meta.len() == 0 { return 0; }
+    let modified = meta.modified().ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos()).unwrap_or(0);
+    ((meta.len() as u128) << 64) ^ modified
+}
+
+pub fn clear_artwork_cache_entry(key: u64) {
+    if let Some(entry) = st().artwork_cache.remove(&key) {
+        if entry.bitmap != 0 {
+            unsafe { DeleteObject(entry.bitmap as HGDIOBJ); }
+        }
     }
-    let bitmap = if let Some(cached) = st().artwork_cache.get(&key).copied() {
-        if cached == 0 {
-            return false;
-        }
-        cached as HBITMAP
-    } else {
+}
+
+unsafe fn load_artwork_bitmap(dc: HDC, path: &str) -> Option<(HBITMAP, i32, i32, bool)> {
+    let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    if ext == "bmp" {
         let path_w = w(path);
-        let loaded = LoadImageW(
-            0,
-            path_w.as_ptr(),
-            0,
-            0,
-            0,
-            0x0010 | 0x2000, // LR_LOADFROMFILE | LR_CREATEDIBSECTION
-        ) as HBITMAP;
-        if loaded == 0 {
-            st().artwork_cache.insert(key, 0);
-            return false;
+        let bitmap = LoadImageW(0, path_w.as_ptr(), 0, 0, 0, 0x0010 | 0x2000) as HBITMAP;
+        if bitmap == 0 { return None; }
+        let mut info: BITMAP = mem::zeroed();
+        if GetObjectW(bitmap as HGDIOBJ, mem::size_of::<BITMAP>() as i32,
+            &mut info as *mut BITMAP as *mut core::ffi::c_void) == 0
+            || info.bmWidth <= 0 || info.bmHeight <= 0 {
+            DeleteObject(bitmap as HGDIOBJ);
+            return None;
         }
-        st().artwork_cache.insert(key, loaded as isize);
-        loaded
+        return Some((bitmap, info.bmWidth, info.bmHeight, false));
+    }
+    if !matches!(ext.as_str(), "jpg" | "jpeg" | "png") { return None; }
+
+    let decoded = crate::wic::decode_file(path)?;
+    let mut bmi: BITMAPINFO = mem::zeroed();
+    bmi.bmiHeader.biSize = mem::size_of::<BITMAPINFOHEADER>() as u32;
+    bmi.bmiHeader.biWidth = decoded.width;
+    bmi.bmiHeader.biHeight = -decoded.height;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    bmi.bmiHeader.biSizeImage = decoded.pixels.len().min(u32::MAX as usize) as u32;
+    let mut bits: *mut core::ffi::c_void = ptr::null_mut();
+    let bitmap = CreateDIBSection(dc, &bmi, DIB_RGB_COLORS, &mut bits, 0, 0);
+    if bitmap == 0 || bits.is_null() {
+        if bitmap != 0 { DeleteObject(bitmap as HGDIOBJ); }
+        return None;
+    }
+    ptr::copy_nonoverlapping(decoded.pixels.as_ptr(), bits as *mut u8, decoded.pixels.len());
+    Some((bitmap, decoded.width, decoded.height, true))
+}
+
+/// Draw a manually selected BMP or automatically resolved local Steam JPEG/PNG.
+/// Cache identity includes path + file metadata; a replaced source invalidates the old HBITMAP.
+pub unsafe fn draw_bitmap(dc: HDC, key: u64, path: &str, x: i32, y: i32, width: i32, height: i32) -> bool {
+    if width <= 0 || height <= 0 || path.is_empty() { return false; }
+    let stamp = artwork_file_stamp(path);
+    let stale = st().artwork_cache.get(&key)
+        .map(|e| e.path != path || e.stamp != stamp)
+        .unwrap_or(false);
+    if stale { clear_artwork_cache_entry(key); }
+
+    if !st().artwork_cache.contains_key(&key) {
+        let loaded = if stamp != 0 { load_artwork_bitmap(dc, path) } else { None };
+        let entry = match loaded {
+            Some((bitmap, width, height, alpha)) => ArtworkCacheEntry {
+                path: path.to_string(), stamp, bitmap: bitmap as isize,
+                width, height, premultiplied_alpha: alpha,
+            },
+            None => ArtworkCacheEntry {
+                path: path.to_string(), stamp, bitmap: 0,
+                width: 0, height: 0, premultiplied_alpha: false,
+            },
+        };
+        st().artwork_cache.insert(key, entry);
+    }
+
+    let (bitmap, sw, sh, alpha) = match st().artwork_cache.get(&key) {
+        Some(e) if e.bitmap != 0 && e.width > 0 && e.height > 0 =>
+            (e.bitmap as HBITMAP, e.width, e.height, e.premultiplied_alpha),
+        _ => return false,
     };
     let memory_dc = CreateCompatibleDC(dc);
-    if memory_dc == 0 {
+    if memory_dc == 0 { return false; }
+    let old = SelectObject(memory_dc, bitmap as HGDIOBJ);
+    if old == 0 || old == HGDI_ERROR { DeleteDC(memory_dc); return false; }
+
+    let dx = d(rx(x));
+    let dy = d(y);
+    let dw = d(rw(width)).max(1);
+    let dh = d(height).max(1);
+    let target_ratio = dw as f64 / dh as f64;
+    let source_ratio = sw as f64 / sh as f64;
+    let (sx, sy, source_w, source_h) = if source_ratio > target_ratio {
+        let crop_w = ((sh as f64 * target_ratio).round() as i32).clamp(1, sw);
+        ((sw - crop_w) / 2, 0, crop_w, sh)
+    } else {
+        let crop_h = ((sw as f64 / target_ratio).round() as i32).clamp(1, sh);
+        (0, (sh - crop_h) / 2, sw, crop_h)
+    };
+
+    let saved = SaveDC(dc);
+    if saved == 0 {
+        SelectObject(memory_dc, old);
+        DeleteDC(memory_dc);
         return false;
     }
-    let old = SelectObject(memory_dc, bitmap as HGDIOBJ);
-    let mut info: BITMAP = mem::zeroed();
-    let object_size = GetObjectW(
-        bitmap as HGDIOBJ,
-        mem::size_of::<BITMAP>() as i32,
-        &mut info as *mut BITMAP as *mut core::ffi::c_void,
-    );
-    let mut ok = false;
-    if object_size != 0 && info.bmWidth > 0 && info.bmHeight > 0 {
-        let dx = d(rx(x));
-        let dy = d(y);
-        let dw = d(rw(width)).max(1);
-        let dh = d(height).max(1);
-        let sw = info.bmWidth;
-        let sh = info.bmHeight;
-        let target_ratio = dw as f64 / dh as f64;
-        let source_ratio = sw as f64 / sh as f64;
-        let (sx, sy, source_w, source_h) = if source_ratio > target_ratio {
-            let crop_w = ((sh as f64 * target_ratio).round() as i32).clamp(1, sw);
-            ((sw - crop_w) / 2, 0, crop_w, sh)
-        } else {
-            let crop_h = ((sw as f64 / target_ratio).round() as i32).clamp(1, sh);
-            (0, (sh - crop_h) / 2, sw, crop_h)
-        };
-        let saved = SaveDC(dc);
-        if saved == 0 {
-            SelectObject(memory_dc, old);
-            DeleteDC(memory_dc);
-            return false;
+    IntersectClipRect(dc, dx, dy, dx + dw, dy + dh);
+    let ok = if alpha {
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct BlendFunction { blend_op: u8, blend_flags: u8, source_alpha: u8, alpha_format: u8 }
+        #[link(name = "msimg32")]
+        unsafe extern "system" {
+            fn AlphaBlend(
+                hdc_dest: HDC, x_dest: i32, y_dest: i32, w_dest: i32, h_dest: i32,
+                hdc_src: HDC, x_src: i32, y_src: i32, w_src: i32, h_src: i32,
+                blend: BlendFunction,
+            ) -> i32;
         }
-        IntersectClipRect(dc, dx, dy, dx + dw, dy + dh);
-        ok = StretchBlt(
-            dc,
-            dx,
-            dy,
-            dw,
-            dh,
-            memory_dc,
-            sx,
-            sy,
-            source_w,
-            source_h,
-            SRCCOPY,
-        ) != 0;
-        RestoreDC(dc, saved);
-    }
+        AlphaBlend(dc, dx, dy, dw, dh, memory_dc, sx, sy, source_w, source_h,
+            BlendFunction { blend_op: 0, blend_flags: 0, source_alpha: 255, alpha_format: 1 }) != 0
+    } else {
+        StretchBlt(dc, dx, dy, dw, dh, memory_dc, sx, sy, source_w, source_h, SRCCOPY) != 0
+    };
+    RestoreDC(dc, saved);
     SelectObject(memory_dc, old);
     DeleteDC(memory_dc);
     ok
