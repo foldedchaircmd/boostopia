@@ -591,14 +591,38 @@ fn dispatch(a: Act) {
         Act::PickRunning => unsafe { pick_running(false); },
         // The click target carries the game's identity (hash of its normalized exe path), and the selection
         // is stored as that path: neither depends on the game's position in the list.
-        Act::SelGame(id) => { if let Some(i) = gamegrid::find_by_id(&s.games, id) { let k = gamegrid::key(&s.games[i]); s.sel_game = gamegrid::toggle(s.sel_game.as_deref(), &k); } }
+        Act::SelGame(id) => {
+            if let Some(i) = gamegrid::find_by_id(&s.games, id) {
+                s.sel_game = Some(gamegrid::key(&s.games[i]));
+                if !s.reduced_motion {
+                    s.library_anim_started = now_ms();
+                    unsafe { SetTimer(s.hwnd, 3, 16, None); }
+                } else {
+                    s.library_anim_started = 0;
+                }
+            }
+        }
         Act::LibraryMove(delta) => {
-            s.library_offset = shell::page_start_for(
-                s.games.len(),
-                s.library_page_size,
-                s.library_offset,
-                delta,
-            );
+            if !s.games.is_empty() {
+                let current = s.sel_game.as_deref()
+                    .and_then(|k| gamegrid::find_by_key(&s.games, k))
+                    .unwrap_or(0);
+                let next = (current as i32 + delta as i32).clamp(0, s.games.len() as i32 - 1) as usize;
+                s.sel_game = Some(gamegrid::key(&s.games[next]));
+                let slots = s.library_page_size.max(1);
+                let max_start = s.games.len().saturating_sub(slots);
+                if next < s.library_offset {
+                    s.library_offset = next;
+                } else if next >= s.library_offset + slots {
+                    s.library_offset = (next + 1 - slots).min(max_start);
+                }
+                if !s.reduced_motion {
+                    s.library_anim_started = now_ms();
+                    unsafe { SetTimer(s.hwnd, 3, 16, None); }
+                } else {
+                    s.library_anim_started = 0;
+                }
+            }
         }
         Act::LaunchGame(id) => unsafe {
             let Some(game) = s.games.iter().find(|g| gamegrid::id_of(g) == id).cloned() else { return; };
@@ -763,7 +787,7 @@ fn dispatch(a: Act) {
         }
         Act::Theme(i) => { s.cfg[0] = i; set("theme", &i.to_string()); unsafe { apply_caption(); } }
         Act::ThemeMode(i) => { s.theme_mode = i.min(2); set("theme_mode", &s.theme_mode.to_string()); unsafe { apply_caption(); } }
-        Act::Accent(i) => { s.accent = i.min(5); set("accent", &s.accent.to_string()); unsafe { apply_caption(); } }
+        Act::Accent(i) => { s.accent = i.min(6); set("accent", &s.accent.to_string()); unsafe { apply_caption(); } }
         Act::CustomAccent => unsafe {
             if let Some(value) = custom_hex_dialog(s.custom_accent) {
                 s.custom_accent = value;
@@ -987,7 +1011,7 @@ fn shutdown_timeout() {
 }
 fn finish_exit() {
     let hw = st().hwnd;
-    unsafe { KillTimer(hw, 2); KillTimer(hw, 1); DestroyWindow(hw); }
+    unsafe { KillTimer(hw, 2); KillTimer(hw, 1); KillTimer(hw, 3); DestroyWindow(hw); }
 }
 
 unsafe fn save_window_placement(hw: HWND) {
@@ -1154,7 +1178,21 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         0x0232 => { save_window_placement(hw); refresh_layout(hw); 0 }
         0x000F => { paint(hw); 0 }
         0x0014 => 1,
-        0x0113 => { if wp == 2 { shutdown_timeout(); } else if st().closing == 0 { on_tick(); } 0 }
+        0x0113 => {
+            if wp == 2 {
+                shutdown_timeout();
+            } else if wp == 3 {
+                let s = st();
+                if s.library_anim_started == 0 || now_ms().saturating_sub(s.library_anim_started) >= 260 {
+                    s.library_anim_started = 0;
+                    KillTimer(hw, 3);
+                }
+                redraw();
+            } else if st().closing == 0 {
+                on_tick();
+            }
+            0
+        }
         0x0312 => { if st().closing == 0 { mark_lag(); } 0 }
         x if x == worker::WM_RES => { let r = Box::from_raw(lp as *mut Res); on_result(*r); 0 }
         0x0200 => {
@@ -1194,6 +1232,10 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             let repeated = (lp & (1isize << 30)) != 0;
             if k == 0x7A && !repeated { toggle_fullscreen(hw); }
             else if k == 0x1B && st().fullscreen.is_some() { toggle_fullscreen(hw); }
+            else if st().page == 1 && (k == 0x25 || k == 0x27) {
+                dispatch(Act::LibraryMove(if k == 0x25 { -1 } else { 1 }));
+                redraw();
+            }
             else if (0x31..=0x39).contains(&k) { show_page((k - 0x31) as usize); } else if k == 0x30 { show_page(9); }
             else if k == 0x22 || k == 0x21 { let s = st(); let pg = if s.welcome { P_WELCOME } else { s.page }; s.scroll[pg] += if k == 0x22 { 400 } else { -400 }; clamp_scroll(); redraw(); }
             0
@@ -1244,7 +1286,7 @@ fn load_settings() {
         None if s.kv.get("theme").is_some() => if s.kv.u32_or("theme", 0) == 1 { 1 } else { 0 },
         None => 2,
     };
-    s.accent = s.kv.u32_or("accent", 4).min(5) as usize;
+    s.accent = s.kv.u32_or("accent", 6).min(6) as usize;
     s.custom_accent = s.kv.get("custom_accent").and_then(|v| boostopia::core::theme::parse_hex(v)).unwrap_or(0x00CC66CC);
     s.density = s.kv.u32_or("density", 0).min(1) as usize;
     s.reduced_motion = s.kv.bool_or("reduced_motion", false);

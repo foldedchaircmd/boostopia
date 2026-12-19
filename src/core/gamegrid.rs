@@ -65,9 +65,9 @@ pub fn shelf_header_for(x: i32, y: i32, width: i32, show_running: bool) -> Shelf
     }
 }
 
-/// Compact portrait cover dimensions; card height is derived from the same cover height.
+/// Steam-style 2:3 portrait capsule dimensions; card height shares the cover metric.
 pub fn library_cover_height(card_width: i32) -> i32 {
-    (((card_width - 16).max(1) * 5) / 4).clamp(156, 280)
+    (((card_width - 16).max(1) * 3) / 2).clamp(200, 330)
 }
 
 pub fn library_tile_height(card_width: i32) -> i32 {
@@ -641,9 +641,9 @@ mod library_geometry_tests {
 
     #[test]
     fn library_cover_and_card_heights_use_compact_portrait_ratio() {
-        assert_eq!(library_cover_height(180), 205);
-        assert_eq!(library_tile_height(180), 271);
-        assert!(library_tile_height(180) < 306);
-        assert!(library_cover_height(250) <= 280);
+        assert_eq!(library_cover_height(180), 246);
+        assert_eq!(library_tile_height(180), 312);
+        assert!(library_tile_height(180) < 396);
+        assert_eq!(library_cover_height(250), 330);
     }
 }
