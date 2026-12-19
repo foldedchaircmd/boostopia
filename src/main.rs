@@ -582,6 +582,32 @@ fn dispatch(a: Act) {
                 (s.library_offset + delta as usize).min(max_start)
             };
         }
+        Act::LaunchGame(id) => unsafe {
+            let Some(game) = s.games.iter().find(|g| gamegrid::id_of(g) == id).cloned() else { return; };
+            if game.name_only() {
+                say("This is a legacy name-only profile. Re-add it with the exact executable path before launching.");
+                return;
+            }
+            if !std::path::Path::new(&game.path).is_file() {
+                say("The registered executable could not be found. Re-add the game or check its install folder.");
+                return;
+            }
+            let executable = w(&game.path);
+            let working_dir = game.path.rsplit_once('\\').map(|(dir, _)| w(dir));
+            let result = ShellExecuteW(
+                s.hwnd,
+                w("open").as_ptr(),
+                executable.as_ptr(),
+                ptr::null(),
+                working_dir.as_ref().map(|v| v.as_ptr()).unwrap_or(ptr::null()),
+                1,
+            );
+            if result as isize > 32 {
+                say(format!("Started {} directly. Some store games may still require their original launcher.", game.display()));
+            } else {
+                say("Windows could not start this executable. Try launching it from its original store launcher.");
+            }
+        },
         Act::Artwork(id) => unsafe {
             if gamegrid::find_by_id(&s.games, id).is_none() {
                 return;

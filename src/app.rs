@@ -43,7 +43,7 @@ pub const O_NOTIFY: usize = 5; pub const O_HOTKEY: usize = 6; pub const O_RECORD
 pub enum Act {
     Tab(usize), Boost, Restore, CloseBrowsers, MarkLag,
     NavGroupToggle(u8), NavCompact,
-    Auto, Focus(bool), AddGame, ScanGames, PickRunning, SelGame(u64), Artwork(u64), LibraryMove(i8), RemoveGame(usize), GameFlag(usize, u8), OpenGameFolder(usize), HeurAdd, HeurIgnore,
+    Auto, Focus(bool), AddGame, ScanGames, PickRunning, SelGame(u64), Artwork(u64), LibraryMove(i8), LaunchGame(u64), RemoveGame(usize), GameFlag(usize, u8), OpenGameFolder(usize), HeurAdd, HeurIgnore,
     PzDown, PzUp, PzApply, PzRestore, PzFind,
     BbIncidents, BbSessions, BbImport(usize), BbReport,
     AcToggle(u8), AcStep(u8, i8), AcMode(u8), AcStandby(u8), AcPreset(u8), AcInterval(u8), AcRunNow, AcAddExcl, AcRemoveExcl(usize),

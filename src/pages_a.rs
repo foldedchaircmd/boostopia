@@ -524,7 +524,7 @@ unsafe fn draw_library_global_panel(dc: HDC, x: i32, y: i32, w: i32, s: &St) -> 
 }
 
 unsafe fn draw_selected_game_panel(dc: HDC, x: i32, y: i32, w: i32, g: &Game, index: usize, user: &str) -> i32 {
-    let h = 246;
+    let h = 286;
     card(dc, x, y, w, h);
     dt(dc, x + 16, y + 10, w - 32, 24, &g.display(), PLUM, F_BOLD, 4);
     dt(
@@ -566,9 +566,19 @@ unsafe fn draw_selected_game_panel(dc: HDC, x: i32, y: i32, w: i32, g: &Game, in
     }
 
     let button_y = y + h - 42;
-    button(dc, x + 16, button_y, 132, 30, "Choose cover", K::Soft, Act::Artwork(gamegrid::id_of(g)));
-    if !g.name_only() {
+    let id = gamegrid::id_of(g);
+    if w >= 428 && !g.name_only() {
+        button(dc, x + 16, button_y, 132, 30, "Choose cover", K::Soft, Act::Artwork(id));
         button(dc, x + 156, button_y, 132, 30, "Open folder", K::Soft, Act::OpenGameFolder(index));
+        button(dc, x + 296, button_y, 116, 30, "Launch game", K::Fill, Act::LaunchGame(id));
+    } else {
+        if !g.name_only() {
+            button(dc, x + 16, button_y - 38, 132, 30, "Launch game", K::Fill, Act::LaunchGame(id));
+            button(dc, x + 16, button_y, 132, 30, "Choose cover", K::Soft, Act::Artwork(id));
+            button(dc, x + 156, button_y, 132, 30, "Open folder", K::Soft, Act::OpenGameFolder(index));
+        } else {
+            button(dc, x + 16, button_y, 132, 30, "Choose cover", K::Soft, Act::Artwork(id));
+        }
     }
     h
 }
