@@ -1,23 +1,47 @@
 //! Hosts the supplied Redline HTML/CSS/JS inside Boostopia's existing Win32 window.
-use std::{cell::RefCell, ffi::c_void};
+use std::{cell::RefCell, ffi::c_void, sync::atomic::{AtomicBool, AtomicIsize, Ordering}};
 use windows_webview::{HostResourceAccessKind, WebViewHost};
+
+static NAVIGATION_READY: AtomicBool = AtomicBool::new(false);
+static UI_READY: AtomicBool = AtomicBool::new(false);
+static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
+static SHOW_WHEN_READY: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     static HOST: RefCell<Option<WebViewHost>> = const { RefCell::new(None) };
     static COM_READY: RefCell<bool> = const { RefCell::new(false) };
     static LAST_GAMES: RefCell<String> = const { RefCell::new(String::new()) };
-    static LOAD_STATE: RefCell<(bool, bool, isize, bool)> = const { RefCell::new((false, false, 0, false)) };
 }
 
 fn reveal_if_ready() {
-    let state = LOAD_STATE.with(|s| *s.borrow());
-    if state.0 && state.1 && state.3 {
-        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(state.2 as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW); }
+    let navigation_ready = NAVIGATION_READY.load(Ordering::SeqCst);
+    let ui_ready = UI_READY.load(Ordering::SeqCst);
+    let hwnd = MAIN_HWND.load(Ordering::SeqCst);
+    let show = SHOW_WHEN_READY.load(Ordering::SeqCst);
+    crate::log(&format!("Native reveal check: navigation_ready={}, ui_ready={}, hwnd=0x{:X}, show_when_ready={}", navigation_ready, ui_ready, hwnd, show));
+    if navigation_ready && ui_ready && show {
+        unsafe {
+            use windows_sys::Win32::UI::WindowsAndMessaging::*;
+            if IsWindow(hwnd as _) == 0 {
+                crate::log("Native reveal failed: HWND is not a valid window.");
+                return;
+            }
+            let was_visible = IsWindowVisible(hwnd as _) != 0;
+            ShowWindow(hwnd as _, SW_SHOW);
+            ShowWindow(hwnd as _, SW_RESTORE);
+            UpdateWindow(hwnd as _);
+            let visible = IsWindowVisible(hwnd as _) != 0;
+            crate::log(&format!("Native reveal executed: was_visible={}, visible_after={}, hwnd=0x{:X}", was_visible, visible, hwnd));
+        }
     }
 }
 
 pub fn initialize(hwnd: isize, show_when_ready: bool) -> Result<(), String> {
-    LOAD_STATE.with(|s| *s.borrow_mut() = (false, false, hwnd, show_when_ready));
+    NAVIGATION_READY.store(false, Ordering::SeqCst);
+    UI_READY.store(false, Ordering::SeqCst);
+    MAIN_HWND.store(hwnd, Ordering::SeqCst);
+    SHOW_WHEN_READY.store(show_when_ready, Ordering::SeqCst);
+    crate::log(&format!("Native WebView startup state initialized: hwnd=0x{:X}, show_when_ready={}", hwnd, show_when_ready));
     unsafe {
         let hr = windows_sys::Win32::System::Com::CoInitializeEx(
             std::ptr::null(),
@@ -55,7 +79,7 @@ pub fn initialize(hwnd: isize, show_when_ready: bool) -> Result<(), String> {
                 match web.on_web_message_received(|args| {
                     if let Ok(action) = args.try_web_message_as_string() {
                         if action == "__boostopia_ui_ready__" {
-                            LOAD_STATE.with(|s| s.borrow_mut().1 = true);
+                            UI_READY.store(true, Ordering::SeqCst);
                             reveal_if_ready();
                             crate::log("Redline UI signaled that initialization and first paint completed.");
                         } else if let Some(detail) = action.strip_prefix("__boostopia_ui_error__:") {
@@ -71,7 +95,7 @@ pub fn initialize(hwnd: isize, show_when_ready: bool) -> Result<(), String> {
                 }
                 match web.on_navigation_completed(move |args| {
                     if args.is_success() {
-                        LOAD_STATE.with(|s| s.borrow_mut().0 = true);
+                        NAVIGATION_READY.store(true, Ordering::SeqCst);
                         reveal_if_ready();
                     } else {
                         crate::log("WebView2 navigation failed. Keeping the native window hidden instead of exposing the blank browser surface.");
