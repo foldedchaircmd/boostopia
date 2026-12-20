@@ -59,4 +59,4 @@ exec clang --target=x86_64-w64-windows-gnu -fuse-ld=lld -L"$BOOSTOPIA_IMPORT_LIB
 WRAPPER
 chmod +x "$TMP/bin/x86_64-w64-mingw32-clang"
 BOOSTOPIA_IMPORT_LIB_DIR="$TMP/lib" PATH="$TMP/bin:$PATH" \
-    cargo build --release --locked --target "$TARGET"
+    cargo build --release --target "$TARGET"
