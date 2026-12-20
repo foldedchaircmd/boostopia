@@ -32,6 +32,7 @@ pub struct PhysicalDisk {
     pub health: String,
     pub operational: String,
     pub media_type: String,
+    pub friendly_name: String,
     pub size_bytes: Option<u64>,
 }
 
@@ -99,11 +100,12 @@ pub fn parse_cim_output(output: &str) -> PlatformInventory {
                 inventory.security.tpm_version = fields[4].to_string();
                 inventory.security.tpm_manufacturer_version = fields[5].to_string();
             }
-            "DISK" if fields.len() >= 5 => inventory.physical_disks.push(PhysicalDisk {
+            "DISK" if fields.len() >= 6 => inventory.physical_disks.push(PhysicalDisk {
                 health: fields[1].to_string(),
                 operational: fields[2].to_string(),
                 media_type: fields[3].to_string(),
                 size_bytes: number_if_nonzero(fields[4]),
+                friendly_name: fields[5].to_string(),
             }),
             "BIOS" if fields.len() >= 4 => {
                 inventory.firmware.bios_vendor = fields[1].to_string();
@@ -206,6 +208,7 @@ mod tests {
         assert_eq!(data.security.vbs_status, Some(2));
         assert!(data.security.security_services_running.contains(&2));
         assert_eq!(data.physical_disks[0].health, "Healthy");
+        assert_eq!(data.physical_disks[0].friendly_name, "NVMe Example Model");
         assert_eq!(data.firmware.bios_version, "1.23.4");
         assert_eq!(data.firmware.system_model, "Example Model");
     }
