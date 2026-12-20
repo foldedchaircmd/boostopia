@@ -16,7 +16,7 @@ The CSV session file remains the compact time-series format. The JSON document i
 - `format`: must equal `org.boostopia.session-evidence`.
 - `schema_version`: integer version of this JSON document.
 - `producer`: application name and version.
-- `session`: session identity, Unix start/end timestamps, game metadata, run fingerprint, hardware facts and effective per-game profile switches.
+- `session`: session identity, Unix start/end timestamps, game metadata (including executable basename, optional file size and modification time), run fingerprint, hardware facts and effective per-game profile switches.
 - `capture`: source sample schema version, number of samples, summary statistics, and ordered samples.
 - `findings`: explainable diagnostic output; interpretations are not causal proof.
 - `related_events`: concise references to Windows events correlated by time with a marked incident.
@@ -25,9 +25,9 @@ The CSV session file remains the compact time-series format. The JSON document i
 
 Schema 1 uses `fnv1a-128-v1`, a deterministic FNV-1a 128-bit hash over length-delimited, normalized fields. GPU names are sorted before hashing so DXGI enumeration order does not change the result.
 
-The fingerprint includes the game identity/path, launcher source, OS, CPU, logical processor count, installed RAM, GPU and driver descriptions, display mode, active power plan at capture start, game volume and effective Boostopia profile switches.
+The fingerprint includes the game identity/path, launcher source, executable file size and last-modified Unix timestamp (when Windows exposes them), OS, CPU, logical processor count, installed RAM, GPU and driver descriptions, display mode, active power plan at capture start, game volume and effective Boostopia profile switches.
 
-**The fingerprint is a grouping identifier, not a cryptographic signature, authenticity claim, or tamper-proof checksum.** It intentionally excludes timestamps and user/account names. The JSON export does not include the full executable path; it exports only the executable basename. The local CSV may retain its existing session path.
+**The fingerprint is a grouping identifier, not a cryptographic signature, authenticity claim, or tamper-proof checksum.** It excludes session start/end timestamps and user/account names, but includes executable size and modification time as low-cost build hints. These hints are not a content hash: replacing a binary while preserving both values may not change the fingerprint. A stronger content hash may be considered later if its cost and file-access behavior are acceptable. The JSON export does not include the full executable path; it exports only the executable basename. The local CSV may retain its existing session path.
 
 Two sessions with the same fingerprint were captured under the same recorded conditions, not necessarily the same game content, server state, save file, route, background workload or temperature. Comparisons must still check sample coverage and capture quality.
 
