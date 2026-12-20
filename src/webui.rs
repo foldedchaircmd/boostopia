@@ -1,5 +1,5 @@
 //! Hosts the supplied Redline HTML/CSS/JS inside Boostopia's existing Win32 window.
-use std::{cell::RefCell, ffi::c_void, path::PathBuf};
+use std::{cell::RefCell, ffi::c_void};
 use windows_webview::{HostResourceAccessKind, WebViewHost};
 
 thread_local! {
@@ -55,8 +55,9 @@ pub fn initialize(hwnd: isize, show_when_ready: bool) -> Result<(), String> {
                     Ok(registration) => host.retain(registration),
                     Err(e) => { crate::log(&format!("WebView2 navigation-ready event failed: {e}")); if show_when_ready { unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW); } } },
                 }
+                let navigation = web.navigate("https://appassets.boostopia/index.html");
                 HOST.with(|slot| *slot.borrow_mut() = Some(host));
-                if let Err(e) = web.navigate("https://appassets.boostopia/index.html") { crate::log(&format!("Could not navigate to the bundled Redline UI: {e}")); if show_when_ready { unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW); } } }
+                if let Err(e) = navigation { crate::log(&format!("Could not navigate to the bundled Redline UI: {e}")); if show_when_ready { unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW); } } }
                 resize(hwnd);
                 crate::log("Redline HTML UI loaded in WebView2.");
             }
