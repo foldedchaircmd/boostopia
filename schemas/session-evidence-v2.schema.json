@@ -1,0 +1,464 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "org.boostopia.session-evidence/v2",
+  "title": "Boostopia Session Evidence v2",
+  "description": "Local-first session evidence. Fingerprints group recorded conditions; configured_profile is not proof that Windows changes were successfully applied.",
+  "type": "object",
+  "required": [
+    "format",
+    "schema_version",
+    "producer",
+    "session",
+    "capture",
+    "findings",
+    "related_events"
+  ],
+  "properties": {
+    "format": {
+      "const": "org.boostopia.session-evidence"
+    },
+    "schema_version": {
+      "const": 2
+    },
+    "producer": {
+      "type": "object",
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "const": "Boostopia"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "session": {
+      "type": "object",
+      "required": [
+        "id",
+        "started_unix",
+        "ended_unix",
+        "game",
+        "fingerprint",
+        "hardware",
+        "configured_profile"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "started_unix": {
+          "type": "integer"
+        },
+        "ended_unix": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "game": {
+          "type": "object",
+          "required": [
+            "name",
+            "executable",
+            "source",
+            "file_size_bytes",
+            "file_modified_unix",
+            "volume"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "executable": {
+              "type": "string"
+            },
+            "source": {
+              "type": "string"
+            },
+            "file_size_bytes": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "file_modified_unix": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "volume": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[A-Z]$"
+            }
+          }
+        },
+        "fingerprint": {
+          "type": "object",
+          "required": [
+            "algorithm",
+            "value"
+          ],
+          "properties": {
+            "algorithm": {
+              "const": "fnv1a-128-v1"
+            },
+            "value": {
+              "type": "string",
+              "pattern": "^fnv1a-128-v1:[0-9a-f]{32}$"
+            }
+          }
+        },
+        "hardware": {
+          "type": "object",
+          "required": [
+            "os",
+            "cpu",
+            "logical_cores",
+            "ram_total_bytes",
+            "gpus",
+            "display",
+            "power_plan"
+          ],
+          "properties": {
+            "os": {
+              "type": "string"
+            },
+            "cpu": {
+              "type": "string"
+            },
+            "logical_cores": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1
+            },
+            "ram_total_bytes": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "gpus": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "display": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "power_plan": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "configured_profile": {
+          "type": "object",
+          "required": [
+            "auto_boost_enabled",
+            "high_performance_plan_enabled",
+            "above_normal_priority_enabled",
+            "lower_background_priority_enabled",
+            "pause_windows_search_enabled"
+          ],
+          "properties": {
+            "auto_boost_enabled": {
+              "type": "boolean"
+            },
+            "high_performance_plan_enabled": {
+              "type": "boolean"
+            },
+            "above_normal_priority_enabled": {
+              "type": "boolean"
+            },
+            "lower_background_priority_enabled": {
+              "type": "boolean"
+            },
+            "pause_windows_search_enabled": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "capture": {
+      "type": "object",
+      "required": [
+        "sample_schema_version",
+        "sample_count",
+        "summary",
+        "samples"
+      ],
+      "properties": {
+        "sample_schema_version": {
+          "const": 2
+        },
+        "sample_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "summary": {
+          "type": "object",
+          "required": [
+            "minutes",
+            "cpu_average_pct",
+            "game_cpu_p95_pct",
+            "available_ram_p5_mb",
+            "commit_peak_pct",
+            "game_private_peak_mb",
+            "game_working_set_peak_mb",
+            "page_reads_p95",
+            "volume_read_latency_p95_ms",
+            "gpu_3d_average_pct"
+          ],
+          "properties": {
+            "minutes": {
+              "type": "number",
+              "minimum": 0
+            },
+            "cpu_average_pct": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 100
+            },
+            "game_cpu_p95_pct": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 100
+            },
+            "available_ram_p5_mb": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "commit_peak_pct": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 100
+            },
+            "game_private_peak_mb": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "game_working_set_peak_mb": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "page_reads_p95": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "volume_read_latency_p95_ms": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "gpu_3d_average_pct": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "minimum": 0,
+              "maximum": 100
+            }
+          }
+        },
+        "samples": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sample"
+          }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "title",
+          "evidence",
+          "interpretation"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "interpretation": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "related_events": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "nullablePercent": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 100
+    },
+    "nullableNonnegative": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "sample": {
+      "type": "object",
+      "required": [
+        "t_ms",
+        "cpu_pct",
+        "max_core_pct",
+        "game_cpu_pct",
+        "available_mb",
+        "commit_pct",
+        "game_working_set_mb",
+        "game_private_mb",
+        "page_reads_per_sec",
+        "volume_read_latency_ms",
+        "volume_queue_length",
+        "gpu_3d_pct",
+        "game_io_kb_per_sec",
+        "top_other_cpu_pct",
+        "foreground",
+        "marked",
+        "dpc_time_pct",
+        "interrupt_time_pct",
+        "volume_write_latency_ms",
+        "volume"
+      ],
+      "properties": {
+        "t_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cpu_pct": {
+          "$ref": "#/$defs/nullablePercent"
+        },
+        "max_core_pct": {
+          "$ref": "#/$defs/nullablePercent"
+        },
+        "game_cpu_pct": {
+          "$ref": "#/$defs/nullablePercent"
+        },
+        "available_mb": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "commit_pct": {
+          "$ref": "#/$defs/nullablePercent"
+        },
+        "game_working_set_mb": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "game_private_mb": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "page_reads_per_sec": {
+          "$ref": "#/$defs/nullableNonnegative"
+        },
+        "volume_read_latency_ms": {
+          "$ref": "#/$defs/nullableNonnegative"
+        },
+        "volume_queue_length": {
+          "$ref": "#/$defs/nullableNonnegative"
+        },
+        "gpu_3d_pct": {
+          "$ref": "#/$defs/nullablePercent"
+        },
+        "game_io_kb_per_sec": {
+          "$ref": "#/$defs/nullableNonnegative"
+        },
+        "top_other_cpu_pct": {
+          "$ref": "#/$defs/nullablePercent"
+        },
+        "foreground": {
+          "type": "boolean"
+        },
+        "marked": {
+          "type": "boolean"
+        },
+        "dpc_time_pct": {
+          "$ref": "#/$defs/nullablePercent"
+        },
+        "interrupt_time_pct": {
+          "$ref": "#/$defs/nullablePercent"
+        },
+        "volume_write_latency_ms": {
+          "$ref": "#/$defs/nullableNonnegative"
+        },
+        "volume": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Z]$"
+        }
+      }
+    }
+  }
+}
