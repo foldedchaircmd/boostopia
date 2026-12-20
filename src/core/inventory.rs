@@ -193,7 +193,7 @@ mod tests {
             "GUARD|2|1,2|2,3\n",
             "SECUREBOOT|1\n",
             "TPM|1|true|true|2.0|7.2.1\n",
-            "DISK|Healthy|OK|SSD|1000204886016\n",
+            "DISK|Healthy|OK|SSD|1000204886016|NVMe Example Model\n",
             "BIOS|Example BIOS|1.23.4|2026-01-02\n",
             "SYSTEM|Example Vendor|Example Model\n"
         );
@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn missing_and_zero_fields_remain_unknown() {
-        let data = parse_cim_output("MEM|Slot A|||0|0|0|0|0\nGUARD|9|||\nSECUREBOOT|unknown\nDISK|Unknown|||0\n");
+        let data = parse_cim_output("MEM|Slot A|||0|0|0|0|0\nGUARD|9|||\nSECUREBOOT|unknown\nDISK|Unknown|||0|\n");
         let module = &data.memory_modules[0];
         assert_eq!(module.capacity_bytes, None);
         assert_eq!(module.configured_mhz, None);
