@@ -5,9 +5,10 @@ use windows_webview::{HostResourceAccessKind, WebViewHost};
 thread_local! {
     static HOST: RefCell<Option<WebViewHost>> = const { RefCell::new(None) };
     static COM_READY: RefCell<bool> = const { RefCell::new(false) };
+    static LAST_GAMES: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
-pub fn initialize(hwnd: isize) -> Result<(), String> {
+pub fn initialize(hwnd: isize, show_when_ready: bool) -> Result<(), String> {
     unsafe {
         let hr = windows_sys::Win32::System::Com::CoInitializeEx(
             std::ptr::null(),
@@ -46,14 +47,42 @@ pub fn initialize(hwnd: isize) -> Result<(), String> {
                     Ok(registration) => host.retain(registration),
                     Err(e) => crate::log(&format!("WebView2 message bridge failed: {e}")),
                 }
-                let _ = web.navigate("https://appassets.boostopia/index.html");
+                match web.on_navigation_completed(move |_| {
+                    if show_when_ready {
+                        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW); }
+                    }
+                }) {
+                    Ok(registration) => host.retain(registration),
+                    Err(e) => crate::log(&format!("WebView2 navigation-ready event failed: {e}")),
+                }
                 HOST.with(|slot| *slot.borrow_mut() = Some(host));
+                let _ = web.navigate("https://appassets.boostopia/index.html");
                 resize(hwnd);
                 crate::log("Redline HTML UI loaded in WebView2.");
             }
-            Err(e) => crate::log(&format!("WebView2 initialization failed: {e}")),
+            Err(e) => {
+                crate::log(&format!("WebView2 initialization failed: {e}"));
+                if show_when_ready { unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW); } }
+            },
         }
     }).map_err(|e| e.to_string())
+}
+
+pub fn sync_games() {
+    let payload = crate::web_games_json();
+    let changed = LAST_GAMES.with(|last| {
+        let mut last = last.borrow_mut();
+        if *last == payload { false } else { *last = payload.clone(); true }
+    });
+    if !changed { return; }
+    let script = format!("window.boostopiaNative&&window.boostopiaNative.receiveGames({});", payload);
+    HOST.with(|slot| {
+        if let Some(host) = slot.borrow().as_ref() {
+            if let Err(e) = host.webview().execute_script(&script, |_| {}) {
+                crate::log(&format!("Could not synchronize game library to Redline UI: {e}"));
+            }
+        }
+    });
 }
 
 pub fn resize(hwnd: isize) {
@@ -78,5 +107,6 @@ pub fn active() -> bool { HOST.with(|slot| slot.borrow().is_some()) }
 
 pub fn close() {
     HOST.with(|slot| { slot.borrow_mut().take(); });
+    LAST_GAMES.with(|last| last.borrow_mut().clear());
     COM_READY.with(|ready| { if *ready.borrow() { unsafe { windows_sys::Win32::System::Com::CoUninitialize(); } *ready.borrow_mut() = false; } });
 }
