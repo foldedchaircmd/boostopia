@@ -1295,6 +1295,8 @@ fn handle_web_action(action: &str) {
         "Open dumps folder" | "open-dumps" => dispatch(Act::OpenDumps),
         "Refresh hardware inventory" | "refresh-hardware" => dispatch(Act::SysLoad),
         "Disk cleanup scan" | "disk-cleanup-scan" => dispatch(Act::CleanScan),
+        "Standby list cleanup" | "standby-list-cleanup" => dispatch(Act::PurgeNow),
+        "Open incident folder" | "open-incident-folder" => dispatch(Act::BbIncidents),
         "Project Zomboid heap assistant" | "pz-heap-assistant" => dispatch(Act::PzFind),
         "close-browsers" => dispatch(Act::CloseBrowsers),
         "restore" => dispatch(Act::Restore),
