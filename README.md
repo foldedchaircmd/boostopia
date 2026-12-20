@@ -10,7 +10,7 @@ This manual describes what the current version actually does. Things that are no
 - Optionally **boosts** a game while it runs (power plan, priorities, and similar - see section 6) and **restores** everything afterwards.
 - **Live Session** and **Black Box** show and record how your PC behaved during a game session.
 - **Pulse** explains each reading, including *why* a number is unavailable instead of showing a fake 0.
-- **PC & Hardware** reports available memory-module, firmware, platform-security and physical-disk facts; unsupported provider fields remain unknown.
+- **PC & Hardware** reports available memory-module, firmware, platform-security and physical-disk facts; unsupported provider fields remain unknown. It does not infer memory-channel topology or a universal anti-cheat compatibility result.
 - **Smart Auto-Clean** can free memory automatically when pressure stays high.
 - A **Change Journal** records system changes so they can be undone.
 
@@ -74,7 +74,7 @@ If you close Boostopia with the window's X button and "Close button minimizes to
 
 ## 8. Live Session and Black Box
 
-While a game session runs, Boostopia samples your PC about once per second (CPU, memory, commit, disk, GPU where Windows provides them). If **Record a session CSV while gaming** is on, each session is saved locally in `%LOCALAPPDATA%\\Boostopia\\sessions` as a CSV time series plus a versioned JSON evidence sidecar (the last 30 session bundles are kept). JSON includes a run fingerprint and hardware/profile context; it omits the full executable path. Press **Ctrl+Alt+B** to mark a lag moment (a setting lets you turn this hotkey off). Afterwards a summary line shows lowest available RAM and peak commit.
+While a game session runs, Boostopia samples your PC about once per second (CPU, memory, commit, disk, GPU where Windows provides them). If **Record a session CSV while gaming** is on, each session is saved locally in `%LOCALAPPDATA%\\Boostopia\\sessions` as a CSV time series plus a versioned JSON evidence sidecar (the last 30 session bundles are kept). JSON includes a run fingerprint and hardware/profile context; it omits the full executable path. The fingerprint uses the executable basename, file size and last-modified time as build hints, not a cryptographic content hash. Press **Ctrl+Alt+B** to mark a lag moment (a setting lets you turn this hotkey off). Afterwards a summary line shows lowest available RAM and peak commit.
 
 ## 9. Pulse and measurement quality
 
