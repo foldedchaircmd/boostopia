@@ -6,16 +6,18 @@
 use super::diag::{self, Finding, Sample};
 
 pub const FORMAT_ID: &str = "org.boostopia.session-evidence";
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 pub const FINGERPRINT_ALGORITHM: &str = "fnv1a-128-v1";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SessionProfile {
-    pub auto_boost: bool,
-    pub high_performance_plan: bool,
-    pub above_normal_priority: bool,
-    pub lower_background_priority: bool,
-    pub pause_windows_search: bool,
+    /// Saved Boostopia preferences at capture start; these do not assert that the
+    /// corresponding Windows operation succeeded or remained active.
+    pub auto_boost_enabled: bool,
+    pub high_performance_plan_enabled: bool,
+    pub above_normal_priority_enabled: bool,
+    pub lower_background_priority_enabled: bool,
+    pub pause_windows_search_enabled: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,7 +39,7 @@ pub struct SessionContext {
     pub display: Option<String>,
     pub power_plan: Option<String>,
     pub game_volume: Option<char>,
-    pub profile: SessionProfile,
+    pub configured_profile: SessionProfile,
 }
 
 impl SessionContext {
@@ -82,7 +84,7 @@ impl SessionContext {
             display: display.map(str::to_string),
             power_plan: power_plan.map(str::to_string),
             game_volume,
-            profile,
+            configured_profile: profile,
         }
     }
 }
@@ -123,11 +125,11 @@ pub fn run_fingerprint(
         display.map(normalize).unwrap_or_default(),
         power_plan.map(normalize).unwrap_or_default(),
         game_volume.map(|v| v.to_ascii_uppercase().to_string()).unwrap_or_default(),
-        bool_field(profile.auto_boost),
-        bool_field(profile.high_performance_plan),
-        bool_field(profile.above_normal_priority),
-        bool_field(profile.lower_background_priority),
-        bool_field(profile.pause_windows_search),
+        bool_field(profile.auto_boost_enabled),
+        bool_field(profile.high_performance_plan_enabled),
+        bool_field(profile.above_normal_priority_enabled),
+        bool_field(profile.lower_background_priority_enabled),
+        bool_field(profile.pause_windows_search_enabled),
     ];
     let mut canonical = Vec::new();
     for field in fields {
@@ -180,6 +182,9 @@ fn json_u32(value: Option<u32>) -> String {
 fn json_f32(value: Option<f32>) -> String {
     value.filter(|v| v.is_finite()).map(|v| format!("{:.4}", v)).unwrap_or_else(|| "null".into())
 }
+fn json_f64(value: Option<f64>) -> String {
+    value.filter(|v| v.is_finite()).map(|v| format!("{:.4}", v)).unwrap_or_else(|| "null".into())
+}
 fn json_array_strings(values: &[String]) -> String {
     format!("[{}]", values.iter().map(|v| json_string(v)).collect::<Vec<_>>().join(","))
 }
@@ -221,8 +226,8 @@ pub fn to_json(
             "  \"session\":{{\"id\":{},\"started_unix\":{},\"ended_unix\":{},\"game\":{{\"name\":{},\"executable\":{},\"source\":{},\"file_size_bytes\":{},\"file_modified_unix\":{},\"volume\":{}}},\n",
             "    \"fingerprint\":{{\"algorithm\":{},\"value\":{}}},\n",
             "    \"hardware\":{{\"os\":{},\"cpu\":{},\"logical_cores\":{},\"ram_total_bytes\":{},\"gpus\":{},\"display\":{},\"power_plan\":{}}},\n",
-            "    \"profile\":{{\"auto_boost\":{},\"high_performance_plan\":{},\"above_normal_priority\":{},\"lower_background_priority\":{},\"pause_windows_search\":{}}}}},\n",
-            "  \"capture\":{{\"sample_schema_version\":{},\"sample_count\":{},\"summary\":{{\"minutes\":{:.4},\"cpu_average_pct\":{},\"game_cpu_p95_pct\":{},\"available_ram_p5_mb\":{},\"commit_peak_pct\":{},\"game_private_peak_mb\":{},\"game_working_set_peak_mb\":{},\"page_reads_p95\":{},\"volume_read_latency_p95_ms\":{},\"gpu_3d_average_pct\":{}}},\n",
+            "    \"configured_profile\":{{\"auto_boost_enabled\":{},\"high_performance_plan_enabled\":{},\"above_normal_priority_enabled\":{},\"lower_background_priority_enabled\":{},\"pause_windows_search_enabled\":{}}}}},\n",
+            "  \"capture\":{{\"sample_schema_version\":{},\"sample_count\":{},\"summary\":{{\"minutes\":{},\"cpu_average_pct\":{},\"game_cpu_p95_pct\":{},\"available_ram_p5_mb\":{},\"commit_peak_pct\":{},\"game_private_peak_mb\":{},\"game_working_set_peak_mb\":{},\"page_reads_p95\":{},\"volume_read_latency_p95_ms\":{},\"gpu_3d_average_pct\":{}}},\n",
             "    \"samples\":[{}]}},\n",
             "  \"findings\":[{}],\n",
             "  \"related_events\":{}\n",
@@ -240,18 +245,18 @@ pub fn to_json(
         json_string(&context.os), json_string(&context.cpu),
         json_u32(context.logical_cores), json_u64(context.ram_total_bytes), gpu_json,
         json_opt_string(context.display.as_deref()), json_opt_string(context.power_plan.as_deref()),
-        context.profile.auto_boost, context.profile.high_performance_plan,
-        context.profile.above_normal_priority, context.profile.lower_background_priority,
-        context.profile.pause_windows_search,
-        Sample::SCHEMA, summary.samples, summary.minutes,
-        summary.cpu_avg.map(|v| format!("{:.4}", v)).unwrap_or_else(|| "null".into()),
-        summary.game_cpu_p95.map(|v| format!("{:.4}", v)).unwrap_or_else(|| "null".into()),
+        context.configured_profile.auto_boost_enabled, context.configured_profile.high_performance_plan_enabled,
+        context.configured_profile.above_normal_priority_enabled, context.configured_profile.lower_background_priority_enabled,
+        context.configured_profile.pause_windows_search_enabled,
+        Sample::SCHEMA, summary.samples, json_f64(Some(summary.minutes)),
+        json_f64(summary.cpu_avg),
+        json_f64(summary.game_cpu_p95),
         json_u64(summary.avail_p5.map(|v| v.max(0.0) as u64)),
-        summary.commit_peak.map(|v| format!("{:.4}", v)).unwrap_or_else(|| "null".into()),
+        json_f64(summary.commit_peak),
         json_u64(summary.priv_peak_mb), json_u64(summary.ws_peak_mb),
-        summary.page_reads_p95.map(|v| format!("{:.4}", v)).unwrap_or_else(|| "null".into()),
-        summary.disk_ms_p95.map(|v| format!("{:.4}", v)).unwrap_or_else(|| "null".into()),
-        summary.gpu_avg.map(|v| format!("{:.4}", v)).unwrap_or_else(|| "null".into()),
+        json_f64(summary.page_reads_p95),
+        json_f64(summary.disk_ms_p95),
+        json_f64(summary.gpu_avg),
         samples_json, findings_json, json_array_strings(related_events)
     )
 }
@@ -343,11 +348,31 @@ mod tests {
     }
 
     #[test]
+    fn non_finite_sample_and_summary_values_are_serialized_as_null() {
+        let c = context(SessionProfile::default());
+        let sample = Sample {
+            cpu: Some(f32::NAN),
+            game_cpu: Some(f32::INFINITY),
+            gpu_util: Some(f32::NEG_INFINITY),
+            ..Default::default()
+        };
+        let doc = to_json(&c, Some(1_700_000_060), &[sample], &[], &[]);
+        assert!(doc.contains("\"cpu_pct\":null"));
+        assert!(doc.contains("\"game_cpu_pct\":null"));
+        assert!(doc.contains("\"gpu_3d_pct\":null"));
+        assert!(doc.contains("\"cpu_average_pct\":null"));
+        assert!(doc.contains("\"gpu_3d_average_pct\":null"));
+        assert!(!doc.contains(":NaN"));
+        assert!(!doc.contains(":inf"));
+        assert!(super::super::parse::json_balanced(&doc));
+    }
+
+    #[test]
     fn evidence_document_is_versioned_redacted_and_keeps_missing_values_null() {
         let c = context(SessionProfile::default());
         let doc = to_json(&c, Some(1_700_000_060), &[Sample::default()], &[], &[]);
         assert!(doc.contains(FORMAT_ID));
-        assert!(doc.contains("\"schema_version\":1"));
+        assert!(doc.contains("\"schema_version\":2"));
         assert!(doc.contains("\"executable\":\"game.exe\""));
         assert!(!doc.contains("C:\\\\Games"));
         assert!(doc.contains("\"cpu_pct\":null"));
