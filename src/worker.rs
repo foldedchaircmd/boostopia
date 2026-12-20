@@ -478,7 +478,7 @@ fn first_data(x: &str) -> String { x.split("<Data>").nth(1).and_then(|r| r.split
 fn events(sessions: &[(i64, i64, String)]) -> (Vec<Ev>, String) {
     let days = 14u64;
     let tw = format!("TimeCreated[timediff(@SystemTime) <= {}]", days * 86_400_000);
-    let sysq = format!("*[System[(Provider[@Name='Microsoft-Windows-WHEA-Logger'] or EventID=41 or EventID=6008 or EventID=1074 or EventID=4101 or EventID=46 or EventID=129 or EventID=153 or EventID=157 or EventID=1001) and {}]]", tw);
+    let sysq = format!("*[System[(Provider[@Name='Microsoft-Windows-WHEA-Logger'] or EventID=7 or EventID=11 or EventID=15 or EventID=41 or EventID=46 or EventID=51 or EventID=55 or EventID=98 or EventID=129 or EventID=153 or EventID=157 or EventID=4101 or EventID=6008 or EventID=1074 or EventID=1001) and {}]]", tw);
     let appq = format!("*[System[(EventID=1000 or EventID=1001 or EventID=1002) and {}]]", tw);
     let mut notes = vec![];
     let mut raw: Vec<String> = vec![];
@@ -517,6 +517,12 @@ fn events(sessions: &[(i64, i64, String)]) -> (Vec<Ev>, String) {
             (_, 1074) => ("1074", 4, format!("Restart/shutdown requested by {}", d("param1").rsplit('\\').next().unwrap_or("?")), format!("Reason: {}", d("param3"))),
             (p, 4101) if p.contains("Display") || p.is_empty() || p == "Display" => ("4101", 3, "Display driver stopped responding and recovered (4101)".into(), "A GPU timeout/reset (TDR). Check driver version; note whether it happens in-game.".into()),
             ("volmgr", 46) => ("46", 2, "Crash dump could not be initialized (volmgr 46)".into(), "If Windows blue-screens, no dump may be written. Keep a pagefile on C:.".into()),
+            (p, 7) if p.eq_ignore_ascii_case("disk") => ("storage", 1, "Disk reported a bad block (Event 7)".into(), "Windows' disk driver reported a bad block. Back up important data and review the device manufacturer's diagnostics; this event alone does not identify the failing component.".into()),
+            (p, 11) if p.eq_ignore_ascii_case("disk") => ("storage", 2, "Disk controller error (Event 11)".into(), "Windows' disk driver reported a controller error. Check whether similar events repeat and correlate them with storage latency or game stutters.".into()),
+            (p, 15) if p.eq_ignore_ascii_case("disk") => ("storage", 2, "Disk device not ready (Event 15)".into(), "Windows reported that a storage device was not ready. Check cabling, power, enclosure and controller logs; the event is not by itself proof of disk failure.".into()),
+            (p, 51) if p.eq_ignore_ascii_case("disk") => ("storage", 2, "I/O error during paging operation (Event 51)".into(), "Windows recorded an I/O error while paging. Correlate its device and time with disk latency, page reads and other storage events.".into()),
+            (p, 55) if p.eq_ignore_ascii_case("ntfs") => ("ntfs", 2, "NTFS file-system structure issue (Event 55)".into(), "Windows reported a file-system structure error. Back up important data and use Windows' supported volume-check workflow; Boostopia does not attempt repairs.".into()),
+            (p, 98) if p.eq_ignore_ascii_case("ntfs") => ("ntfs", 2, "NTFS volume requires an offline check (Event 98)".into(), "Windows reported that the volume needs an offline file-system check. Use Windows' supported repair workflow after backing up important data.".into()),
             (p, 129 | 153 | 157) => ("storage", 3, format!("Storage reset/retry ({} {})", p, id), "Disk/controller timeout or retried I/O. Note the drive and whether it matches stutters.".into()),
             (p, 1001) if p.contains("WER-SystemErrorReporting") => ("bsod", 1, "Recovered from a blue screen".into(), format!("{} Dump: {}", d("param1"), d("param2"))),
             (p, _) if p.contains("WHEA") => ("whea", if lvl <= 2 { 1 } else { 3 }, format!("Hardware error reported (WHEA {})", id), "Inspect severity/time; correlated WHEA events can point to CPU/RAM/PCIe instability.".into()),
