@@ -34,7 +34,7 @@ pub const OPTS: [(&str, bool, &str, &str); 11] = [
     ("o_record", true, "Record a session CSV while gaming", "1 sample/s, local only, last 30 sessions kept."),
     ("o_focus", false, "Auto-boost only when the game is in front", "Off = boost as soon as a listed game is running."),
     ("o_closeb", true, "Offer to close browsers during games", "Polite close request only, never automatic."),
-    ("o_traymin", false, "Close button minimizes to tray", "Off = the X button quits Boostopia after restoring temporary changes. On = Boostopia keeps running in the tray."),
+    ("o_traymin", true, "Close button minimizes to tray", "Off = the X button quits Boostopia after restoring temporary changes. On = Boostopia keeps running in the tray."),
 ];
 pub const O_POWER: usize = 0; pub const O_SEARCH: usize = 1; pub const O_BG: usize = 2; pub const O_PRIO: usize = 3; pub const O_HEUR: usize = 4;
 pub const O_NOTIFY: usize = 5; pub const O_HOTKEY: usize = 6; pub const O_RECORD: usize = 7; pub const O_FOCUS: usize = 8; pub const O_CLOSEB: usize = 9; pub const O_TRAYMIN: usize = 10;
