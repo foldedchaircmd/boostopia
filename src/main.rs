@@ -595,6 +595,7 @@ fn dispatch(a: Act) {
         Act::SelGame(id) => {
             if let Some(i) = gamegrid::find_by_id(&s.games, id) {
                 s.sel_game = Some(gamegrid::key(&s.games[i]));
+                set("selected_game", &gamegrid::key(&s.games[i]));
                 if !s.reduced_motion {
                     s.library_anim_started = now_ms();
                     unsafe { SetTimer(s.hwnd, 3, 16, None); }
@@ -1359,6 +1360,7 @@ fn load_settings() {
             if !s.games.is_empty() { save_games(); }
         }
     }
+    s.sel_game = s.kv.get("selected_game").map(String::from).filter(|key| s.games.iter().any(|g| gamegrid::key(g) == *key));
 }
 
 struct InstGuard(isize);
