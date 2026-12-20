@@ -1,3 +1,13 @@
+## V12.2.1-dev — Evidence contract and reliability hardening (2026-12-20)
+
+- Bumped the local session evidence document to schema v2. The ambiguous profile object is now configured_profile, with explicitly named *_enabled preference fields. These values describe saved Boostopia settings, not proof that a power plan, priority or service operation actually succeeded.
+- Added schemas/session-evidence-v2.schema.json (JSON Schema 2020-12) and a CI syntax-validation step.
+- Evidence summary and sample serialization now converts non-finite floating-point values to JSON null; regression coverage includes NaN and positive/negative infinity.
+- TPM inventory now calls the provider's current IsEnabled and IsActivated methods rather than relying on the potentially stale *_InitialValue snapshots.
+- Added a 15-second timeout to read-only firmware/platform inventory and a 12-second timeout to the manual wevtutil fallback, so a slow provider cannot hold the serialized worker indefinitely.
+- Session/incident evidence sidecars use atomic replacement. Session sample/index append and retention failures are logged instead of being silently ignored; retention still counts each CSV/JSON/TXT stem as one bundle.
+- Validation: CI for this exact source revision is pending. Native Windows runtime validation is still required; no claim is made that PowerShell provider behavior or file rotation has been smoke-tested on a Windows machine.
+
 ## V12.2.0-dev — Evidence foundation and read-only platform intelligence (2026-12-20)
 
 - Added conservative, unit-tested Kernel-Power Event 41 classification. A non-zero bugcheck is reported as a bugcheck; a non-zero PowerButtonTimestamp is described as evidence of a long button hold; zero/zero and incomplete records remain unclassified.
