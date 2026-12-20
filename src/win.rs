@@ -667,7 +667,7 @@ pub fn run_timeout(exe: &str, args: &[&str], timeout_ms: u32) -> (i32, String) {
     let err = stderr_reader.join().unwrap_or_default();
     let mut combined = format!("{}{}", String::from_utf8_lossy(&out), String::from_utf8_lossy(&err));
     if timed_out {
-        combined.push_str(&format!("\\nBoostopia stopped the command after {} ms.", timeout_ms));
+        combined.push_str(&format!("\nBoostopia stopped the command after {} ms.", timeout_ms));
     }
     (exit_code, combined)
 }
