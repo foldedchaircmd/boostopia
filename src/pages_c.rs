@@ -2,6 +2,7 @@
 use crate::app::*;
 use crate::ui::*;
 use boostopia::core::parse::unix_to_civil;
+use boostopia::core::inventory::{memory_type_name, memory_form_name, yes_no_unknown, vbs_state, memory_integrity_state};
 use windows_sys::Win32::Graphics::Gdi::HDC;
 
 fn local(t: i64) -> String {
@@ -13,42 +14,6 @@ fn local(t: i64) -> String {
     };
     let (y, mo, d, h, mi, _) = unix_to_civil(t + off);
     format!("{:04}-{:02}-{:02} {:02}:{:02}", y, mo, d, h, mi)
-}
-
-fn memory_type_name(value: Option<u32>) -> &'static str {
-    match value {
-        Some(20) => "DDR",
-        Some(21) => "DDR2",
-        Some(22) => "DDR2 FB-DIMM",
-        Some(24) => "DDR3",
-        Some(26) => "DDR4",
-        Some(27) => "LPDDR",
-        Some(28) => "LPDDR2",
-        Some(29) => "LPDDR3",
-        Some(30) => "LPDDR4",
-        Some(32) => "HBM",
-        Some(33) => "HBM2",
-        Some(34) => "DDR5",
-        Some(35) => "LPDDR5",
-        Some(0) | None => "Type not reported",
-        Some(_) => "Other / firmware code",
-    }
-}
-fn memory_form_name(value: Option<u32>) -> &'static str {
-    match value {
-        Some(8) => "DIMM",
-        Some(12) => "SO-DIMM",
-        Some(13) => "SRIMM",
-        Some(14) => "FB-DIMM",
-        Some(0) | None => "Form factor not reported",
-        Some(_) => "Other form factor",
-    }
-}
-fn yes_no_unknown(value: Option<bool>) -> &'static str {
-    match value { Some(true) => "Yes", Some(false) => "No", None => "Unknown / unavailable" }
-}
-fn vbs_state(value: Option<u32>) -> &'static str {
-    match value { Some(0) => "Disabled", Some(1) => "Configured, not running", Some(2) => "Running", _ => "Unknown / unavailable" }
 }
 
 pub unsafe fn crashes(dc: HDC, y0: i32) -> i32 {
@@ -265,10 +230,7 @@ pub unsafe fn system(dc: HDC, y0: i32) -> i32 {
 
     y = section(dc, y + 4, "Platform security (read-only; game requirements vary)");
     let sec = &i.security;
-    let memory_integrity = if sec.security_services_running.contains(&2) { "Running" }
-        else if sec.security_services_configured.contains(&2) { "Configured, not running" }
-        else if sec.vbs_status == Some(0) { "Not configured / off" }
-        else { "Not reported" };
+    let memory_integrity = memory_integrity_state(sec);
     let tpm_state = if sec.tpm_present == Some(true) {
         format!("Present · enabled {} · activated {} · spec {} · firmware {}",
             yes_no_unknown(sec.tpm_enabled), yes_no_unknown(sec.tpm_activated),
