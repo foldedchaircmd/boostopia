@@ -669,6 +669,7 @@ pub unsafe fn style(dc: HDC, y0: i32) -> i32 {
             "Seasonal",
         ],
         s.accent,
+        Act::Accent,
     );
     y += 38;
     y = section(dc, y, "Seasonal editions");
