@@ -94,3 +94,20 @@ GitHub Actions workflow + pinned toolchain written; **never executed**. Build ga
 
 ## V12.1.4.1 - Build pipeline fixes (2026-12-18)
 Pipeline hardened (scripts invoked via `sh` + 100755 mode check, no cross-repo token, llvm-mingw archive SHA-256 pinned and fail-closed, PE32+ AMD64 gate with 14 packager tests). **Workflow still never executed**; build gate stays OPEN until a GitHub Actions run passes. Then V12.1.5 (missing-data provenance), native Windows PDH validation, V12.2. No estimator, AI or optimization work before the gate passes.
+
+
+## V12.2 — Durable Evidence Foundation (development branch)
+
+Working branch: `dev/evidence-foundation`, based on the exact `stable-version` clone of `session2-provenance`. This stage is isolated from the preserved Redline/WebView integration branch.
+
+Implemented in source; CI and Windows runtime validation are pending:
+- Conservative Kernel-Power Event 41 classification with pure-core tests. Ambiguous zero fields stay unclassified.
+- Per-session run fingerprint includes the recorded machine/game/profile context. It is a reproducibility grouping key, not a cryptographic integrity proof.
+- Versioned local JSON evidence sidecars for recorded sessions and marked incidents; CSV remains the sample time-series format.
+- Bundle-aware retention preserves the configured number of sessions/incidents instead of counting each sidecar as a separate item.
+
+Next gates:
+1. Linux library tests and Windows x64 release pipeline on this branch.
+2. Native Windows tests: recorded session produces matching CSV/JSON; marked incident produces CSV/TXT/JSON; unavailable values remain null; paths are absent from JSON; retention keeps 30 session bundles and 60 incident bundles.
+3. Validate Event 41 fixtures for bugcheck, power-button hold, zero/zero ambiguity, and missing data.
+4. Only after evidence persistence is trusted, proceed to baseline/run comparison and F01 experiment harness design. No automatic tuning selector or new mutating tweaks in this stage.
