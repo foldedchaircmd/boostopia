@@ -260,15 +260,35 @@ fn handle(j: &mut Journal, job: Job) {
         Job::Events { sessions } => { let (v, note) = events(&sessions); send(Res::Events(v, note)); }
         Job::SysInfo { game_paths } => send(Res::Sys(sysinfo(&game_paths))),
         Job::Incident(r) => incident(r),
-        Job::SessionAppend { path, text } => { if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&path) { let _ = f.write_all(text.as_bytes()); } }
-        Job::EvidenceWrite { path, content } => { if let Err(e) = fs::write(&path, content.as_bytes()) { log(&format!("evidence export failed for {}: {}", path, e)); } else { log(&format!("evidence export saved {}", path)); } }
+        Job::SessionAppend { path, text } => {
+            match fs::OpenOptions::new().create(true).append(true).open(&path) {
+                Ok(mut f) => {
+                    if let Err(e) = f.write_all(text.as_bytes()).and_then(|_| f.flush()).and_then(|_| f.sync_data()) {
+                        log(&format!("session sample append failed for {}: {}", path, e));
+                    }
+                }
+                Err(e) => log(&format!("session sample file could not be opened {}: {}", path, e)),
+            }
+        }
+        Job::EvidenceWrite { path, content } => {
+            if let Err(e) = atomic_write(&path, content.as_bytes()) {
+                log(&format!("evidence export failed for {}: {}", path, e));
+            } else {
+                log(&format!("evidence export saved {}", path));
+            }
+        }
         Job::SessionEnd { row } => {
             let dir = data_dir();
             let idx = format!("{}\\sessions.csv", dir);
             let new = fs::metadata(&idx).is_err();
-            if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&idx) {
-                if new { let _ = writeln!(f, "session_id,start_utc,end_utc,game,minutes,samples,cpu_avg,game_cpu_p95,avail_p5_mb,commit_peak_pct,private_peak_mb,ws_peak_mb,page_reads_p95,disk_ms_p95,gpu_avg,file"); }
-                let _ = writeln!(f, "{}", csv_row(&row));
+            match fs::OpenOptions::new().create(true).append(true).open(&idx) {
+                Ok(mut f) => {
+                    let header = if new { writeln!(f, "session_id,start_utc,end_utc,game,minutes,samples,cpu_avg,game_cpu_p95,avail_p5_mb,commit_peak_pct,private_peak_mb,ws_peak_mb,page_reads_p95,disk_ms_p95,gpu_avg,file") } else { Ok(()) };
+                    if let Err(e) = header.and_then(|_| writeln!(f, "{}", csv_row(&row))).and_then(|_| f.flush()).and_then(|_| f.sync_data()) {
+                        log(&format!("session index append failed: {}", e));
+                    }
+                }
+                Err(e) => log(&format!("session index could not be opened: {}", e)),
             }
             rotate(&format!("{}\\sessions", dir), 30);
         }
@@ -314,7 +334,9 @@ fn rotate(dir: &str, keep: usize) {
     for entry in rd.flatten() {
         let Ok(metadata) = entry.metadata() else { continue };
         if !metadata.is_file() { continue; }
-        let Ok(modified) = metadata.modified() else { continue };
+        // A timestamp lookup failure must not silently exclude an old sidecar from
+        // retention. Such files sort oldest and are still grouped/deleted with their stem.
+        let modified = metadata.modified().unwrap_or(std::time::UNIX_EPOCH);
         let path = entry.path();
         let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let bundle = bundles.entry(stem).or_insert_with(|| (modified, Vec::new()));
@@ -325,7 +347,11 @@ fn rotate(dir: &str, keep: usize) {
     let mut ordered: Vec<_> = bundles.into_values().collect();
     ordered.sort_by_key(|bundle| bundle.0);
     for (_, files) in ordered.iter().take(ordered.len() - keep) {
-        for path in files { let _ = fs::remove_file(path); }
+        for path in files {
+            if let Err(e) = fs::remove_file(path) {
+                log(&format!("retention could not remove {}: {}", path.file_name().unwrap_or_default().to_string_lossy(), e));
+            }
+        }
     }
 }
 
@@ -558,9 +584,24 @@ try {
 } catch {}
 $tpm = Get-CimInstance -Namespace 'root\cimv2\security\microsofttpm' -ClassName Win32_Tpm
 if ($null -ne $tpm) {
-  Emit-Row @('TPM', '1', (Clean-Field $tpm.IsEnabled_InitialValue),
-    (Clean-Field $tpm.IsActivated_InitialValue), (Clean-Field $tpm.SpecVersion),
-    (Clean-Field $tpm.ManufacturerVersion))
+  # The *_InitialValue properties can be stale snapshots. Ask the provider for
+  # current state; an unsupported/failed method remains an empty (unknown) field.
+  $enabledText = ''
+  $activatedText = ''
+  try {
+    $enabledResult = Invoke-CimMethod -InputObject $tpm -MethodName IsEnabled -ErrorAction Stop
+    if ($null -ne $enabledResult -and [uint32]$enabledResult.ReturnValue -eq 0) {
+      $enabledText = Clean-Field $enabledResult.IsEnabled
+    }
+  } catch {}
+  try {
+    $activatedResult = Invoke-CimMethod -InputObject $tpm -MethodName IsActivated -ErrorAction Stop
+    if ($null -ne $activatedResult -and [uint32]$activatedResult.ReturnValue -eq 0) {
+      $activatedText = Clean-Field $activatedResult.IsActivated
+    }
+  } catch {}
+  Emit-Row @('TPM', '1', $enabledText, $activatedText,
+    (Clean-Field $tpm.SpecVersion), (Clean-Field $tpm.ManufacturerVersion))
 }
 Get-PhysicalDisk | ForEach-Object {
   Emit-Row @('DISK', (Clean-Field $_.HealthStatus),
@@ -578,7 +619,9 @@ if ($null -ne $computer) {
   Emit-Row @('SYSTEM', (Clean-Field $computer.Manufacturer), (Clean-Field $computer.Model))
 }
 "#;
-    let (code, output) = run("powershell.exe", &["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script]);
+    // WMI/CIM providers can stall on unhealthy devices. Bound this read-only worker
+    // operation so one provider cannot block every queued journal/session job indefinitely.
+    let (code, output) = run_timeout("powershell.exe", &["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script], 15_000);
     if code != 0 {
         log(&format!("read-only platform inventory unavailable (PowerShell exit {}): {}", code, output.trim().chars().take(180).collect::<String>()));
         return PlatformInventory::default();
@@ -669,7 +712,9 @@ fn incident(r: IncidentReq) {
     let base = format!("{}\\{}-{}", dir, file_stamp(), safe);
     let mut csvt = format!("# Boostopia {} incident · game {} · marked at unix {}\n{}\n", env!("CARGO_PKG_VERSION"), csv(&r.game), r.mark_unix, Sample::HEADER);
     for s in &r.samples { csvt.push_str(&s.csv()); csvt.push('\n'); }
-    let _ = fs::write(format!("{}.csv", base), csvt);
+    if let Err(e) = atomic_write(&format!("{}.csv", base), csvt.as_bytes()) {
+        log(&format!("incident CSV write failed for {}: {}", base, e));
+    }
     let mark = r.samples.iter().position(|s| s.mark).unwrap_or(r.samples.len().saturating_sub(1));
     let w = &r.samples[mark.saturating_sub(20)..(mark + 6).min(r.samples.len())];
     let findings = diag::diagnose(w, &diag::Thresholds::default());
@@ -688,7 +733,7 @@ fn incident(r: IncidentReq) {
     if let Some(context) = r.context.as_ref() {
         let json_path = format!("{}.json", base);
         let json = boostopia::core::evidence::to_json(context, Some(unix_now()), &r.samples, &findings, &evs);
-        if let Err(e) = fs::write(&json_path, json.as_bytes()) {
+        if let Err(e) = atomic_write(&json_path, json.as_bytes()) {
             log(&format!("incident evidence JSON failed for {}: {}", json_path, e));
         } else {
             log(&format!("incident evidence JSON saved {}", json_path));
@@ -699,7 +744,9 @@ fn incident(r: IncidentReq) {
         r.context.as_ref().map(|c| c.run_fingerprint.as_str()).unwrap_or("unavailable"), base);
     for f in &findings { txt.push_str(&format!("- {}\n  evidence: {}\n  try: {}\n", f.title, f.evidence, f.hint)); }
     txt.push_str(&format!("\nWindows events within 5 min: {}\n", if evs.is_empty() { "none (warning level or worse)".to_string() } else { evs.join("\n  ") }));
-    let _ = fs::write(format!("{}.txt", base), parse::redact(&txt, &user_name()));
+    if let Err(e) = atomic_write(&format!("{}.txt", base), parse::redact(&txt, &user_name()).as_bytes()) {
+        log(&format!("incident text report write failed for {}: {}", base, e));
+    }
     rotate(&dir, 60);
     log(&format!("incident saved {} ({} findings)", base, findings.len()));
     send(Res::Incident { findings, path: base + ".txt", events: evs });
