@@ -30,7 +30,6 @@ fn memory_type_name(value: Option<u32>) -> &'static str {
         Some(33) => "HBM2",
         Some(34) => "DDR5",
         Some(35) => "LPDDR5",
-        Some(36) => "LPDDR5X",
         Some(0) | None => "Type not reported",
         Some(_) => "Other / firmware code",
     }
@@ -218,7 +217,10 @@ pub unsafe fn system(dc: HDC, y0: i32) -> i32 {
 
     // SMBIOS/WMI memory inventory is supplementary to the Windows RAM total above.
     y = section(dc, y + 4, "Physical memory modules (firmware-reported)");
-    let module_total: u64 = i.memory_modules.iter().filter_map(|m| m.capacity_bytes).sum();
+    let module_total: Option<u64> = {
+        let known: Vec<u64> = i.memory_modules.iter().filter_map(|m| m.capacity_bytes).collect();
+        if known.is_empty() { None } else { Some(known.iter().sum()) }
+    };
     if i.memory_modules.is_empty() {
         card(dc, CX, y, CW, 48);
         dt(dc, CX + 14, y + 4, CW - 28, 38,
@@ -228,16 +230,17 @@ pub unsafe fn system(dc: HDC, y0: i32) -> i32 {
     } else {
         card(dc, CX, y, CW, 42);
         dt(dc, CX + 14, y + 4, CW - 28, 32,
-            &format!("{} module(s) reported · total module capacity {:.1} GB. Memory channel topology is not inferred from slot names.",
-                i.memory_modules.len(), module_total as f64 / 1073741824.0),
+            &format!("{} module(s) reported · {}. Memory channel topology is not inferred from slot names.",
+                i.memory_modules.len(), module_total.map(|v| format!("reported module capacity {:.1} GB", v as f64 / 1073741824.0)).unwrap_or_else(|| "module capacity unavailable".into())),
             PLUM, F_SMALL, 4);
         y += 48;
         for (index, module) in i.memory_modules.iter().enumerate() {
             let capacity = module.capacity_bytes.map(|v| format!("{:.1} GB", v as f64 / 1073741824.0)).unwrap_or_else(|| "capacity unavailable".into());
-            let speed = module.configured_mhz.map(|v| format!("{} MT/s reported", v)).unwrap_or_else(|| "speed unavailable".into());
+            let speed = module.configured_mhz.map(|v| format!("{} MHz configured (SMBIOS)", v)).unwrap_or_else(|| "configured speed unavailable".into());
             let maker = [module.manufacturer.as_str(), module.part_number.as_str()].into_iter().filter(|v| !v.trim().is_empty()).collect::<Vec<_>>().join(" · ");
             let identity = if maker.is_empty() { String::new() } else { format!(" · {}", maker) };
-            let detail = format!("{} · {} · {}{}", memory_type_name(module.smbios_type), memory_form_name(module.form_factor), speed, identity);
+            let rank = module.rank.map(|v| format!(" · rank {}", v)).unwrap_or_default();
+            let detail = format!("{} · {} · {}{}{}", memory_type_name(module.smbios_type), memory_form_name(module.form_factor), speed, rank, identity);
             card(dc, CX, y, CW, 42);
             dt(dc, CX + 14, y + 3, 250, 20,
                 &format!("{} / {}", if module.locator.is_empty() { "Memory device" } else { &module.locator }, capacity),
@@ -388,13 +391,14 @@ pub unsafe fn system(dc: HDC, y0: i32) -> i32 {
             card(dc, CX, y, CW, 42);
             dt(dc, CX + 14, y + 4, 230, 32,
                 &format!("Disk {} · {}", index + 1, size), PLUM, F_BOLD, 4);
-            dt(dc, CX + 250, y + 4, 170, 32, health, if healthy { PLUM } else { AMBER }, F_SMALL, 4);
+            let health_color = if disk.health.is_empty() || disk.health.eq_ignore_ascii_case("unknown") { MUTE } else if healthy { PLUM } else { AMBER };
+            dt(dc, CX + 250, y + 4, 170, 32, health, health_color, F_SMALL, 4);
             dt(dc, CX + 430, y + 4, CW - 444, 32,
                 &format!("{} · {}", media, operation), MUTE, F_TINY, 2 | 4);
             y += 48;
         }
     }
-        y = section(dc, y + 4, "Commit & pagefile");
+    y = section(dc, y + 4, "Commit & pagefile");
     y += para(dc, CX + 4, y, CW - 8, &format!("{}\nPagefile: {}\nKeep Windows' system-managed pagefile. Never disable it: it backs the commit limit and crash dumps.", i.commit, i.pagefile), PLUM, F_SMALL) + 6;
     for a in &i.advice {
         y += para(dc, CX + 4, y, CW - 8, &format!("• {}", a), AMBER, F_SMALL) + 4;
