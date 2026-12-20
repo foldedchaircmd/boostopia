@@ -147,7 +147,7 @@ button:focus:not(:focus-visible){outline:none}
 .toast.show{opacity:1;transform:translate(-50%,0) skewX(-4deg)}
 /* Selectable profile carousel */
 .carousel-wrap{position:relative}
-.carousel{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(188px,1fr);gap:10px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;padding:4px 4px 12px;scrollbar-width:thin;scrollbar-color:#555 transparent}
+.carousel{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(188px,1fr);gap:10px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;padding:4px 4px 12px;scrollbar-width:thin;scrollbar-color:var(--accent) transparent}.carousel::-webkit-scrollbar{height:8px}.carousel::-webkit-scrollbar-track{background:transparent}.carousel::-webkit-scrollbar-thumb{background:var(--accent);border-radius:8px}.carousel::-webkit-scrollbar-thumb:hover{background:var(--accent-dark)}
 .profile-tile{position:relative;min-height:200px;overflow:hidden;background:#232427;border:1px solid #414247;text-align:left;padding:0;scroll-snap-align:start;display:flex;flex-direction:column;justify-content:space-between;transition:transform var(--micro-ms),border-color var(--micro-ms),background var(--micro-ms)}
 .profile-tile:before{content:"";position:absolute;inset:0;background:linear-gradient(140deg,transparent 0 37%,rgba(239,64,59,.10) 37% 38%,transparent 38% 100%),repeating-linear-gradient(135deg,transparent 0 17px,rgba(255,255,255,.028) 18px 19px);pointer-events:none}
 .profile-tile:after{content:attr(data-number);position:absolute;right:9px;top:2px;font-family:Bahnschrift,"Arial Narrow",sans-serif;font-size:88px;font-weight:900;line-height:1;color:rgba(255,255,255,.075)}
