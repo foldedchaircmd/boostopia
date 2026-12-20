@@ -850,7 +850,7 @@ unsafe fn draw_drawer(dc: HDC) {
     hit(0, 0, l.client_w, l.client_h, Act::DrawerClose);
     fillr(dc, 0, 0, l.client_w, l.client_h, BG);
 
-    let compact = l.client_w < 620;
+    let compact = l.client_w < 780;
     let w = if compact { (l.client_w - 20).max(260) } else { 380.min(l.client_w - 40) };
     let x = if s.drawer == 1 { 20 } else { l.client_w - w - 20 };
     let y = 12;
@@ -952,7 +952,7 @@ pub unsafe fn draw_all(dc: HDC) {
     fillr(dc, 0, 0, l.client_w, HEADER_H, CARD);
     fillr(dc, 0, HEADER_H - 1, l.client_w, 1, BORDER_SUBTLE);
     draw_mascot(dc, 20, 14, 48);
-    let narrow = l.client_w < 900;
+    let narrow = l.client_w < 960;
     if l.client_w >= 620 {
         dt(dc, 80, 18, if narrow { 122 } else { 145 }, 25, "BOOSTOPIA", WHITE, F_TITLE, 4);
         if !narrow {
@@ -961,21 +961,21 @@ pub unsafe fn draw_all(dc: HDC) {
     } else {
         dt(dc, 82, 25, 45, 23, "B", WHITE, F_TITLE, 4);
     }
-    fillr(dc, if l.client_w < 620 { 140 } else { 236 }, 18, 2, 42, HAT);
+    fillr(dc, if l.client_w < 780 { 140 } else { 236 }, 18, 2, 42, HAT);
 
-    let utility_w = if l.client_w < 620 { 32 } else if narrow { 66 } else { 84 };
-    let quick_w = if l.client_w < 620 { 32 } else if narrow { 68 } else { 96 };
-    let right_pad = if l.client_w < 620 { 10 } else { 22 };
+    let utility_w = if l.client_w < 780 { 32 } else if narrow { 66 } else { 84 };
+    let quick_w = if l.client_w < 780 { 32 } else if narrow { 68 } else { 96 };
+    let right_pad = if l.client_w < 780 { 10 } else { 22 };
     let utility_x = l.client_w - right_pad - quick_w - 8 - utility_w;
     let quick_x = l.client_w - right_pad - quick_w;
     if l.client_w >= 1160 {
         dt(dc, utility_x - 132, 29, 118, 18, "LOCAL / PRIVATE", MUTE, F_TINY, 2 | 4);
     }
     button(dc, utility_x, 23, utility_w, 32,
-        if l.client_w < 620 { "≡" } else if narrow { "TOOLS" } else { "UTILITIES" },
+        if l.client_w < 780 { "≡" } else if narrow { "TOOLS" } else { "UTILITIES" },
         K::Soft, Act::Utilities);
     button(dc, quick_x, 23, quick_w, 32,
-        if l.client_w < 620 { "···" } else if narrow { "QUICK" } else { "QUICK ACCESS" },
+        if l.client_w < 780 { "···" } else if narrow { "QUICK" } else { "QUICK ACCESS" },
         K::Soft, Act::QuickAccess);
 
     let tabs = [
@@ -985,15 +985,15 @@ pub unsafe fn draw_all(dc: HDC) {
         ("BENCHMARKS", "BM", 2),
         ("SETTINGS", "ST", 9),
     ];
-    let nav_left = if l.client_w < 620 { 148 } else { 252 };
+    let nav_left = if l.client_w < 780 { 148 } else { 252 };
     let nav_right = utility_x - 10;
     let nav_space = (nav_right - nav_left).max(5 * 26);
-    let tab_gap = if l.client_w < 620 { 2 } else { 4 };
+    let tab_gap = if l.client_w < 780 { 2 } else { 4 };
     let tab_w = ((nav_space - tab_gap * 4) / 5).max(24).min(if narrow { 104 } else { 152 });
     for (i, (label, short, page)) in tabs.iter().enumerate() {
         let x = nav_left + i as i32 * (tab_w + tab_gap);
         let active = !s.welcome && s.page == *page;
-        let text = if l.client_w < 620 { *short } else if narrow {
+        let text = if l.client_w < 780 { *short } else if narrow {
             match *page { 0 => "HOME", 1 => "GAMES", 2 => "BENCH", 4 => "TWEAKS", _ => "SET" }
         } else { *label };
         button(dc, x, 23, tab_w, 32, text,
@@ -1079,7 +1079,7 @@ pub unsafe fn draw_all(dc: HDC) {
     let dock_h = (l.client_h - l.footer_y - 10).max(40);
     let (x_label, x_action) = page_x_action(s.page, s.boosted, s.welcome);
     let (y_label, y_action) = page_y_action(s.page);
-    let status_w = if l.client_w < 620 { 84 } else if l.client_w < 900 { 126 } else { 180 };
+    let status_w = if l.client_w < 780 { 84 } else if l.client_w < 900 { 126 } else { 180 };
     slant_panel(dc, 16, dock_y + 4, status_w, dock_h - 8, 8, Some(SURFACE_ALT), Some(BORDER_SUBTLE));
     rrect(dc, 27, dock_y + 12, 8, 8, 4, Some(if s.boosted { OK } else { HAT }), None);
     dt(dc, 42, dock_y + 2, status_w - 48, 17,
@@ -1087,7 +1087,7 @@ pub unsafe fn draw_all(dc: HDC) {
     dt(dc, 42, dock_y + 18, status_w - 48, 14,
         if s.gamepad_connected { "CONTROLLER" } else { "LOCAL ONLY" }, MUTE, F_TINY, 4);
 
-    let action_w = if l.client_w < 620 { 92 } else if l.client_w < 900 { 120 } else { 154 };
+    let action_w = if l.client_w < 780 { 92 } else if l.client_w < 900 { 120 } else { 154 };
     let action_x = l.client_w - action_w - 16;
     let hint_area_x = 16 + status_w + 16;
     let hint_area_w = (action_x - hint_area_x - 8).max(16);
