@@ -139,3 +139,16 @@ Implemented:
 CI on code head `cd3174104ac92d123ce630986a1138364de94014`: 205 Linux library tests passed; Windows x64 check/build/PE inspection/package passed. Artifact SHA-256 is recorded in `NEXT_SESSION.md`.
 
 Release gate still open: native Windows smoke tests and independent review of the evidence schema, fingerprint privacy and platform inventory parser. V12.3 baseline comparison and F01 Experiment Harness remain blocked until those gates are complete.
+
+
+## V12.2.1-dev — Evidence contract and reliability hardening (2026-12-20)
+
+Implemented on the isolated dev/evidence-foundation branch:
+- Session evidence is now schema v2. The profile object is explicitly configured_profile and records saved preference flags, not successful system changes.
+- Published a JSON Schema 2020-12 contract at schemas/session-evidence-v2.schema.json; CI parses the schema on each build.
+- Non-finite sample and summary values serialize to JSON null, with regression tests.
+- TPM enablement and activation are read using current provider methods. The InitialValue snapshots are not used as live status.
+- Read-only platform inventory has a 15-second process timeout; the manual Event Log fallback has a 12-second timeout.
+- Session and incident sidecars use atomic replacement. Session append/index and retention failures are logged.
+
+Validation remains staged: Linux tests and the Windows x64 release pipeline must pass on the latest development head, then the exact artifact must be tested on Windows. The native test matrix and independent read-only review remain release gates. No experiment selector or new system-mutating optimization is enabled by this milestone.
