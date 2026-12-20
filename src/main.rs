@@ -702,8 +702,10 @@ fn dispatch(a: Act) {
             match k { 0 => g.auto = !g.auto, 1 => g.high_perf = !g.high_perf, 2 => g.above_normal = !g.above_normal, 3 => g.lower_bg = !g.lower_bg, _ => {
                 if g.name_only() { say("Re-add this game with its exact .exe first."); return; }
                 let on = !g.dumps;
-                post(Job::Cmds(vec![Cmd::Wer { exe: g.exe().to_string(), on, folder: format!("{}\\dumps", data_dir()) }]));
-                g.dumps = on;
+                let exe = g.exe().to_string();
+                set("pending_dump", &format!("{}|{}", exe, if on { "1" } else { "0" }));
+                post(Job::Cmds(vec![Cmd::Wer { exe, on, folder: format!("{}\\dumps", data_dir()) }]));
+                say(if on { "Requesting Windows crash-dump collection. Administrator approval may be required." } else { "Requesting removal of Boostopia's crash-dump setting." });
             } }
             save_games();
         }
@@ -862,8 +864,19 @@ fn show_page(i: usize) {
 fn on_result(r: Res) {
     let s = st();
     match r {
-        Res::Status(m) => { s.busy = s.busy.saturating_sub(1); s.clean_busy = false; say(m); }
-        Res::Popup(m) => { s.busy = s.busy.saturating_sub(1); msgbox(&m); }
+        Res::Status(m) => {
+            s.busy = s.busy.saturating_sub(1); s.clean_busy = false;
+            if m.contains("Crash dumps on for ") || m.contains("Crash dumps off:") {
+                if let Some(pending)=s.kv.get("pending_dump").map(String::from) {
+                    if let Some((exe,on))=pending.rsplit_once('|') {
+                        if let Some(game)=s.games.iter_mut().find(|g|g.exe().eq_ignore_ascii_case(exe)) { game.dumps=on=="1"; save_games(); }
+                    }
+                    set("pending_dump","");
+                }
+            }
+            say(m);
+        }
+        Res::Popup(m) => { s.busy = s.busy.saturating_sub(1); if s.kv.get("pending_dump").is_some() { set("pending_dump",""); say("Crash-dump setting was not applied. Check the Windows permission/result message."); } msgbox(&m); }
         Res::Journal(j) => s.jv = j,
         Res::Tweaks(t) => s.tw = t,
         Res::Task(t) => s.task_mode = t,
