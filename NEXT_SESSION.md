@@ -13,7 +13,7 @@
 ## Current development head
 
 - Branch: `dev/evidence-foundation`
-- Exact development head: `a8068d6f817684652f29921c2bf84f94a4b04c74`.
+- Last validated application-source head: `a8068d6f817684652f29921c2bf84f94a4b04c74`. Subsequent branch commits update the changelog, handoff and master-plan documentation only.
 - PR: https://github.com/foldedchaircmd/boostopia/pull/5 (draft, not merged; base `stable-version`).
 - CI run: https://github.com/foldedchaircmd/boostopia/actions/runs/50635600606 — **success** on the exact head above.
 - Linux library tests: **206 passed**.
