@@ -300,11 +300,27 @@ fn boost_prio(j: &mut Journal, pid: u32, want: u32) -> bool {
 }
 
 fn rotate(dir: &str, keep: usize) {
+    // CSV/JSON/TXT files sharing one stem form a single session or incident bundle.
+    // Retention counts bundles, not individual files, so adding a sidecar does not
+    // silently halve the number of sessions retained.
     let Ok(rd) = fs::read_dir(dir) else { return };
-    let mut v: Vec<(std::time::SystemTime, std::path::PathBuf)> = rd.flatten().filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
-    if v.len() <= keep { return; }
-    v.sort();
-    for (_, p) in v.iter().take(v.len() - keep) { let _ = fs::remove_file(p); }
+    let mut bundles: std::collections::HashMap<String, (std::time::SystemTime, Vec<std::path::PathBuf>)> = std::collections::HashMap::new();
+    for entry in rd.flatten() {
+        let Ok(metadata) = entry.metadata() else { continue };
+        if !metadata.is_file() { continue; }
+        let Ok(modified) = metadata.modified() else { continue };
+        let path = entry.path();
+        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let bundle = bundles.entry(stem).or_insert_with(|| (modified, Vec::new()));
+        if modified > bundle.0 { bundle.0 = modified; }
+        bundle.1.push(path);
+    }
+    if bundles.len() <= keep { return; }
+    let mut ordered: Vec<_> = bundles.into_values().collect();
+    ordered.sort_by_key(|bundle| bundle.0);
+    for (_, files) in ordered.iter().take(ordered.len() - keep) {
+        for path in files { let _ = fs::remove_file(path); }
+    }
 }
 
 // ---------------- game library scan: exact paths, candidates for the user to confirm ----------------
