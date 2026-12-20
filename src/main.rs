@@ -1311,8 +1311,8 @@ fn set_launch_at_login(enabled: bool) {
     let exe = match std::env::current_exe() { Ok(p) => p.display().to_string(), Err(e) => { say(format!("Could not locate Boostopia executable: {}",e)); return; } };
     let value = if enabled { RegVal::sz(&format!("\"{}\" --tray",exe)) } else { RegVal::Absent };
     match reg_write(false,path,"Boostopia",&value) {
-        Ok(()) => { set("launch_at_login",if enabled {"1"} else {"0"}); webui::sync_startup(enabled); say(if enabled {"Boostopia will start with Windows, minimized to the tray."} else {"Boostopia was removed from Windows startup."}); }
-        Err(e) => say(format!("Windows startup setting was not changed: {}",e)),
+        Ok(_) => { set("launch_at_login",if enabled {"1"} else {"0"}); webui::sync_startup(enabled); let message=if enabled {"Boostopia will start with Windows, minimized to the tray."} else {"Boostopia was removed from Windows startup."}; say(message); webui::sync_status(message); }
+        Err(e) => { webui::sync_startup(st().kv.bool_or("launch_at_login", false)); let message=format!("Windows startup setting was not changed (registry error {}).",e); say(&message); webui::sync_status(&message); },
     }
 }
 
