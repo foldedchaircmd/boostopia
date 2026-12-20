@@ -65,6 +65,7 @@ class Main(unittest.TestCase):
         d = tempfile.mkdtemp(); self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
         rt = os.path.join(d, "rt"); os.mkdir(rt)
         exe = write(d, "boostopia.exe", exe_pe); write(rt, "libunwind.dll", dll_pe)
+        os.makedirs(os.path.join(d, "web")); write(os.path.join(d, "web"), "index.html", b"<!doctype html><title>fixture</title>")
         pw.objdump = fake_dump(imports or {"boostopia.exe": ["KERNEL32.dll", "libunwind.dll"]})
         cwd = os.getcwd(); os.chdir(d); self.addCleanup(os.chdir, cwd)
         out = os.path.join(d, "dist")
@@ -78,7 +79,8 @@ class Main(unittest.TestCase):
         for text in (imports, info):
             self.assertIn("boostopia.exe: PE32+ AMD64", text); self.assertIn("libunwind.dll: PE32+ AMD64", text)
         self.assertIn("architecture: PE32+ AMD64", info)
-        self.assertEqual(sorted(os.listdir(pkg)), ["BUILD_INFO.txt", "IMPORTS.txt", "SHA256SUMS.txt", "boostopia.exe", "libunwind.dll"])
+        self.assertEqual(sorted(os.listdir(pkg)), ["BUILD_INFO.txt", "IMPORTS.txt", "SHA256SUMS.txt", "boostopia.exe", "libunwind.dll", "web"])
+        self.assertTrue(os.path.isfile(os.path.join(pkg, "web", "index.html")))
         with zipfile.ZipFile(pkg + ".zip") as z:
             roots = {n.split("/")[0] for n in z.namelist()}
         self.assertEqual(roots, {"Boostopia-test-windows-x64-gnullvm"})
