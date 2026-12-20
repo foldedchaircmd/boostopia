@@ -498,7 +498,7 @@ fn sample_game() {
     if s.tick % 5 == 0 { s.browsers_open = procs().iter().any(|p| BROWSERS.contains(&p.name.to_lowercase().as_str())); }
     if let (false, Some(a)) = (s.warned, s.avail_mb) { if a < 700 { s.warned = true; balloon("Memory is very low", &format!("Only {} MB available while playing. Close a browser or check Black Box.", a)); } }
 }
-/// V12.1 Pulse hardware facts (slow-changing). Unknown stays None; OS/CPU strings are not read here (registry work on the UI thread).
+/// Slow-changing hardware facts captured once per game session for Pulse and the run fingerprint.
 fn pulse_hw(drive: Option<char>) -> HardwareFacts {
     let s = st();
     let volumes = drive.map(|l| { let d = disk_free(&format!("{}:\\", l)); VolumeFacts { letter: l, total_bytes: d.map(|x| x.1), free_bytes: d.map(|x| x.0), rotational: None, hosts_pagefile: None } }).into_iter().collect();
