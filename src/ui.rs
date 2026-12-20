@@ -774,8 +774,8 @@ pub unsafe fn draw_all(dc: HDC) {
     fillr(dc, 0, 0, l.client_w, l.client_h, BG);
 
     // Redline native top bar: compact brand, five primary destinations and two utility menus.
-    fillr(dc, 0, 0, l.client_w, HEADER_H, CARD);
-    fillr(dc, 0, HEADER_H - 1, l.client_w, 1, BORDER_SUBTLE);
+    fillr(dc, 0, 0, l.client_w, HEAD, CARD);
+    fillr(dc, 0, HEAD - 1, l.client_w, 1, BORDER_SUBTLE);
     if s.brand_icon != 0 {
         DrawIconEx(dc, d(14), d(8), s.brand_icon, d(38), d(38), 0, 0, 3);
     } else {
