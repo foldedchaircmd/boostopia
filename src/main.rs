@@ -1381,6 +1381,7 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         0x0020 => { if (lp & 0xFFFF) == 1 && st().hot >= 0 { SetCursor(LoadCursorW(0, 32649 as *const u16)); 1 } else { DefWindowProcW(hw, m, wp, lp) } }
         0x0201 => {
             let s = st();
+            s.focus_point = None;
             s.mx = ((lp & 0xFFFF) as i16 as i32) * 96 / s.dpi; s.my = (((lp >> 16) & 0xFFFF) as i16 as i32) * 96 / s.dpi;
             let i = hit_at(s.mx, s.my);
             if i >= 0 { let a = s.hits[i as usize].4; if !matches!(a, Act::Sound(_)) { sfx(0); } dispatch(a); }
