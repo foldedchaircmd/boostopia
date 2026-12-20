@@ -1043,7 +1043,7 @@ unsafe fn restore_window_placement(hw: HWND) {
     }
     let mut p: WINDOWPLACEMENT = mem::zeroed();
     p.length = mem::size_of::<WINDOWPLACEMENT>() as u32;
-    p.showCmd = parsed("window_show").unwrap_or(SW_SHOWNORMAL as i32) as u32;
+    // Keep the native host hidden until WebView2 navigation and the Redline first-paint handshake both complete.\n    // The saved show state is restored by the WebView-ready reveal, not during startup.\n    p.showCmd = SW_HIDE as u32;
     p.rcNormalPosition = bounds;
     if SetWindowPlacement(hw, &p) == 0 {
         SetWindowPos(hw, 0, x, y, w, h, 0x14);
