@@ -1057,6 +1057,23 @@ const templates={overview,profiles,tweaks,benchmarks,maintenance,startup,hardwar
 const sessionFlavors={};
 function applyPageFlavor(key){let node=qsel(`[data-page-flavor="${key}"]`);if(node){if(!sessionFlavors[key])sessionFlavors[key]=selectDialogue('ui',activeTheme,true);node.textContent=sessionFlavors[key].main||''}const screenFlavor=qsel(`[data-settings-flavor="${settingsSub}"]`);if(screenFlavor){if(!sessionFlavors['settings-'+settingsSub])sessionFlavors['settings-'+settingsSub]=selectDialogue('ui',activeTheme,true);screenFlavor.textContent=sessionFlavors['settings-'+settingsSub].main||''}const h=qsel('[data-appearance-heading]');if(h&&key==='appearance'){if(!sessionFlavors.appearanceHeading)sessionFlavors.appearanceHeading=selectDialogue('ui',activeTheme,true);h.textContent=sessionFlavors.appearanceHeading.main||'Make the year feel different.'}const empty=pageContent.querySelector('.empty-state');if(empty&&!empty.querySelector('.empty-flavor')){const flavor=selectDialogue('state',activeTheme,true);const line=document.createElement('div');line.className='empty-flavor';line.textContent=flavor.main||'';empty.appendChild(line)}}
 function renderPage(key,recordHistory=true){const pageChanged=currentPage!==key;const origin=lastInteractionTarget||document.activeElement;if(pageChanged){if(recordHistory)pageHistory.push(currentPage);playPhantomTransition(origin,'page')}lastInteractionTarget=null;currentPage=key;if(key==='settings')settingsSub='interface';let html=templates[key]||overview;pageContent.innerHTML=html();const renderedPage=pageContent.querySelector('.page');if(renderedPage)renderedPage.classList.add('phantom-page');qselAll('.nav-tab').forEach(b=>b.classList.toggle('active',b.dataset.page===key));qselAll('.drawer-link').forEach(b=>b.classList.toggle('active',b.dataset.page===key));dockStatus.textContent=key==='overview'?'READY / IDLE':pageMeta[key][1].toUpperCase()+' / PREVIEW';dockAction.textContent=({overview:'QUICK ACCESS',profiles:'VIEW GAME',tweaks:'REVIEW CHANGE',benchmarks:'IMPORT CAPTURE B',settings:'APPLY SETTINGS',appearance:'PREVIEW THEME',maintenance:'QUICK ACCESS',startup:'LOAD INVENTORY',hardware:'QUICK ACCESS',journal:'QUICK ACCESS',crashes:'QUICK ACCESS'})[key]||'QUICK ACCESS';main.scrollTop=0;customDraft=customValuesFromPrefs();customDirty=false;wirePage();applyMascot();applyMotion();applyVisualSettings(prefs);applyPageFlavor(key);updateDockHints();let h=pageContent.querySelector('.page-title');if(h)h.focus({preventScroll:true});sfx(pageChanged?'slash':'select');}
+function wireProfileCarousel(){
+ const rail=qsel('#profileCarousel');
+ if(!rail)return;
+ rail.addEventListener('wheel',event=>{
+  // Vertical wheel input becomes horizontal navigation only while the pointer
+  // is over the game rail. At either end, let the page's vertical scroll work.
+  const vertical=Math.abs(event.deltaY),horizontal=Math.abs(event.deltaX);
+  if(vertical<=horizontal)return;
+  const max=rail.scrollWidth-rail.clientWidth;
+  if(max<=1)return;
+  const direction=event.deltaY>0?1:-1;
+  const canMove=direction>0?rail.scrollLeft<max-1:rail.scrollLeft>1;
+  if(!canMove)return;
+  event.preventDefault();
+  rail.scrollBy({left:event.deltaY,behavior:'auto'});
+ },{passive:false});
+}
 function wireGameActions(root){
   root.querySelectorAll('[data-game-action]').forEach(b=>b.addEventListener('click',()=>{
    const id=b.dataset.gameId,action=b.dataset.gameAction;let command='';
@@ -1065,6 +1082,7 @@ function wireGameActions(root){
   }));
 }
 function wirePage(){
+  wireProfileCarousel();
   pageContent.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>{focusMemory=document.activeElement;closeDrawer();renderPage(b.dataset.page)}));
   pageContent.querySelectorAll('[data-demo]').forEach(b=>b.addEventListener('click',()=>{
     sfx('press');
@@ -1360,7 +1378,23 @@ window.boostopiaNative.receiveMetrics=function(data){
  const qt=document.querySelector('[data-live-qa-title]'),qn=document.querySelector('[data-live-qa-note]');
  if(qt)qt.textContent=title;if(qn)qn.textContent=note;
 };
-window.boostopiaNative.receiveGames=function(payload){nativeGames=Array.isArray(payload)?payload:(payload&&Array.isArray(payload.games)?payload.games:[]);const nativeSelection=nativeGames.findIndex(game=>game.selected);if(nativeSelection>=0)selectedProfile=nativeSelection;else if(selectedProfile>=nativeGames.length)selectedProfile=Math.max(0,nativeGames.length-1);if(currentPage==='profiles')renderPage('profiles',false);};
+window.boostopiaNative.receiveGames=function(payload){
+ const oldRail=qsel('#profileCarousel');
+ const railLeft=oldRail?oldRail.scrollLeft:0;
+ const pageTop=main.scrollTop;
+ nativeGames=Array.isArray(payload)?payload:(payload&&Array.isArray(payload.games)?payload.games:[]);
+ const nativeSelection=nativeGames.findIndex(game=>game.selected);
+ if(nativeSelection>=0)selectedProfile=nativeSelection;
+ else if(selectedProfile>=nativeGames.length)selectedProfile=Math.max(0,nativeGames.length-1);
+ if(currentPage==='profiles'){
+  renderPage('profiles',false);
+  requestAnimationFrame(()=>{
+   const nextRail=qsel('#profileCarousel');
+   if(nextRail)nextRail.scrollLeft=railLeft;
+   main.scrollTop=pageTop;
+  });
+ }
+};
 try {
   init();
   // The native HWND intentionally remains hidden until this signal. requestAnimationFrame
