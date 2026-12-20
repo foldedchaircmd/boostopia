@@ -7,7 +7,7 @@ use super::diag::{self, Finding, Sample};
 
 pub const FORMAT_ID: &str = "org.boostopia.session-evidence";
 pub const FORMAT_VERSION: u32 = 1;
-pub const FINGERPRINT_ALGORITHM: &str = "fnv1a128-v1";
+pub const FINGERPRINT_ALGORITHM: &str = "fnv1a-128-v1";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SessionProfile {
@@ -59,7 +59,8 @@ impl SessionContext {
             game_name, game_executable, game_source, os, cpu, logical_cores,
             ram_total_bytes, gpus, display, power_plan, game_volume, &profile,
         );
-        let session_id = format!("{}-{}", started_unix, &fingerprint[13..21]);
+        let short_id = fingerprint.split_once(':').map(|(_, id)| id.chars().take(8).collect::<String>()).unwrap_or_else(|| "unknown".into());
+        let session_id = format!("{}-{}", started_unix, short_id);
         SessionContext {
             session_id,
             started_unix,
@@ -117,18 +118,18 @@ pub fn run_fingerprint(
         bool_field(profile.lower_background_priority),
         bool_field(profile.pause_windows_search),
     ];
-    let mut a: u64 = 0xcbf29ce484222325;
-    let mut b: u64 = 0x84222325cbf29ce4;
+    let mut canonical = Vec::new();
     for field in fields {
-        let bytes = field.as_bytes();
-        for byte in (bytes.len() as u64).to_le_bytes().iter().chain(bytes.iter()) {
-            a ^= *byte as u64;
-            a = a.wrapping_mul(0x100000001b3);
-            b ^= (*byte as u64).wrapping_add(0x9d);
-            b = b.wrapping_mul(0x100000001b3);
-        }
+        canonical.extend_from_slice(&(field.len() as u64).to_le_bytes());
+        canonical.extend_from_slice(field.as_bytes());
     }
-    format!("{}:{:016x}{:016x}", FINGERPRINT_ALGORITHM, a, b)
+    let mut hash: u128 = 0x6c62272e07bb014262b821756295c58d;
+    const PRIME: u128 = 0x0000000001000000000000000000013b;
+    for byte in canonical {
+        hash ^= byte as u128;
+        hash = hash.wrapping_mul(PRIME);
+    }
+    format!("{}:{:032x}", FINGERPRINT_ALGORITHM, hash)
 }
 
 fn normalize(value: &str) -> String { value.trim().to_lowercase() }
@@ -261,7 +262,7 @@ mod tests {
         let a = context(p.clone());
         let b = context(p);
         assert_eq!(a.run_fingerprint, b.run_fingerprint);
-        assert!(a.run_fingerprint.starts_with("fnv1a128-v1:"));
+        assert!(a.run_fingerprint.starts_with("fnv1a-128-v1:"));
     }
 
     #[test]
