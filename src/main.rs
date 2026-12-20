@@ -1132,7 +1132,7 @@ fn shutdown_timeout() {
 }
 fn finish_exit() {
     let hw = st().hwnd;
-    unsafe { KillTimer(hw, 2); KillTimer(hw, 1); KillTimer(hw, 3); DestroyWindow(hw); }
+    unsafe { KillTimer(hw, 2); KillTimer(hw, 1); KillTimer(hw, 3); KillTimer(hw, 4); KillTimer(hw, 5); DestroyWindow(hw); }
 }
 
 unsafe fn save_window_placement(hw: HWND) {
@@ -1435,8 +1435,6 @@ fn load_settings() {
     s.custom_accent = s.kv.get("custom_accent").and_then(|v| boostopia::core::theme::parse_hex(v)).unwrap_or(0x00CC66CC);
     s.density = s.kv.u32_or("density", 0).min(1) as usize;
     s.reduced_motion = s.kv.bool_or("reduced_motion", false);
-    s.font_style = s.kv.u32_or("font_style", 0).min(3) as usize;
-    s.motion_style = s.kv.u32_or("motion_style", 1).min(2) as usize;
     s.font_style = s.kv.u32_or("font_style", 0).min(3) as usize;
     s.motion_style = s.kv.u32_or("motion_style", 1).min(2) as usize;
     s.nav_collapsed = (s.kv.u32_or("nav_collapsed", 0) as u8) & 0x3f;
