@@ -1311,7 +1311,20 @@ window.boostopiaNative=window.boostopiaNative||{invoke:function(action){if(windo
 window.boostopiaNative.receiveStartup=function(enabled){prefs.launchAtLogin=!!enabled;savePrefs();const control=document.querySelector('[data-startup-toggle]');if(control)control.setAttribute('aria-checked',String(!!enabled))};
 window.boostopiaNative.receiveStatus=function(message){if(typeof toastMsg==='function')toastMsg(String(message||'Boostopia updated.'))};
 window.boostopiaNative.receiveGames=function(payload){nativeGames=Array.isArray(payload)?payload:(payload&&Array.isArray(payload.games)?payload.games:[]);const nativeSelection=nativeGames.findIndex(game=>game.selected);if(nativeSelection>=0)selectedProfile=nativeSelection;else if(selectedProfile>=nativeGames.length)selectedProfile=Math.max(0,nativeGames.length-1);if(currentPage==='profiles')renderPage('profiles',false);};
-init();
+try {
+  init();
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    window.boostopiaNative?.invoke('__boostopia_ui_ready__');
+  }));
+} catch (error) {
+  window.boostopiaNative?.invoke('__boostopia_ui_error__:' + String(error?.stack || error));
+}
+window.addEventListener('error', event => {
+  window.boostopiaNative?.invoke('__boostopia_ui_error__:' + String(event.message || event.error || 'Unknown script error'));
+});
+window.addEventListener('unhandledrejection', event => {
+  window.boostopiaNative?.invoke('__boostopia_ui_error__:' + String(event.reason?.stack || event.reason || 'Unhandled promise rejection'));
+});
 window.boostopiaNative.invoke&&window.boostopiaNative.invoke('get-games');
 window.boostopiaNative.invoke&&window.boostopiaNative.invoke('get-startup');
 })();
