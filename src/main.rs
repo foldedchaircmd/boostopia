@@ -272,8 +272,16 @@ fn boost_start(pid: u32, path: &str, gi: Option<usize>, expected_created: Option
         lower_background_priority: g2.lower_bg || opt(O_BG),
         pause_windows_search: opt(O_SEARCH),
     };
+    // Cheap filesystem metadata helps distinguish a game update that reuses the same path.
+    // This is not a content hash and may not detect replacements preserving size and timestamp.
+    let executable_metadata = fs::metadata(path).ok();
+    let game_file_size = executable_metadata.as_ref().map(|m| m.len());
+    let game_file_modified = executable_metadata.as_ref()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs().min(i64::MAX as u64) as i64);
     s.session_evidence = Some(boostopia::core::evidence::SessionContext::new(
-        s.started_unix, &s.gname, path, &g2.source,
+        s.started_unix, &s.gname, path, &g2.source, game_file_size, game_file_modified,
         hardware.os.as_deref().unwrap_or("unknown"),
         hardware.cpu_model.as_deref().unwrap_or("unknown"),
         hardware.logical_cores, hardware.ram_total_bytes, &hardware.gpus,
