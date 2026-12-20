@@ -258,11 +258,20 @@ mod tests {
 
     #[test]
     fn run_fingerprint_is_stable_and_ignores_gpu_enumeration_order() {
-        let p = SessionProfile::default();
-        let a = context(p.clone());
-        let b = context(p);
-        assert_eq!(a.run_fingerprint, b.run_fingerprint);
+        let profile = SessionProfile::default();
+        let a = context(profile.clone());
+        let forward = vec!["GPU B".to_string(), "GPU A".to_string()];
+        let reverse = vec!["GPU A".to_string(), "GPU B".to_string()];
+        let fingerprint = |gpus: &[String]| run_fingerprint(
+            "Example Game", "C:\\Games\\Example\\game.exe", "steam:123",
+            "Windows 11 build 26100", "Example CPU", Some(16),
+            Some(32 * 1024 * 1024 * 1024), gpus, Some("1920x1080 @ 144 Hz"),
+            Some("Balanced"), Some('D'), &profile,
+        );
+        assert_eq!(a.run_fingerprint, fingerprint(&forward));
+        assert_eq!(fingerprint(&forward), fingerprint(&reverse));
         assert!(a.run_fingerprint.starts_with("fnv1a-128-v1:"));
+        assert_eq!(a.run_fingerprint.len(), "fnv1a-128-v1:".len() + 32);
     }
 
     #[test]
@@ -290,5 +299,6 @@ mod tests {
         assert!(doc.contains("\"cpu_pct\":null"));
         assert!(doc.contains("\"available_mb\":null"));
         assert!(doc.contains("\"sample_count\":1"));
+        assert!(super::super::parse::json_balanced(&doc));
     }
 }
