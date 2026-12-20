@@ -123,3 +123,19 @@ Source implementation added on `dev/evidence-foundation`; CI/native validation p
 - All slow CIM/PowerShell queries run on the serialized worker, not the UI thread.
 
 Validation gate: confirm inventory behavior on UEFI/TPM-on, security-off, virtual/legacy and provider-unavailable Windows systems; confirm the UI remains responsive, all missing data remains unknown, and no state is modified. CI success is not a substitute for this Windows smoke test.
+
+
+## V12.2.0-dev — current implementation and validation state (2026-12-20)
+
+Branch: `dev/evidence-foundation`; stable base: exact clone `stable-version` of `session2-provenance`. The original branch and Redline/WebView branch are preserved.
+
+Implemented:
+- Event 41 conservative classification.
+- Versioned local session/incident JSON evidence, with null-preserving samples, privacy-safe game basename, and a run fingerprint that uses executable size/mtime hints but no content hash or full path.
+- Bundle-aware retention of CSV/JSON/TXT.
+- Read-only memory module, firmware, platform security, physical disk health/model facts.
+- Expanded cautious disk/controller/paging/NTFS reliability event findings.
+
+CI on code head `cd3174104ac92d123ce630986a1138364de94014`: 205 Linux library tests passed; Windows x64 check/build/PE inspection/package passed. Artifact SHA-256 is recorded in `NEXT_SESSION.md`.
+
+Release gate still open: native Windows smoke tests and independent review of the evidence schema, fingerprint privacy and platform inventory parser. V12.3 baseline comparison and F01 Experiment Harness remain blocked until those gates are complete.
