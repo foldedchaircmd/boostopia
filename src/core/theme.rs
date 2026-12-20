@@ -21,6 +21,8 @@ pub enum Accent {
     Custom = 5,
     /// Reisen "Lunar Phantom": crimson accent on near-black violet-tinted surfaces.
     Reisen = 6,
+    /// Seasonal Redline palette using the selected local-calendar or manual edition.
+    Seasonal = 7,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,21 +156,22 @@ pub fn tokens(mode: Mode, accent: Accent, custom: u32, system_dark: bool) -> Tok
         Accent::Monochrome => rgb(80, 80, 88),
         Accent::Ocean => rgb(30, 110, 200),
         Accent::Custom => custom,
-        Accent::Reisen => rgb(204, 42, 72),
+        Accent::Reisen => rgb(239, 64, 59),
+        Accent::Seasonal => custom,
     };
 
     // Keep existing palettes intact; the near-black violet surfaces belong to Reisen only.
     let (bg, card, surface_alt, surface_raised, surface_hover, ink, mute, line) = if dark {
-        if accent == Accent::Reisen {
+        if matches!(accent, Accent::Reisen | Accent::Seasonal) {
             (
-                rgb(9, 8, 14),
-                rgb(18, 16, 27),
-                rgb(24, 21, 36),
-                rgb(32, 28, 48),
-                rgb(42, 36, 62),
-                rgb(244, 240, 236),
-                rgb(158, 152, 176),
-                rgb(52, 45, 74),
+                rgb(17, 17, 19),
+                rgb(25, 26, 28),
+                rgb(34, 35, 38),
+                rgb(43, 44, 48),
+                rgb(55, 56, 61),
+                rgb(243, 240, 232),
+                rgb(170, 167, 158),
+                rgb(55, 56, 61),
             )
         } else {
             (
@@ -195,7 +198,7 @@ pub fn tokens(mode: Mode, accent: Accent, custom: u32, system_dark: bool) -> Tok
         )
     };
     let header = if dark {
-        if accent == Accent::Reisen { rgb(13, 11, 20) } else { mix(rgb(12, 19, 31), base, 3) }
+        if matches!(accent, Accent::Reisen | Accent::Seasonal) { rgb(21, 22, 25) } else { mix(rgb(12, 19, 31), base, 3) }
     } else { mix(rgb(250, 251, 253), base, 1) };
     let accent_soft = mix(
         base,
@@ -208,7 +211,7 @@ pub fn tokens(mode: Mode, accent: Accent, custom: u32, system_dark: bool) -> Tok
         if dark { 84 } else { 91 },
     );
     let border_subtle = if dark {
-        if accent == Accent::Reisen { rgb(40, 34, 58) } else { mix(rgb(31, 44, 62), base, 18) }
+        if matches!(accent, Accent::Reisen | Accent::Seasonal) { rgb(55, 56, 61) } else { mix(rgb(31, 44, 62), base, 18) }
     } else { mix(rgb(228, 234, 242), base, 6) };
     let border_focus = mix(
         base,
