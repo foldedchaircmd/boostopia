@@ -79,6 +79,9 @@ def main(exe, runtime_dir, out, label):
     if not any(n.lower() == "libunwind.dll" for n in shipped): print("NOTE: exe does not import libunwind.dll; none shipped")
     pkg = os.path.join(out, "Boostopia-%s-windows-x64-gnullvm" % label); shutil.rmtree(pkg, ignore_errors=True); os.makedirs(pkg)
     shutil.copy(exe, os.path.join(pkg, "boostopia.exe"))
+    web_source = os.path.join(os.getcwd(), "web")
+    if not os.path.isfile(os.path.join(web_source, "index.html")): sys.exit("ERROR: supplied Redline UI web/index.html is missing")
+    shutil.copytree(web_source, os.path.join(pkg, "web"))
     for n, p in shipped.items(): shutil.copy(p, os.path.join(pkg, n))
     with open(os.path.join(pkg, "IMPORTS.txt"), "w") as f:
         f.write("Architecture (all shipped files verified PE32+ AMD64):\n" + "".join("  %s: %s\n" % (n, arch[n]) for n in sorted(arch, key=str.lower)) + "Shipped (non-system):\n" + "".join("  %s\n" % n for n in sorted(shipped)) + "System (not shipped):\n" + "".join("  %s\n" % n for n in system))
