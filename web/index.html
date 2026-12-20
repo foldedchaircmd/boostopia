@@ -1273,5 +1273,17 @@ function init(){applySeasonalTheme();applyVisualSettings(prefs);renderPage('over
 init();
 })();
 </script>
+<script>
+/* Boostopia native host bridge: the HTML design remains the source of truth. */
+window.boostopiaNative = window.boostopiaNative || {
+  invoke: function(action) {
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage(String(action));
+      return true;
+    }
+    return false;
+  }
+};
+</script>
 </body>
 </html>
