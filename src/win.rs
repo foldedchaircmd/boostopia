@@ -926,8 +926,8 @@ pub fn query_events(channel: &str, xpath: &str, max: usize) -> Result<Vec<String
             }
         }
     }
-    // Fallback: one wevtutil call (manual action only, never polled).
-    let (code, out) = run("wevtutil", &["qe", channel, &format!("/q:{}", xpath), &format!("/c:{}", max), "/rd:true", "/f:xml"]);
+    // Fallback: one bounded wevtutil call (manual action only, never polled).
+    let (code, out) = run_timeout("wevtutil", &["qe", channel, &format!("/q:{}", xpath), &format!("/c:{}", max), "/rd:true", "/f:xml"], 12_000);
     if code != 0 { return Err(format!("event log query failed ({})", out.trim().chars().take(120).collect::<String>())); }
     Ok(parse::split_events(&out).into_iter().map(|s| s.to_string()).collect())
 }
