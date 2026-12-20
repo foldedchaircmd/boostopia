@@ -266,11 +266,11 @@ fn boost_start(pid: u32, path: &str, gi: Option<usize>, expected_created: Option
     s.pulse_hw = hardware.clone();
     let g2 = g.clone().unwrap_or_else(|| Game::new(path, "", "manual"));
     let profile = boostopia::core::evidence::SessionProfile {
-        auto_boost: g2.auto,
-        high_performance_plan: g2.high_perf || opt(O_POWER),
-        above_normal_priority: g2.above_normal || opt(O_PRIO),
-        lower_background_priority: g2.lower_bg || opt(O_BG),
-        pause_windows_search: opt(O_SEARCH),
+        auto_boost_enabled: g2.auto,
+        high_performance_plan_enabled: g2.high_perf || opt(O_POWER),
+        above_normal_priority_enabled: g2.above_normal || opt(O_PRIO),
+        lower_background_priority_enabled: g2.lower_bg || opt(O_BG),
+        pause_windows_search_enabled: opt(O_SEARCH),
     };
     // Cheap filesystem metadata helps distinguish a game update that reuses the same path.
     // This is not a content hash and may not detect replacements preserving size and timestamp.
