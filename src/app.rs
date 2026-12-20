@@ -55,7 +55,7 @@ pub enum Act {
     RestorePoint, OpenRestore, OpenLog, Export, SelfTest, RunAsAdmin, Startup(u8),
     Opt(usize), Theme(usize), ThemeMode(usize), Accent(usize), CustomAccent, Sound(usize), Size(usize), Density(usize), ReducedMotion, Mascot, Welcome, WelcomeDone,
     Back, FontStyle(usize), MotionStyle(usize), Utilities, QuickAccess, ActivateFocused,
-    DrawerClose, DrawerPage(usize), Season(usize), FollowCalendar, SeasonCycle,
+    DrawerClose, DrawerPage(usize), Season(usize), SeasonRegion(usize), FollowCalendar, SeasonCycle,
 }
 
 #[derive(Clone, Copy)]
@@ -85,7 +85,7 @@ pub struct St {
     pub mx: i32, pub my: i32, pub hot: i32, pub tracking: bool,
     pub focus_point: Option<(i32, i32)>, pub gamepad_buttons: u16, pub gamepad_connected: bool,
     /// 0 = closed, 1 = Utilities drawer, 2 = Quick Access drawer.
-    pub drawer: u8, pub season_override: u8,
+    pub drawer: u8, pub season_override: u8, pub season_region: u8,
     pub previous_page: usize, pub nav_transition_started: u64, pub nav_transition_from: usize, pub nav_transition_to: usize,
     pub sidebar_tagline: String, pub welcome_greeting: String, pub welcome_detail: String,
     pub font_style: usize, pub motion_style: usize,
@@ -146,7 +146,7 @@ impl St {
             hwnd: 0, dpi: 96, sys_dpi: 96, fonts: [0; 7], icon: 0, brand_icon: 0, page: 0, scroll: [0; 12], content_h: 0, hits: vec![], clip: None,
             layout: Layout::new(W, H, false), content_transform: false, nav_scroll: 0, nav_collapsed: 0, nav_compact_user: true, fullscreen: None, placement_show_cmd: 1,
             mx: -1000, my: -1000, hot: -1, tracking: false, focus_point: None, gamepad_buttons: 0, gamepad_connected: false,
-            drawer: 0, season_override: 0,
+            drawer: 0, season_override: 0, season_region: 0,
             previous_page: 0, nav_transition_started: 0, nav_transition_from: 0, nav_transition_to: 0,
             sidebar_tagline: "LUNAR CORPS!".into(), welcome_greeting: "WELCOME BACK.".into(), welcome_detail: "Let's make those frames behave.".into(),
             font_style: 0, motion_style: 1,
