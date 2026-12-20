@@ -223,12 +223,6 @@ pub fn to_json(
             "    \"hardware\":{{\"os\":{},\"cpu\":{},\"logical_cores\":{},\"ram_total_bytes\":{},\"gpus\":{},\"display\":{},\"power_plan\":{}}},\n",
             "    \"profile\":{{\"auto_boost\":{},\"high_performance_plan\":{},\"above_normal_priority\":{},\"lower_background_priority\":{},\"pause_windows_search\":{}}}}},\n",
             "  \"capture\":{{\"sample_schema_version\":{},\"sample_count\":{},\"summary\":{{\"minutes\":{:.4},\"cpu_average_pct\":{},\"game_cpu_p95_pct\":{},\"available_ram_p5_mb\":{},\"commit_peak_pct\":{},\"game_private_peak_mb\":{},\"game_working_set_peak_mb\":{},\"page_reads_p95\":{},\"volume_read_latency_p95_ms\":{},\"gpu_3d_average_pct\":{}}},\n",
-        assert!(doc.contains("\"file_size_bytes\":123456"));
-        assert!(doc.contains("\"file_modified_unix\":1700000000"));
-        assert!(doc.contains("\\\"file_size_bytes\\\":123456"));
-        assert!(doc.contains("\\\"file_modified_unix\\\":1700000000"));
-        assert!(doc.contains("\\\"file_size_bytes\\\":123456"));
-        assert!(doc.contains("\\\"file_modified_unix\\\":1700000000"));
             "    \"samples\":[{}]}},\n",
             "  \"findings\":[{}],\n",
             "  \"related_events\":{}\n",
