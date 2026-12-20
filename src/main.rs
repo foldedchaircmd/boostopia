@@ -113,7 +113,7 @@ static mut WAV: Vec<u8> = Vec::new();
 
 // ---------------- small helpers ----------------
 fn now_ms() -> u64 { unsafe { GetTickCount64() } }
-fn say(m: impl Into<String>) { let s = st(); s.msg = m.into(); s.msg_until = now_ms() + 6000; redraw(); }
+fn say(m: impl Into<String>) { let message = m.into(); let s = st(); s.msg = message.clone(); s.msg_until = now_ms() + 6000; redraw(); webui::sync_status(&message); }
 fn redraw() { unsafe { InvalidateRect(st().hwnd, ptr::null(), 0); } }
 fn msgbox(m: &str) { unsafe { MessageBoxW(st().hwnd, w(m).as_ptr(), w("Boostopia").as_ptr(), 0x40); } }
 fn confirm(m: &str) -> bool { unsafe { MessageBoxW(st().hwnd, w(m).as_ptr(), w("Boostopia").as_ptr(), 0x24) == 6 } }
@@ -363,11 +363,24 @@ fn on_tick() {
         None => { s.avail_mb = None; s.mem_raw = None; }
     }
     match perf_info() {
-        Some(p) => { s.commit = Some((p.commit as f64 / 1073741824.0, p.limit as f64 / 1073741824.0)); s.commit_raw = Some((p.commit, p.limit)); s.page_size = p.page; }
-        None => { s.commit = None; s.commit_raw = None; }
+        Some(p) => { s.commit = Some((p.commit as f64 / 1073741824.0, p.limit as f64 / 1073741824.0)); s.commit_raw = Some((p.commit, p.limit)); s.page_size = p.page; s.process_count = Some(p.procs); s.thread_count = Some(p.threads); }
+        None => { s.commit = None; s.commit_raw = None; s.process_count = None; s.thread_count = None; }
     }
     if visible || s.ac.enabled { s.lists = mem_lists(s.page_size); s.lists_ms = s.lists.map(|_| now_ms()); }
-    let ps = if !s.boosted && (s.auto || opt(O_HEUR)) || (visible && s.tick % 3 == 1) { procs() } else { vec![] };
+    let ps = if visible || (!s.boosted && (s.auto || opt(O_HEUR))) { procs() } else { vec![] };
+    // Detect a registered game independently of the per-game auto-boost switch.
+    // The Overview must reflect the running process even when the user only wants monitoring.
+    s.detected_game = if s.boosted {
+        Some((s.gname.clone(), s.gpid))
+    } else {
+        ps.iter().find_map(|p| {
+            let game = s.games.iter().find(|g| g.exe().eq_ignore_ascii_case(&p.name))?;
+            let path = proc_path(p.pid);
+            if game.matches(path.as_deref(), &p.name) || game.name_only() {
+                Some((game.display(), p.pid))
+            } else { None }
+        })
+    };
     // memory hogs, grouped by name (only when someone looks)
     if visible && s.tick % 3 == 1 && (s.page == 0 || s.page == 5) {
         let mut m: std::collections::HashMap<String, (u64, u64, u32)> = std::collections::HashMap::new();
@@ -398,6 +411,7 @@ fn on_tick() {
     let want: u32 = if s.boosted { 1000 } else if visible { 2000 } else { 5000 };
     unsafe { SetTimer(s.hwnd, 1, want, None); }
     if visible { redraw(); }
+    webui::sync_metrics(&web_metrics_json());
 }
 fn heuristic() {
     let s = st();
@@ -647,9 +661,11 @@ fn dispatch(a: Act) {
                 1,
             );
             if result as isize > 32 {
-                say(format!("Started {} directly. Some store games may still require their original launcher.", game.display()));
+                log(&format!("Game launch succeeded: name={}, path={}, shell_result={}", game.display(), game.path, result as isize));
+                say(format!("Started {}. Waiting for Windows process detection…", game.display()));
             } else {
-                say("Windows could not start this executable. Try launching it from its original store launcher.");
+                log(&format!("Game launch failed: name={}, path={}, ShellExecute error={}", game.display(), game.path, result as isize));
+                say(format!("Windows could not start {} (ShellExecute error {}). Try its original store launcher.", game.display(), result as isize));
             }
         },
         Act::Artwork(id) => unsafe {
@@ -1246,6 +1262,37 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
 
 
 
+fn web_metrics_json() -> String {
+    let s = st();
+    let memory_percent = if s.avail_mb.is_some() { Some(s.ram_pct as f64) } else { None };
+    let cpu_percent = s.cpu.map(|v| v as f64);
+    let commit_percent = s.commit.map(|(used, limit)| if limit > 0.0 { used * 100.0 / limit } else { 0.0 });
+    let memory_sub = s.avail_mb.map(|mb| format!("{:.1} GB available / {:.1} GB total", mb as f64 / 1024.0, s.ram_total))
+        .unwrap_or_else(|| "Windows memory reading unavailable".into());
+    let cpu_sub = format!("{} logical processors", s.ncpu);
+    let commit_sub = s.commit.map(|(used, limit)| format!("{:.1} / {:.1} GB used", used, limit))
+        .unwrap_or_else(|| "Windows commit reading unavailable".into());
+    let game = s.detected_game.as_ref();
+    format!(
+        "{{\"memoryValue\":{},\"memorySub\":{},\"memoryPercent\":{},\"cpuValue\":{},\"cpuSub\":{},\"cpuPercent\":{},\"commitValue\":{},\"commitSub\":{},\"commitPercent\":{},\"processCount\":{},\"threadCount\":{},\"gameRunning\":{},\"gameName\":{},\"gamePid\":{},\"boosted\":{}}}",
+        json_string(&memory_percent.map(|v| format!("{:.0}%", v)).unwrap_or_else(|| "n/a".into())),
+        json_string(&memory_sub),
+        memory_percent.map(|v| format!("{:.1}", v)).unwrap_or_else(|| "null".into()),
+        json_string(&cpu_percent.map(|v| format!("{:.0}%", v)).unwrap_or_else(|| "n/a".into())),
+        json_string(&cpu_sub),
+        cpu_percent.map(|v| format!("{:.1}", v)).unwrap_or_else(|| "null".into()),
+        json_string(&commit_percent.map(|v| format!("{:.1}%", v)).unwrap_or_else(|| "n/a".into())),
+        json_string(&commit_sub),
+        commit_percent.map(|v| format!("{:.1}", v)).unwrap_or_else(|| "null".into()),
+        s.process_count.map(|v| v.to_string()).unwrap_or_else(|| "null".into()),
+        s.thread_count.map(|v| v.to_string()).unwrap_or_else(|| "null".into()),
+        if game.is_some() { "true" } else { "false" },
+        json_string(game.map(|g| g.0.as_str()).unwrap_or("")),
+        game.map(|g| g.1.to_string()).unwrap_or_else(|| "null".into()),
+        if s.boosted { "true" } else { "false" }
+    )
+}
+
 fn web_games_json() -> String {
     use base64::Engine;
     let games = st().games.clone();
@@ -1318,6 +1365,7 @@ fn set_launch_at_login(enabled: bool) {
 
 /// Dispatch only explicitly supported actions from the trusted, bundled Redline UI.
 fn handle_web_action(action: &str) {
+    log(&format!("Redline native action received: {}", action));
     if st().closing != 0 { return; }
     match action {
         "Boost Now" | "Boost Now preview" | "boost" => dispatch(Act::Boost),
