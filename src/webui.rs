@@ -29,7 +29,6 @@ fn reveal_if_ready() {
             let was_visible = IsWindowVisible(hwnd as _) != 0;
             ShowWindow(hwnd as _, SW_SHOW);
             ShowWindow(hwnd as _, SW_RESTORE);
-            UpdateWindow(hwnd as _);
             let visible = IsWindowVisible(hwnd as _) != 0;
             crate::log(&format!("Native reveal executed: was_visible={}, visible_after={}, hwnd=0x{:X}", was_visible, visible, hwnd));
         }
