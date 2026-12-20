@@ -269,15 +269,16 @@ mod tests {
         assert!(t.metrics.radius_lg > t.metrics.radius_sm);
     }
     #[test]
-    fn reisen_dark_surfaces_do_not_change_other_accents() {
+    fn redline_dark_surfaces_match_v74_palette() {
         let ocean = tokens(Mode::Dark, Accent::Ocean, 0, false);
         let reisen = tokens(Mode::Dark, Accent::Reisen, 0, false);
         assert_eq!(ocean.bg, mix(rgb(10, 15, 25), rgb(30, 110, 200), 3));
         assert_eq!(ocean.card, mix(rgb(17, 25, 39), rgb(30, 110, 200), 4));
         assert_eq!(ocean.header, mix(rgb(12, 19, 31), rgb(30, 110, 200), 3));
-        assert_eq!(reisen.bg, rgb(9, 8, 14));
-        assert_eq!(reisen.card, rgb(18, 16, 27));
-        assert_eq!(reisen.header, rgb(13, 11, 20));
+        assert_eq!(reisen.bg, rgb(17, 17, 19));
+        assert_eq!(reisen.card, rgb(25, 26, 28));
+        assert_eq!(reisen.header, rgb(21, 22, 25));
+        assert_eq!(reisen.accent, rgb(239, 64, 59));
     }
 
     #[test]
