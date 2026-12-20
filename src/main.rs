@@ -1362,6 +1362,7 @@ fn handle_web_action(action: &str) {
         "close-browsers" => dispatch(Act::CloseBrowsers),
         "restore" => dispatch(Act::Restore),
         "get-games" => webui::sync_games(),
+        _ if action.starts_with("game-folder:") => { if let Ok(id)=u64::from_str_radix(&action[12..],16) { if let Some(i)=gamegrid::find_by_id(&st().games,id) { dispatch(Act::OpenGameFolder(i)); } } },
         _ if action.starts_with("launch:") => { if let Ok(id)=u64::from_str_radix(&action[7..],16) { dispatch(Act::LaunchGame(id)); } },
         _ if action.starts_with("remove:") => { if let Ok(id)=u64::from_str_radix(&action[7..],16) { if let Some(i)=gamegrid::find_by_id(&st().games,id) { dispatch(Act::RemoveGame(i)); } } },
         _ if action.starts_with("game-flag:") => {
