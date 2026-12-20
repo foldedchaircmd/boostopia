@@ -23,7 +23,7 @@ The CSV session file remains the compact time-series format. The JSON document i
 
 ## Run fingerprint
 
-Schema 1 uses `fnv1a-128-v1`, a deterministic FNV-1a 128-bit hash over length-delimited, normalized fields. GPU names are sorted before hashing so DXGI enumeration order does not change the result.
+Schema 2 uses `fnv1a-128-v1`, a deterministic FNV-1a 128-bit hash over length-delimited, normalized fields. GPU names are sorted before hashing so DXGI enumeration order does not change the result.
 
 The fingerprint includes the game name, executable basename (not its full path), launcher/source tag, executable file size and last-modified Unix timestamp (when Windows exposes them), OS, CPU, logical processor count, installed RAM, GPU and driver descriptions, display mode, active power plan at capture start, game volume and saved Boostopia configuration flags at capture start.
 
@@ -43,7 +43,7 @@ Unavailable sensor readings are JSON `null`, never zero. A real measured zero re
 - Sample timestamps are milliseconds elapsed from the session start.
 - Session timestamps are Unix seconds.
 
-The session sample schema version is independent from this JSON format version. Schema 2 JSON currently embeds Boostopia sample schema 2. Schema 1 used the ambiguous `profile` object; schema 2 renames it to `configured_profile` and names each boolean with an `_enabled` suffix. Readers must not interpret these flags as confirmation of successful Windows changes. Schema 1 used the ambiguous `profile` object; schema 2 renames it to `configured_profile` and names each boolean with an `_enabled` suffix. Readers must not interpret these flags as confirmation of successful Windows changes.
+The session sample schema version is independent from this JSON format version. Schema 2 JSON currently embeds Boostopia sample schema 2. Schema 1 used the ambiguous `profile` object; schema 2 renames it to `configured_profile` and names each boolean with an `_enabled` suffix. Readers must not interpret these flags as confirmation of successful Windows changes.
 
 ## Compatibility rules
 
