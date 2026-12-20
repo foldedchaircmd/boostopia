@@ -71,7 +71,8 @@ def main(exe, runtime_dir, out, label):
     webview_loader = os.environ.get("BOOSTOPIA_WEBVIEW2_LOADER_DLL")
     if webview_loader:
         if not os.path.isfile(webview_loader): sys.exit("ERROR: BOOSTOPIA_WEBVIEW2_LOADER_DLL does not exist: %s" % webview_loader)
-        shipped["WebView2Loader.dll"] = webview_loader
+        existing_loader = next((name for name in shipped if name.lower() == "webview2loader.dll"), None)
+        shipped[existing_loader or "WebView2Loader.dll"] = webview_loader
     lib = os.environ.get("BOOSTOPIA_LIBUNWIND_DLL")
     for n, p in shipped.items():
         if n.lower() == "libunwind.dll" and lib and sha(p) != sha(lib): sys.exit("ERROR: shipped libunwind.dll differs from BOOSTOPIA_LIBUNWIND_DLL used for linking")
