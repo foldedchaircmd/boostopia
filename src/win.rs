@@ -610,6 +610,68 @@ pub fn run(exe: &str, args: &[&str]) -> (i32, String) {
     }
 }
 
+/// Runs a hidden system tool with a hard deadline. Stdout and stderr are drained on
+/// separate reader threads so a full pipe cannot deadlock the child while we poll it.
+/// Exit code -2 means Boostopia terminated the process after the timeout.
+pub fn run_timeout(exe: &str, args: &[&str], timeout_ms: u32) -> (i32, String) {
+    use std::io::Read;
+    use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let mut child = match std::process::Command::new(exe)
+        .args(args)
+        .creation_flags(NOWIN)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(error) => return (-1, error.to_string()),
+    };
+
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let stdout_reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut pipe) = stdout { let _ = pipe.read_to_end(&mut bytes); }
+        bytes
+    });
+    let stderr_reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut pipe) = stderr { let _ = pipe.read_to_end(&mut bytes); }
+        bytes
+    });
+
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms as u64);
+    let (exit_code, timed_out) = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break (status.code().unwrap_or(-1), false),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(40)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break (-2, true);
+            }
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let out = stdout_reader.join().unwrap_or_default();
+                let err = stderr_reader.join().unwrap_or_default();
+                return (-1, format!("{}{}process wait failed: {}", String::from_utf8_lossy(&out), String::from_utf8_lossy(&err), error));
+            }
+        }
+    };
+
+    let out = stdout_reader.join().unwrap_or_default();
+    let err = stderr_reader.join().unwrap_or_default();
+    let mut combined = format!("{}{}", String::from_utf8_lossy(&out), String::from_utf8_lossy(&err));
+    if timed_out {
+        combined.push_str(&format!("\\nBoostopia stopped the command after {} ms.", timeout_ms));
+    }
+    (exit_code, combined)
+}
+
 // ---------------- storage ----------------
 pub fn disk_free(root_path: &str) -> Option<(u64, u64)> {
     unsafe { let (mut a, mut t, mut f) = (0u64, 0u64, 0u64); if GetDiskFreeSpaceExW(w(root_path).as_ptr(), &mut a, &mut t, &mut f) == 0 { None } else { Some((a, t)) } }
