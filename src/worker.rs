@@ -6,6 +6,7 @@ use boostopia::core::autoclean::{self, Plan, Standby, TrimCtx};
 use boostopia::core::cleanup;
 use boostopia::core::diag::{self, Sample};
 use boostopia::core::journal::*;
+use boostopia::core::inventory::{parse_cim_output, FirmwareFacts, MemoryModule, PhysicalDisk, SecurityFacts};
 use boostopia::core::parse::{self, csv, csv_row};
 use std::fs;
 use std::io::Write;
@@ -59,29 +60,6 @@ pub struct Ev { pub t: i64, pub level: u8, pub title: String, pub detail: String
 pub struct Check { pub label: String, pub state: String, pub note: String, pub uri: String, pub warn: bool }
 #[derive(Clone, Debug, Default)]
 pub struct Drive { pub letter: char, pub free: u64, pub total: u64, pub seek: Option<bool>, pub holds: Vec<String>, pub pagefile: bool }
-#[derive(Clone, Debug, Default)]
-pub struct MemoryModule {
-    pub locator: String, pub manufacturer: String, pub part_number: String,
-    pub capacity_bytes: Option<u64>, pub configured_mhz: Option<u32>, pub smbios_type: Option<u32>,
-    pub form_factor: Option<u32>, pub rank: Option<u32>,
-}
-#[derive(Clone, Debug, Default)]
-pub struct SecurityFacts {
-    pub secure_boot: Option<bool>, pub tpm_present: Option<bool>, pub tpm_enabled: Option<bool>,
-    pub tpm_activated: Option<bool>, pub tpm_version: String, pub tpm_manufacturer_version: String,
-    /// 0 = disabled, 1 = enabled but not running, 2 = running (Windows DeviceGuard status).
-    pub vbs_status: Option<u32>,
-    pub security_services_configured: Vec<u32>, pub security_services_running: Vec<u32>,
-}
-#[derive(Clone, Debug, Default)]
-pub struct PhysicalDisk {
-    pub health: String, pub operational: String, pub media_type: String, pub size_bytes: Option<u64>,
-}
-#[derive(Clone, Debug, Default)]
-pub struct FirmwareFacts {
-    pub bios_vendor: String, pub bios_version: String, pub bios_date: String,
-    pub system_manufacturer: String, pub system_model: String,
-}
 #[derive(Clone, Debug, Default)]
 pub struct SysInfo {
     pub os: String, pub cpu: String, pub ram: String, pub gpus: Vec<String>, pub display: String, pub plan: String,
@@ -605,54 +583,17 @@ if ($null -ne $computer) {
         log(&format!("read-only platform inventory unavailable (PowerShell exit {}): {}", code, output.trim().chars().take(180).collect::<String>()));
         return (vec![], SecurityFacts::default(), vec![], FirmwareFacts::default());
     }
-    let mut memory = Vec::new();
-    let mut security = SecurityFacts::default();
-    let mut disks = Vec::new();
-    let mut firmware = FirmwareFacts::default();
-    let bool_value = |v: &str| match v.trim().to_ascii_lowercase().as_str() {
-        "1" | "true" => Some(true), "0" | "false" => Some(false), _ => None,
-    };
-    let list_u32 = |v: &str| v.split(',').filter_map(|x| x.trim().parse::<u32>().ok()).collect::<Vec<_>>();
-    for line in output.lines() {
-        let f: Vec<&str> = line.trim().split('|').collect();
-        match f.first().copied().unwrap_or("") {
-            "MEM" if f.len() >= 9 => memory.push(MemoryModule {
-                locator: f[1].to_string(), manufacturer: f[2].to_string(), part_number: f[3].to_string(),
-                capacity_bytes: f[4].parse().ok(), configured_mhz: f[5].parse().ok().filter(|v| *v > 0),
-                smbios_type: f[6].parse().ok().filter(|v| *v > 0), form_factor: f[7].parse().ok().filter(|v| *v > 0),
-                rank: f[8].parse().ok().filter(|v| *v > 0),
-            }),
-            "GUARD" if f.len() >= 4 => {
-                security.vbs_status = f[1].parse().ok().filter(|v| *v <= 2);
-                security.security_services_configured = list_u32(f[2]);
-                security.security_services_running = list_u32(f[3]);
-            }
-            "SECUREBOOT" if f.len() >= 2 => security.secure_boot = bool_value(f[1]),
-            "TPM" if f.len() >= 6 => {
-                security.tpm_present = Some(f[1] == "1");
-                security.tpm_enabled = bool_value(f[2]);
-                security.tpm_activated = bool_value(f[3]);
-                security.tpm_version = f[4].to_string();
-                security.tpm_manufacturer_version = f[5].to_string();
-            }
-            "DISK" if f.len() >= 5 => disks.push(PhysicalDisk {
-                health: f[1].to_string(), operational: f[2].to_string(), media_type: f[3].to_string(),
-                size_bytes: f[4].parse().ok(),
-            }),
-            "BIOS" if f.len() >= 4 => {
-                firmware.bios_vendor = f[1].to_string(); firmware.bios_version = f[2].to_string(); firmware.bios_date = f[3].to_string();
-            }
-            "SYSTEM" if f.len() >= 3 => { firmware.system_manufacturer = f[1].to_string(); firmware.system_model = f[2].to_string(); }
-            _ => {}
-        }
-    }
-    (memory, security, disks, firmware)
+    parse_cim_output(&output)
 }
 
 // ---------------- system auditor / storage / commit ----------------
 fn sysinfo(game_paths: &[String]) -> SysInfo {
     let mut s = SysInfo { os: os_text(), cpu: cpu_text(), ..Default::default() };
-    (s.memory_modules, s.security, s.physical_disks, s.firmware) = platform_inventory();
+    let inventory = platform_inventory();
+    s.memory_modules = inventory.memory_modules;
+    s.security = inventory.security;
+    s.physical_disks = inventory.physical_disks;
+    s.firmware = inventory.firmware;
     let m = mem_status();
     s.ram = m.map(|m| format!("{:.1} GB RAM ({} % in use)", m.total as f64 / 1073741824.0, m.load)).unwrap_or_else(|| "RAM: unavailable".into());
     let drivers = gpu_drivers();
