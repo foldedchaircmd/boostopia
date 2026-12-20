@@ -843,7 +843,7 @@ fn self_test() {
     log(&format!("self-test: {}", m.replace('\n', "; ")));
     msgbox(&format!("Self-test\n\n{}", m));
 }
-fn hotkey() { unsafe { UnregisterHotKey(st().hwnd, 1); if opt(O_HOTKEY) && RegisterHotKey(st().hwnd, 1, 0x4003, 0x42) == 0 { log("hotkey Ctrl+Alt+B is taken by another app"); } } }
+fn hotkey() { unsafe { UnregisterHotKey(st().hwnd, 1); UnregisterHotKey(st().hwnd, 2); let mods = st().kv.u32_or("hotkey_mark_mod", 0x0003) as u32 | 0x4000; let key = st().kv.u32_or("hotkey_mark_vk", 0x42) as u32; let open_mods = st().kv.u32_or("hotkey_open_mod", 0x0003) as u32 | 0x4000; let open_key = st().kv.u32_or("hotkey_open_vk", 0x4F) as u32; if opt(O_HOTKEY) && RegisterHotKey(st().hwnd, 1, mods, key) == 0 { log("custom mark-lag hotkey is already registered by another app"); } if RegisterHotKey(st().hwnd, 2, open_mods, open_key) == 0 { log("custom open-window hotkey is already registered by another app"); } } }
 fn show_page(i: usize) {
     let s = st();
     s.welcome = false; s.page = i.min(shell::NAV_ITEMS.len() - 1);
@@ -905,59 +905,30 @@ fn on_result(r: Res) {
             }
             if linked > 0 { save_games(); }
 
-            let mut items = vec![];
-            let mut map = vec![];
+            let mut added = 0usize;
+            let mut linked = 0usize;
             for game in &c {
-                if game.paths.is_empty() {
-                    items.push(format!("{}  -  choose executable…", game.name));
-                    map.push((game.name.clone(), game.source.clone(), String::new(), game.install_dir.clone()));
-                } else {
-                    for path in game.paths.iter().take(2) {
-                        let identity = Game::new(path, &game.name, &game.source).path;
-                        if s.games.iter().any(|saved| saved.path == identity) {
-                            continue;
+                for path in game.paths.iter().take(2) {
+                    if !path.to_ascii_lowercase().ends_with(".exe") { continue; }
+                    let candidate = Game::new(path, &game.name, &game.source);
+                    if let Some(saved) = s.games.iter_mut().find(|saved| saved.path == candidate.path) {
+                        if matches!(saved.source.as_str(), "manual" | "running") {
+                            saved.source = candidate.source.clone();
+                            if saved.name.trim().is_empty() { saved.name = candidate.name.clone(); }
+                            linked += 1;
                         }
-                        items.push(format!("{}  -  {}", game.name, path.rsplit('\\').next().unwrap_or(path)));
-                        map.push((game.name.clone(), game.source.clone(), path.clone(), game.install_dir.clone()));
+                    } else if profiles::add(&mut s.games, candidate) {
+                        added += 1;
                     }
                 }
             }
-
-            if items.is_empty() {
-                if linked > 0 {
-                    say(format!("Linked {} existing game(s) to their local store entries. Existing tuning settings were preserved.", linked));
-                } else {
-                    say("All discovered games are already in your collection.");
-                }
-                return;
-            }
-
-            if linked > 0 {
-                say(format!("Linked {} existing game(s) to their local store entries.", linked));
-            }
-            if let Some(i) = menu(&items) {
-                let (name, source, candidate, install_dir) = &map[i];
-                let selected_path = if candidate.is_empty() {
-                    pick_file_in(
-                        &format!("Choose {}'s game executable", name),
-                        "Programs (*.exe)\0*.exe\0\0",
-                        Some(install_dir),
-                    )
-                } else {
-                    Some(candidate.clone())
-                };
-                if let Some(path) = selected_path {
-                    if !path.to_ascii_lowercase().ends_with(".exe") {
-                        say("Choose the game's .exe file to register it.");
-                        return;
-                    }
-                    if profiles::add(&mut st().games, Game::new(&path, name, source)) {
-                        save_games();
-                        say(format!("Added {}.", name));
-                    } else {
-                        say(format!("{} is already in your collection.", name));
-                    }
-                }
+            if added > 0 || linked > 0 { save_games(); webui::sync_games(); }
+            if added > 0 {
+                say(format!("Game Library updated: {} new game(s) saved; {} existing profile(s) linked. Your per-game preferences were preserved.", added, linked));
+            } else if linked > 0 {
+                say(format!("Linked {} existing game(s) to their store entries. Saved game paths and settings were preserved.", linked));
+            } else {
+                say("All discovered games are already saved in your Game Library.");
             }
         },
         Res::Clean(v) => { s.clean = v; s.clean_busy = false; }
@@ -1199,7 +1170,7 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             }
             0
         }
-        0x0312 => { if st().closing == 0 { mark_lag(); } 0 }
+        0x0312 => { if st().closing == 0 { if wp == 1 { mark_lag(); } else if wp == 2 { ShowWindow(hw, SW_SHOW); ShowWindow(hw, SW_RESTORE); SetForegroundWindow(hw); } } 0 }
         x if x == worker::WM_RES => { let r = Box::from_raw(lp as *mut Res); on_result(*r); webui::sync_games(); 0 }
         0x0200 => {
             let s = st();
