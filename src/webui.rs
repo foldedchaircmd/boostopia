@@ -20,6 +20,26 @@ fn reveal_if_ready() {
     let show = SHOW_WHEN_READY.load(Ordering::SeqCst);
     crate::log(&format!("Native reveal check: navigation_ready={}, ui_ready={}, hwnd=0x{:X}, show_when_ready={}", navigation_ready, ui_ready, hwnd, show));
     if navigation_ready && ui_ready && show {
+        // Showing the parent HWND does not make the WebView2 controller visible.
+        // WebView2 has its own IsVisible flag; set it explicitly before revealing
+        // the parent, otherwise Windows can show a correctly-sized blank window.
+        let browser_visible = HOST.with(|slot| {
+            if let Some(host) = slot.borrow().as_ref() {
+                match host.controller().set_visible(true) {
+                    Ok(()) => {
+                        crate::log("WebView2 controller visibility explicitly enabled.");
+                        true
+                    }
+                    Err(error) => {
+                        crate::log(&format!("WebView2 controller visibility failed: {error}"));
+                        false
+                    }
+                }
+            } else {
+                crate::log("WebView2 controller visibility failed: host is not available on the UI thread.");
+                false
+            }
+        });
         unsafe {
             use windows_sys::Win32::UI::WindowsAndMessaging::*;
             if IsWindow(hwnd as _) == 0 {
@@ -30,7 +50,7 @@ fn reveal_if_ready() {
             ShowWindow(hwnd as _, SW_SHOW);
             ShowWindow(hwnd as _, SW_RESTORE);
             let visible = IsWindowVisible(hwnd as _) != 0;
-            crate::log(&format!("Native reveal executed: was_visible={}, visible_after={}, hwnd=0x{:X}", was_visible, visible, hwnd));
+            crate::log(&format!("Native reveal executed: parent_was_visible={}, parent_visible_after={}, webview_controller_visible={}, hwnd=0x{:X}", was_visible, visible, browser_visible, hwnd));
         }
     }
 }
@@ -166,7 +186,9 @@ pub fn resize(hwnd: isize) {
     unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd, &mut rect); }
     HOST.with(|slot| {
         if let Some(host) = slot.borrow().as_ref() {
-            let _ = host.controller().set_bounds(rect.left, rect.top, rect.right, rect.bottom);
+            if let Err(error) = host.controller().set_bounds(rect.left, rect.top, rect.right, rect.bottom) {
+                crate::log(&format!("WebView2 bounds update failed for {}x{}: {error}", rect.right - rect.left, rect.bottom - rect.top));
+            }
         }
     });
 }
