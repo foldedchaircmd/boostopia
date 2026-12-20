@@ -43,7 +43,7 @@ Unavailable sensor readings are JSON `null`, never zero. A real measured zero re
 - Sample timestamps are milliseconds elapsed from the session start.
 - Session timestamps are Unix seconds.
 
-The session sample schema version is independent from this JSON format version. Schema 2 JSON currently embeds Boostopia sample schema 2. Schema 1 used the ambiguous `profile` object; schema 2 renames it to `configured_profile` and names each boolean with an `_enabled` suffix. Readers must not interpret these flags as confirmation of successful Windows changes.
+The session sample schema version is independent from this JSON format version. Schema 2 JSON currently embeds Boostopia sample schema 2. Schema 1 used the ambiguous `profile` object; schema 2 renames it to `configured_profile` and names each boolean with an `_enabled` suffix. Readers must not interpret these flags as confirmation of successful Windows changes. Schema 1 used the ambiguous `profile` object; schema 2 renames it to `configured_profile` and names each boolean with an `_enabled` suffix. Readers must not interpret these flags as confirmation of successful Windows changes.
 
 ## Compatibility rules
 
