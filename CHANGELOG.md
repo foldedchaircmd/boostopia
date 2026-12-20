@@ -6,7 +6,7 @@
 - TPM inventory now calls the provider's current IsEnabled and IsActivated methods rather than relying on the potentially stale *_InitialValue snapshots.
 - Added a 15-second timeout to read-only firmware/platform inventory and a 12-second timeout to the manual wevtutil fallback, so a slow provider cannot hold the serialized worker indefinitely.
 - Session/incident evidence sidecars use atomic replacement. Session sample/index append and retention failures are logged instead of being silently ignored; retention still counts each CSV/JSON/TXT stem as one bundle.
-- Validation: CI for this exact source revision is pending. Native Windows runtime validation is still required; no claim is made that PowerShell provider behavior or file rotation has been smoke-tested on a Windows machine.
+- Validation: CI run 50635600606 passed on exact head a8068d6f817684652f29921c2bf84f94a4b04c74: 206 Linux library tests; Windows x64 target check, release build, PE inspection and package upload passed. Workflow artifact SHA-256: fc7b04e9f6d172f6734f17c6207d2519cf0f85e7dc49fa2ebb24e3163b06ad54. Native Windows runtime validation is still required; PowerShell provider behavior and file rotation have not yet been smoke-tested on a Windows machine.
 
 ## V12.2.0-dev — Evidence foundation and read-only platform intelligence (2026-12-20)
 
