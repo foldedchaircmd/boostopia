@@ -49,7 +49,8 @@ jobs:
             tools/ci/install-llvm-mingw.sh \
             tools/ci/package_windows.py \
             tools/ci/test_package_windows.py \
-            tools/toolchain.env
+            tools/toolchain.env \
+            schemas/session-evidence-v2.schema.json
           do
             test -f "$f" || {
               echo "::error::Missing required file: $f"
@@ -66,6 +67,7 @@ jobs:
           python3 -m py_compile \
             tools/ci/package_windows.py \
             tools/ci/test_package_windows.py
+          python3 -m json.tool schemas/session-evidence-v2.schema.json >/dev/null
 
           python3 -m unittest discover \
             -s tools/ci \
