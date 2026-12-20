@@ -343,6 +343,8 @@ mod tests {
         assert!(doc.contains("\"cpu_pct\":null"));
         assert!(doc.contains("\"available_mb\":null"));
         assert!(doc.contains("\"sample_count\":1"));
+        assert!(doc.contains("\"file_size_bytes\":123456"));
+        assert!(doc.contains("\"file_modified_unix\":1700000000"));
         assert!(super::super::parse::json_balanced(&doc));
     }
 }
