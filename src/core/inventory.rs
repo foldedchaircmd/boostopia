@@ -141,12 +141,30 @@ pub fn memory_type_name(value: Option<u32>) -> &'static str {
 }
 pub fn memory_form_name(value: Option<u32>) -> &'static str {
     match value {
+        Some(1) => "Other",
+        Some(2) => "SiP",
+        Some(3) => "DIP",
+        Some(4) => "ZIP",
+        Some(5) => "SOJ",
+        Some(6) => "Proprietary",
+        Some(7) => "SIMM",
         Some(8) => "DIMM",
+        Some(9) => "TSOP",
+        Some(10) => "PGA",
+        Some(11) => "RIMM",
         Some(12) => "SO-DIMM",
         Some(13) => "SRIMM",
-        Some(14) => "FB-DIMM",
+        Some(14) => "SMD",
+        Some(15) => "SSMP",
+        Some(16) => "QFP",
+        Some(17) => "TQFP",
+        Some(18) => "SOIC",
+        Some(19) => "LCC",
+        Some(20) => "PLCC",
+        Some(21) => "FPGA",
+        Some(22) => "LGA",
         Some(0) | None => "Form factor not reported",
-        Some(_) => "Other form factor",
+        Some(_) => "Other / firmware code",
     }
 }
 pub fn yes_no_unknown(value: Option<bool>) -> &'static str {
@@ -220,6 +238,8 @@ mod tests {
         assert_eq!(memory_type_name(Some(34)), "DDR5");
         assert_eq!(memory_type_name(Some(999)), "Other / firmware code");
         assert_eq!(memory_form_name(Some(12)), "SO-DIMM");
+        assert_eq!(memory_form_name(Some(14)), "SMD");
+        assert_eq!(memory_form_name(Some(8)), "DIMM");
         assert_eq!(vbs_state(Some(1)), "Configured, not running");
         assert_eq!(yes_no_unknown(None), "Unknown / unavailable");
     }
