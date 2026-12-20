@@ -909,7 +909,7 @@ pub unsafe fn draw_all(dc: HDC) {
     dt(dc, 44, dock_y + 5, state_w - 54, 18,
         if s.boosted { "LIVE SESSION" } else { "READY / IDLE" }, PLUM, F_SMALL, 4);
     dt(dc, 44, dock_y + 23, state_w - 54, 16,
-        "LOCAL / NO UPLOAD", MUTE, F_TINY, 4);
+        if s.gamepad_connected { "CONTROLLER READY" } else { "LOCAL / NO UPLOAD" }, MUTE, F_TINY, 4);
 
     let action_w = if l.client_w < 900 { 132 } else { 166 };
     let action_x = l.client_w - action_w - 16;
