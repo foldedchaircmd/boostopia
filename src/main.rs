@@ -3683,6 +3683,7 @@ fn main() {
         s.ncpu = si.dwNumberOfProcessors.max(1);
         let sdc = GetDC(0); s.sys_dpi = GetDeviceCaps(sdc, 88).max(96); ReleaseDC(0, sdc);
         let hi = GetModuleHandleW(ptr::null());
+        s.icon = LoadIconW(hi, 102 as *const u16);
         let cls = w("BoostopiaWnd");
         let wc = WNDCLASSW { style: 0, lpfnWndProc: Some(wndproc), cbClsExtra: 0, cbWndExtra: 0, hInstance: hi, hIcon: LoadIconW(hi, 101 as *const u16), hCursor: LoadCursorW(0, IDC_ARROW), hbrBackground: 0, lpszMenuName: ptr::null(), lpszClassName: cls.as_ptr() };
         RegisterClassW(&wc);
