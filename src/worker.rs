@@ -18,7 +18,7 @@ pub static HWND_UI: AtomicIsize = AtomicIsize::new(0);
 static TX: Mutex<Option<Sender<Job>>> = Mutex::new(None);
 
 pub struct BoostReq { pub pid: u32, pub created: u64, pub path: String, pub above_normal: bool, pub high_perf: bool, pub lower_bg: bool, pub pause_search: bool, pub game_tree: Vec<u32> }
-pub struct IncidentReq { pub samples: Vec<Sample>, pub game: String, pub mark_unix: i64 }
+pub struct IncidentReq { pub samples: Vec<Sample>, pub game: String, pub mark_unix: i64, pub context: Option<boostopia::core::evidence::SessionContext> }
 
 pub enum Job {
     Init,
@@ -34,6 +34,7 @@ pub enum Job {
     SysInfo { game_paths: Vec<String> },
     Incident(IncidentReq),
     SessionAppend { path: String, text: String },
+    EvidenceWrite { path: String, content: String },
     SessionEnd { row: Vec<String> },
     Export { status: String },
     PresentMon { path: String, slot: usize },
@@ -254,6 +255,7 @@ fn handle(j: &mut Journal, job: Job) {
         Job::SysInfo { game_paths } => send(Res::Sys(sysinfo(&game_paths))),
         Job::Incident(r) => incident(r),
         Job::SessionAppend { path, text } => { if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&path) { let _ = f.write_all(text.as_bytes()); } }
+        Job::EvidenceWrite { path, content } => { if let Err(e) = fs::write(&path, content.as_bytes()) { log(&format!("evidence export failed for {}: {}", path, e)); } else { log(&format!("evidence export saved {}", path)); } }
         Job::SessionEnd { row } => {
             let dir = data_dir();
             let idx = format!("{}\\sessions.csv", dir);
@@ -447,10 +449,24 @@ fn events(sessions: &[(i64, i64, String)]) -> (Vec<Ev>, String) {
         let d = |n: &str| parse::event_data(x, n).unwrap_or_default();
         let (kind, level, title, detail): (&'static str, u8, String, String) = match (prov.as_str(), id) {
             ("Microsoft-Windows-Kernel-Power", 41) => {
-                let bc = d("BugcheckCode");
-                let btn = d("PowerButtonTimestamp");
-                let detail = if bc.is_empty() || bc == "0" { format!("No bugcheck recorded (power loss, hard hang or forced reset are all possible). Power button: {}. Sleep in progress: {}.", if btn.is_empty() || btn == "0" { "not pressed" } else { "pressed" }, if d("SleepInProgress").is_empty() { "?".into() } else { d("SleepInProgress") }) }
-                             else { format!("Bugcheck {} recorded (a blue screen). Parameter 1: {}. Look for a minidump in C:\\Windows\\Minidump.", hex32(&bc), d("BugcheckParameter1")) };
+                let parse_u32 = |value: String| value.trim().parse::<u32>().ok()
+                    .or_else(|| value.trim().strip_prefix("0x").and_then(|v| u32::from_str_radix(v, 16).ok()));
+                let parse_u64 = |value: String| value.trim().parse::<u64>().ok()
+                    .or_else(|| value.trim().strip_prefix("0x").and_then(|v| u64::from_str_radix(v, 16).ok()));
+                let classification = boostopia::core::reliability::classify_kernel_power_41(
+                    parse_u32(d("BugcheckCode")),
+                    parse_u64(d("PowerButtonTimestamp")),
+                );
+                let detail = match classification {
+                    boostopia::core::reliability::KernelPower41::Bugcheck { code } =>
+                        format!("Windows recorded bugcheck {} ({}). Parameter 1: {}. Check the matching minidump in C:\\Windows\\Minidump.", format!("0x{:X}", code), code, d("BugcheckParameter1")),
+                    boostopia::core::reliability::KernelPower41::PowerButtonHoldRecorded =>
+                        "Windows recorded a non-zero PowerButtonTimestamp, a documented pattern for a long power-button hold. This is evidence of a forced power-button shutdown, not proof of why the PC became unresponsive.".into(),
+                    boostopia::core::reliability::KernelPower41::UnclassifiedAbruptRestart =>
+                        "Windows recorded an unexpected restart, but both BugcheckCode and PowerButtonTimestamp are zero. The cause is unclassified: power interruption, hard hang, forced shutdown while disk writes were blocked, or a dump that could not be recorded remain possible. Check nearby volmgr, WHEA, storage and display events.".into(),
+                    boostopia::core::reliability::KernelPower41::IncompleteEventData =>
+                        "Windows recorded an unexpected restart, but BugcheckCode or PowerButtonTimestamp is missing or malformed. Event 41 alone cannot identify the cause; correlate nearby system events and dump records.".into(),
+                };
                 ("k41", 1, "Unexpected restart (Kernel-Power 41)".into(), detail)
             }
             (_, 6008) => ("6008", 2, "Previous shutdown was unexpected (EventLog 6008)".into(), "Windows did not shut down cleanly before this boot.".into()),
@@ -566,7 +582,18 @@ fn incident(r: IncidentReq) {
             }
         }
     }
-    let mut txt = format!("Boostopia Black Box incident\nGame: {}\nSamples: {} (1/s), marked sample #{}\n\nFindings (possible directions, not proof):\n", r.game, r.samples.len(), mark);
+    if let Some(context) = r.context.as_ref() {
+        let json_path = format!("{}.json", base);
+        let json = boostopia::core::evidence::to_json(context, Some(unix_now()), &r.samples, &findings, &evs);
+        if let Err(e) = fs::write(&json_path, json.as_bytes()) {
+            log(&format!("incident evidence JSON failed for {}: {}", json_path, e));
+        } else {
+            log(&format!("incident evidence JSON saved {}", json_path));
+        }
+    }
+    let mut txt = format!("Boostopia Black Box incident\nGame: {}\nSamples: {} (1/s), marked sample #{}\n\nRun fingerprint: {}\nStructured evidence: {}.json\n\nFindings (possible directions, not proof):\n",
+        r.game, r.samples.len(), mark,
+        r.context.as_ref().map(|c| c.run_fingerprint.as_str()).unwrap_or("unavailable"), base);
     for f in &findings { txt.push_str(&format!("- {}\n  evidence: {}\n  try: {}\n", f.title, f.evidence, f.hint)); }
     txt.push_str(&format!("\nWindows events within 5 min: {}\n", if evs.is_empty() { "none (warning level or worse)".to_string() } else { evs.join("\n  ") }));
     let _ = fs::write(format!("{}.txt", base), parse::redact(&txt, &user_name()));
