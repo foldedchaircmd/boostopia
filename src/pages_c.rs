@@ -550,11 +550,33 @@ pub unsafe fn style(dc: HDC, y0: i32) -> i32 {
             "Ocean",
             "Custom",
             "Reisen",
+            "Seasonal",
         ],
         s.accent,
-        Act::Accent,
     );
     y += 38;
+    y = section(dc, y, "Seasonal editions");
+    let season_selected = if s.accent == 7 { s.season_override as usize } else { 0 };
+    chips(
+        dc, CX + 4, y, 108,
+        &["Follow calendar", "Redline", "Christmas", "Halloween", "Harvest"],
+        season_selected,
+        |i| if i == 0 { Act::FollowCalendar } else { Act::Season(i) },
+    );
+    y += 36;
+    dt(
+        dc, CX + 4, y, CW - 8, 18,
+        "Automatic mode uses the local Windows date. Manual editions stay active until Follow Calendar is selected.",
+        MUTE, F_TINY, 4,
+    );
+    y += 24;
+    chips(
+        dc, CX + 4, y, 150,
+        &["United States", "Canada"],
+        s.season_region as usize,
+        Act::SeasonRegion,
+    );
+    y += 40;
     card(dc, CX, y, CW, 54);
     dt(
         dc,
