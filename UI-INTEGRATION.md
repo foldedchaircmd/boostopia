@@ -1,26 +1,51 @@
 # Native Redline UI integration
 
-This branch ports the approved Redline direction into the Win32 owner-drawn application while preserving the existing native page implementations and worker/journal lifecycle.
+This branch implements the supplied Boostopia Redline Preflight v7.4 visual direction in the existing Rust + Win32/GDI application. The browser prototype is the design reference; the Windows application remains native and does not embed the HTML through a WebView.
 
-## Included in this slice
+## Integrated native UI
 
-- Five primary destinations: Overview, Profiles, Tweaks, Benchmarks and Settings.
-- Utilities and Quick Access popup menus for the remaining native pages and common actions.
-- Context-aware dock actions and A/B/X/Y labels.
-- XInput polling while the window is active, with D-pad navigation, A to activate, B to go back, X/Y for the current page's mapped actions.
-- Keyboard navigation: arrow keys and Tab move focus, Enter activates, Escape goes back, 1-5 select primary tabs, U opens Utilities and Q opens Quick Access.
-- Short launch-specific sidebar and Overview copy, selected as a pair and avoiding an immediate repeat.
-- Typography presets, motion presets, reduced-motion support and a short red/cream page transition.
-- Existing theme, accent, density, sound, window size, mascot and reversible optimization actions remain in place.
+- Replaced the former shell layout with a single-row branded header, five primary destinations, page-level masthead, expanded workspace, and fixed bottom command dock.
+- Added Persona-inspired clipped panel geometry, diagonal accent strips, the Redline ink/paper/crimson palette, and a lightweight halftone/background treatment.
+- Kept all eleven native page destinations and their real data/handlers, with five primary tabs and Utilities/Quick Access drawers for the remaining pages and contextual actions.
+- Implemented in-window Utilities and Quick Access drawers, click-away dismissal, close controls, Escape handling, and drawer-aware keyboard/controller focus.
+- Added responsive header/navigation behavior for compact client widths and adjusted the workspace/dock geometry.
+- Reworked Settings into six native categories: Interface, Sound, Motion, Mascot, Behavior, and Customize.
+- Added local greeting preview using the existing paired launch-copy selector.
+- Added Redline, Christmas, Halloween, and Thanksgiving seasonal accents; automatic local Windows calendar selection; manual override; and US/Canada Thanksgiving calendar selection.
+- Retained the native mascot resource as an optional visual element rather than replacing the brand mark.
+- Kept transition motion subordinate to Reduced Motion and avoided adding a continuous particle loop.
 
-## Safety and scope
+## Native page mapping
 
-- The branch does not replace the native diagnostics, worker, journal, exact-undo or shutdown-restore systems.
-- Menu actions call existing native actions rather than demo handlers.
-- The full seasonal calendar scheduler, the 694-line dialogue library, and a cinematic shutdown sequence are not included in this slice. The shutdown/restore handshake remains unchanged apart from cleaning up the new UI timers.
-- Gamepad behavior is implemented through XInput but still requires testing with a physical controller on Windows.
-- The native Windows build and runtime must pass the repository CI and a real Windows smoke test before release.
+| Prototype destination | Native page / action path |
+| --- | --- |
+| Overview | Native overview and local telemetry |
+| Profiles | Native game library, cover art, and game actions |
+| Tweaks | Native reversible tweaks and change journal handlers |
+| Benchmarks | Native Black Box / PresentMon |
+| Settings | Native settings page with six categories |
+| Utilities drawer | Maintenance, Startup, Hardware, Journal & Safety, Crash Center, Settings, Appearance |
+| Quick Access drawer | Boost/Restore, Mark Lag, Benchmarks, Journal, Utilities |
+| Appearance | Native theme, accent, seasonal calendar, typography, motion, density, mascot and window-size controls |
+
+## Safety and preserved foundations
+
+- No HTML wrapper, external browser launch, or WebView was added.
+- Existing diagnostics, game/session workers, change journal, exact-undo logic, and shutdown restoration path remain in the application.
+- Existing native action handlers are used for optimization and settings controls; no demo optimization engine or placeholder telemetry was added.
+- All system changes remain explicit and use the existing journal-aware worker/action paths.
+- Seasonal calendar detection is local-only; it uses the Windows local date and makes no network request.
+- UI animation is intentionally cosmetic and must not delay the restoration lifecycle.
+
+## Remaining prototype parity and release gates
+
+- The prototype's full 694-entry dialogue library is not yet ported; the native build continues to use its smaller paired greeting/tagline set.
+- The prototype's cinematic shutdown presentation is not included. Any future work here must remain subordinate to the shutdown/restore handshake and must never delay restoration.
+- The full HTML interaction and responsive QA matrix has not yet been repeated against a real native Windows runtime.
+- Physical XInput controller behavior, different Windows DPI scales, windowed/maximized/fullscreen modes, and the complete restore/exit paths still require real Windows smoke testing.
 
 ## Verification status
 
-The branch was created from the exact source commit recorded by the supplied Windows build metadata. This document records implementation scope, not a claim that the native application has already been compiled or run successfully.
+Automated Linux library tests and the Windows x64 cross-build are run through GitHub Actions for the draft pull request. Check the PR's current Actions run for its latest result. A successful cross-build is not proof of a successful real Windows desktop runtime test.
+
+This document describes the implemented scope and outstanding gates; it is not a release approval.
