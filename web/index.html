@@ -16,7 +16,7 @@
   --ease:cubic-bezier(.2,.78,.22,1);--cut:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,0 100%);
   font-family:"Segoe UI",Arial,sans-serif;
 }
-*{box-sizing:border-box}
+*{box-sizing:border-box}html,body,#stage,#app,.main,.page{user-select:none;-webkit-user-select:none}input,textarea,select,[contenteditable="true"]{user-select:text;-webkit-user-select:text}
 html,body{width:100%;height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--text)}
 body{font-family:"Segoe UI",Arial,sans-serif}
 button,input{font:inherit}button{color:inherit;border:0;cursor:pointer}button:disabled{cursor:not-allowed;opacity:.45}
@@ -49,8 +49,8 @@ button:focus:not(:focus-visible){outline:none}
 .tool-btn:hover{background:var(--accent);transform:translateY(-2px)}
 .tool-btn svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.8}
 .top-status{font-family:Consolas,monospace;font-size:9px;letter-spacing:.08em;color:var(--muted);padding-left:10px;white-space:nowrap}
-.main{position:relative;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#555 transparent;padding:24px 30px 28px}
-.main::-webkit-scrollbar{width:7px}.main::-webkit-scrollbar-thumb{background:#48494d}
+.main{position:relative;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--accent) transparent;padding:24px 30px 28px}
+.main::-webkit-scrollbar{width:8px}.main::-webkit-scrollbar-thumb{background:var(--accent);border-radius:8px}.main::-webkit-scrollbar-thumb:hover{background:var(--accent-dark)}
 .page{max-width:1580px;margin:0 auto;animation:page-enter var(--page-ms) var(--ease) both}
 @keyframes page-enter{from{opacity:.45;transform:translateX(12px) skewX(-.5deg)}to{opacity:1;transform:translateX(0) skewX(0)}}
 .page-head{display:flex;align-items:end;justify-content:space-between;gap:18px;margin:0 0 18px;padding-bottom:11px;border-bottom:1px solid var(--line)}
@@ -382,8 +382,8 @@ button:focus:not(:focus-visible){outline:none}
 .profile-tile .tile-type{font-size:8px}
 .profile-tile .tile-bottom{padding:8px 12px}
 .profile-tile:after{content:none}
-.game-detail-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:12px}
-.game-detail-actions .btn{min-height:34px;height:34px;padding:0 10px;font-size:8px}
+.game-detail-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:14px;min-width:0}.game-detail-actions .btn{flex:0 0 auto;white-space:nowrap;min-width:max-content;user-select:none;-webkit-user-select:none;text-shadow:0 1px 0 rgba(0,0,0,.14)}
+.game-detail-actions .btn{min-height:38px;height:auto;min-width:94px;padding:0 13px;font-size:10px;line-height:1.15;letter-spacing:.035em;color:var(--ink);background:var(--paper);border:1px solid rgba(21,21,24,.48);display:inline-flex;align-items:center;justify-content:center;gap:7px}.game-detail-actions .btn.primary{color:#fff;background:var(--accent);border-color:var(--accent)}.game-detail-actions .btn.outline{color:var(--ink);background:transparent;border:1px solid rgba(21,21,24,.72)}.game-detail-actions .btn.outline:hover{color:var(--paper);background:var(--ink)}.game-detail-actions .btn svg{flex:0 0 15px;width:15px;height:15px}
 .game-detail-flags{margin-top:14px;border-top:1px solid rgba(21,21,24,.2)}
 .game-detail-flags .control-row{min-height:49px;border-color:rgba(21,21,24,.16);padding:8px 0}
 .game-detail-flags .control-copy strong{font-size:10px}
@@ -1292,7 +1292,7 @@ function personaClickFeedback(event){
  clearTimeout(control._p5Timer);control._p5Timer=setTimeout(()=>control.classList.remove('p5-impact'),370);
  const row=control.closest('.control-row');if(row){row.classList.remove('p5-row-hit');void row.offsetWidth;row.classList.add('p5-row-hit');clearTimeout(row._p5Timer);row._p5Timer=setTimeout(()=>row.classList.remove('p5-row-hit'),330)}
 }
-function init(){applySeasonalTheme();applyVisualSettings(prefs);renderPage('overview');applyMotion();applyMascot();applyMascotGreeting(launchGreeting);applyLaunchDialogue(launchIntro,launchTagline);const footerTag=$('#launchFooterTagline');if(footerTag)footerTag.textContent=$('#brandTagline')?.textContent||launchTagline.main||'LUNAR PERFORMANCE';let launch=$('#launchTransition');if(!prefs.startupEnabled||prefs.motion==='reduced'||sysReduced.matches){launch.classList.add('launch-finished');launch.setAttribute('aria-hidden','true')}else{const duration=startupDurationMs();applyLaunchTiming(launch,duration);launch.setAttribute('aria-hidden','true');launch.classList.add('is-playing');launchFinishTimer=setTimeout(()=>finishLaunch(launch),duration)}if(sysReduced.addEventListener)sysReduced.addEventListener('change',()=>{applyMotion();updateMotionSystemStatus();if(sysReduced.matches)skipLaunch()});document.addEventListener('pointerdown',e=>{if(!e.isTrusted)return;audioUnlocked=true;if(e.target.closest('button'))sfx('press')},true);document.addEventListener('keydown',e=>{if(e.isTrusted)audioUnlocked=true;if(!e.repeat&&!['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)&&['Enter',' '].includes(e.key)&&!$('#launchTransition').classList.contains('launch-finished'))skipLaunch()},true);document.addEventListener('click',personaClickFeedback,true);document.addEventListener('visibilitychange',()=>{if(document.hidden){stopSeasonalAnimation();stopLaunchAnimation()}else syncSeasonalCanvas()});window.addEventListener('resize',resizeSeasonalCanvas,{passive:true});pollPad()}
+function init(){applySeasonalTheme();applyVisualSettings(prefs);renderPage('overview');applyMotion();applyMascot();applyMascotGreeting(launchGreeting);applyLaunchDialogue(launchIntro,launchTagline);const footerTag=$('#launchFooterTagline');if(footerTag)footerTag.textContent=$('#brandTagline')?.textContent||launchTagline.main||'LUNAR PERFORMANCE';let launch=$('#launchTransition');if(prefs.motion==='reduced'||sysReduced.matches){launch.classList.add('launch-finished');launch.setAttribute('aria-hidden','true')}else{const duration=startupDurationMs();applyLaunchTiming(launch,duration);launch.classList.remove('launch-finished');launch.setAttribute('aria-hidden','false');launch.classList.add('is-playing');if(prefs.startupSound)sfx('open');launchFinishTimer=setTimeout(()=>finishLaunch(launch),duration)}if(sysReduced.addEventListener)sysReduced.addEventListener('change',()=>{applyMotion();updateMotionSystemStatus();if(sysReduced.matches)skipLaunch()});document.addEventListener('pointerdown',e=>{if(!e.isTrusted)return;audioUnlocked=true;if(e.target.closest('button'))sfx('press')},true);document.addEventListener('keydown',e=>{if(e.isTrusted)audioUnlocked=true;if(!e.repeat&&!['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)&&['Enter',' '].includes(e.key)&&!$('#launchTransition').classList.contains('launch-finished'))skipLaunch()},true);document.addEventListener('click',personaClickFeedback,true);document.addEventListener('visibilitychange',()=>{if(document.hidden){stopSeasonalAnimation();stopLaunchAnimation()}else syncSeasonalCanvas()});window.addEventListener('resize',resizeSeasonalCanvas,{passive:true});pollPad()}
 window.boostopiaNative=window.boostopiaNative||{invoke:function(action){if(window.chrome&&window.chrome.webview)window.chrome.webview.postMessage(String(action))}};
 window.boostopiaNative.receiveGames=function(payload){nativeGames=Array.isArray(payload)?payload:(payload&&Array.isArray(payload.games)?payload.games:[]);const nativeSelection=nativeGames.findIndex(game=>game.selected);if(nativeSelection>=0)selectedProfile=nativeSelection;else if(selectedProfile>=nativeGames.length)selectedProfile=Math.max(0,nativeGames.length-1);if(currentPage==='profiles')renderPage('profiles',false);};
 init();
