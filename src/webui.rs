@@ -161,6 +161,18 @@ pub fn sync_games() {
     });
 }
 
+pub fn sync_metrics(payload: &str) {
+    if !active() { return; }
+    let script = format!("window.boostopiaNative&&window.boostopiaNative.receiveMetrics({});", payload);
+    HOST.with(|slot| {
+        if let Some(host) = slot.borrow().as_ref() {
+            if let Err(e) = host.webview().execute_script(&script, |_| {}) {
+                crate::log(&format!("Could not synchronize live system telemetry to Redline UI: {e}"));
+            }
+        }
+    });
+}
+
 pub fn sync_status(message: &str) {
     let script = format!("window.boostopiaNative&&window.boostopiaNative.receiveStatus({});", crate::json_string(message));
     HOST.with(|slot| {
