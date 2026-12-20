@@ -18,7 +18,7 @@ Reference: https://learn.microsoft.com/windows/win32/cimwin32prov/win32-physical
 
 The page shows only the facts returned by Windows:
 - Secure Boot's Windows-reported state, when the registry state is available.
-- TPM presence, enablement/activation, reported specification version and firmware revision from the local TPM CIM provider.
+- TPM presence, current enablement/activation where the TPM provider methods successfully report them, reported specification version and firmware revision from the local TPM CIM provider. The query uses the live `IsEnabled` and `IsActivated` methods rather than the `IsEnabled_InitialValue` / `IsActivated_InitialValue` snapshots.
 - VBS status from `Win32_DeviceGuard.VirtualizationBasedSecurityStatus` (0 = not enabled, 1 = enabled but not running, 2 = enabled and running).
 - Memory Integrity/HVCI status from the Device Guard running/configured service lists.
 
@@ -44,7 +44,7 @@ The page reads BIOS manufacturer, SMBIOS BIOS version and release date, plus sys
 
 ## Execution and privacy
 
-- PowerShell is invoked without a visible console from the serialized worker, not the UI thread.
+- PowerShell is invoked without a visible console from the serialized worker, not the UI thread. The inventory process has a bounded timeout; timeout or provider failure leaves inventory facts unavailable and the worker continues.
 - The script is a fixed, read-only inventory query; it does not execute user input.
 - No serial numbers, disk unique IDs or TPM ownership secrets are collected.
 - No network request or telemetry upload is performed.
@@ -58,4 +58,4 @@ The CI build only proves target compilation and package creation. On Windows, ve
 3. BIOS/legacy or virtual machine where one or more hardware providers are not exposed.
 4. System with no Storage Management provider results.
 
-Check that missing fields stay unknown, the UI remains responsive during refresh, and PowerShell failures do not block the rest of PC & Hardware data.
+Check that missing fields stay unknown, the UI remains responsive during refresh, and PowerShell failures/timeouts do not block the rest of PC & Hardware data.
