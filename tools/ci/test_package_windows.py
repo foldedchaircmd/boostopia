@@ -95,12 +95,13 @@ class Main(unittest.TestCase):
             roots = {n.split("/")[0] for n in z.namelist()}
         self.assertEqual(roots, {"Boostopia-test-windows-x64-gnullvm"})
     def test_webview2_loader_is_explicitly_shipped(self):
-        pkg = self.run_main(make_pe(), make_pe(dll=True), webview_loader=make_pe(dll=True))
+        pkg = self.run_main(make_pe(), make_pe(dll=True), imports={"boostopia.exe": ["KERNEL32.dll", "libunwind.dll", "webview2loader.dll"]}, webview_loader=make_pe(dll=True))
         imports = open(os.path.join(pkg, "IMPORTS.txt")).read()
         self.assertIn("WebView2Loader.dll: PE32+ AMD64", imports)
-        self.assertTrue(os.path.isfile(os.path.join(pkg, "WebView2Loader.dll")))
+        self.assertTrue(os.path.isfile(os.path.join(pkg, "webview2loader.dll")))
         with zipfile.ZipFile(pkg + ".zip") as z:
-            self.assertTrue(any(n.endswith("/WebView2Loader.dll") for n in z.namelist()))
+            loader_entries = [n for n in z.namelist() if n.rsplit("/", 1)[-1].lower() == "webview2loader.dll"]
+            self.assertEqual(len(loader_entries), 1)
     def test_wrong_arch_dll_aborts_before_any_package(self):
         with self.assertRaises(SystemExit) as c: self.run_main(make_pe(), make_pe(0x014C, 0x10B, dll=True))
         self.assertIn("libunwind.dll", str(c.exception)); self.assertIn("i386", str(c.exception))
