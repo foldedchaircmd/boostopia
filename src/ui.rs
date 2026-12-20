@@ -90,11 +90,32 @@ fn seasonal_accent(override_season: u8) -> u32 {
     } else {
         let mut local: windows_sys::Win32::System::Time::SYSTEMTIME = unsafe { mem::zeroed() };
         unsafe { windows_sys::Win32::System::Time::GetLocalTime(&mut local); }
-        match local.wMonth {
-            10 => 3,                         // Halloween edition
-            11 if (20..=30).contains(&local.wDay) => 4, // Harvest edition
-            12 if local.wDay <= 26 => 2,     // Christmas edition
-            _ => 1,                          // Redline base edition
+        let month = local.wMonth as i32;
+        let day = local.wDay as i32;
+        if month == 12 && (1..=26).contains(&day) {
+            2 // Christmas
+        } else {
+            // Match the prototype's local-calendar rules. US Thanksgiving is the fourth
+            // Thursday of November; Canada's is the second Monday of October.
+            let region = st().season_region.min(1);
+            let holiday_month = if region == 1 { 10 } else { 11 };
+            let weekday = if region == 1 { 1 } else { 4 }; // Sunday=0, Monday=1, Thursday=4
+            let nth = if region == 1 { 2 } else { 4 };
+            let window = if region == 1 { (-3, 1) } else { (-6, 3) };
+            let mut harvest = false;
+            if month == holiday_month {
+                let first_weekday = (local.wDayOfWeek as i32 - (day - 1)).rem_euclid(7);
+                let holiday_day = 1 + (weekday - first_weekday).rem_euclid(7) + 7 * (nth - 1);
+                let offset = day - holiday_day;
+                harvest = offset >= window.0 && offset <= window.1;
+            }
+            if harvest {
+                4 // Thanksgiving / harvest
+            } else if (month == 10 && (1..=31).contains(&day)) || (month == 11 && day == 1) {
+                3 // Halloween, unless Thanksgiving takes priority
+            } else {
+                1 // Redline
+            }
         }
     };
     let css = match season {
