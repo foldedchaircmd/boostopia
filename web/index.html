@@ -1333,9 +1333,12 @@ window.boostopiaNative.receiveStatus=function(message){if(typeof toastMsg==='fun
 window.boostopiaNative.receiveGames=function(payload){nativeGames=Array.isArray(payload)?payload:(payload&&Array.isArray(payload.games)?payload.games:[]);const nativeSelection=nativeGames.findIndex(game=>game.selected);if(nativeSelection>=0)selectedProfile=nativeSelection;else if(selectedProfile>=nativeGames.length)selectedProfile=Math.max(0,nativeGames.length-1);if(currentPage==='profiles')renderPage('profiles',false);};
 try {
   init();
-  requestAnimationFrame(() => requestAnimationFrame(() => {
+  // The native HWND intentionally remains hidden until this signal. requestAnimationFrame
+  // can be suspended for a hidden WebView, creating a deadlock where the window never appears.
+  // A timer runs while hidden, allowing the native host to reveal the initialized UI.
+  window.setTimeout(() => {
     window.boostopiaNative?.invoke('__boostopia_ui_ready__');
-  }));
+  }, 50);
 } catch (error) {
   window.boostopiaNative?.invoke('__boostopia_ui_error__:' + String(error?.stack || error));
 }
