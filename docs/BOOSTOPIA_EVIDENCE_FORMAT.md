@@ -21,6 +21,10 @@ The CSV session file remains the compact time-series format. The JSON document i
 - `findings`: explainable diagnostic output; interpretations are not causal proof.
 - `related_events`: concise references to Windows events correlated by time with a marked incident.
 
+## Machine-readable schema
+
+The canonical JSON Schema 2020-12 contract is [schemas/session-evidence-v2.schema.json](../schemas/session-evidence-v2.schema.json). It defines the required v2 fields, nullable measurements, units/ranges and configured-profile semantics. Unknown additional properties are permitted so readers can tolerate compatible extensions. Producers must still increment schema_version when required structure or field meaning changes.
+
 ## Run fingerprint
 
 Schema 2 uses `fnv1a-128-v1`, a deterministic FNV-1a 128-bit hash over length-delimited, normalized fields. GPU names are sorted before hashing so DXGI enumeration order does not change the result.
