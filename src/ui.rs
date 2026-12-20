@@ -781,86 +781,219 @@ pub unsafe fn draw_mascot(dc: HDC, x: i32, y: i32, size: i32) {
     DrawIconEx(dc, d(rx(x)), d(y), icon, d(size), d(size), 0, 0, 3);
 }
 
+fn page_copy(page: usize) -> (&'static str, &'static str, &'static str) {
+    match page {
+        0 => ("01 / COMMAND", "Gaming system at a glance · live local telemetry and session status.", "COMMAND CENTER"),
+        1 => ("02 / PROFILES", "Your registered game library, artwork, launch paths and per-game behavior.", "GAME ARCHIVE"),
+        2 => ("03 / BENCHMARKS", "Session telemetry, lag incidents and measured performance comparisons.", "FIELD DATA"),
+        3 => ("04 / MAINTENANCE", "Disk cleanup and automatic maintenance controls, with explicit opt-in.", "SYSTEM CARE"),
+        4 => ("05 / TWEAKS", "Reversible performance changes. Every owned change is journaled for exact undo.", "LAB"),
+        5 => ("06 / STARTUP", "Windows startup inventory and reversible enable/disable controls.", "BOOT SEQUENCE"),
+        6 => ("07 / DIAGNOSTICS", "Windows crash and hardware evidence. Local inspection only.", "DIAGNOSTIC FILES"),
+        7 => ("08 / HARDWARE", "System facts, health checks and hardware inventory.", "SYSTEM INDEX"),
+        8 => ("09 / JOURNAL", "Change history, conflicts, and exact restoration controls.", "TRUST / RECOVERY"),
+        9 => ("10 / SETTINGS", "Application behavior, safety preferences and local controls.", "CONFIGURATION"),
+        10 => ("11 / APPEARANCE", "Redline identity, seasonal editions, typography and motion preferences.", "VISUAL SYSTEM"),
+        _ => ("00 / SETUP", "A short guide to your local gaming workspace.", "INITIALIZATION"),
+    }
+}
+
+unsafe fn draw_halftone(dc: HDC, x: i32, y: i32, cols: i32, rows: i32, step: i32, color: u32) {
+    for row in 0..rows {
+        for column in 0..cols {
+            let px = x + column * step;
+            let py = y + row * step;
+            fillr(dc, px, py, 2, 2, color);
+        }
+    }
+}
+
+/// The two prototype drawers are rendered inside the native client area.
+/// Every action uses the existing native dispatch path.
+unsafe fn draw_drawer(dc: HDC) {
+    let s = st();
+    if s.drawer == 0 { return; }
+    let l = s.layout;
+    // Register the click-away target before registering drawer controls.
+    hit(0, 0, l.client_w, l.client_h, Act::DrawerClose);
+    fillr(dc, 0, 0, l.client_w, l.client_h, BG);
+
+    let compact = l.client_w < 620;
+    let w = if compact { (l.client_w - 20).max(260) } else { 380.min(l.client_w - 40) };
+    let x = if s.drawer == 1 { 20 } else { l.client_w - w - 20 };
+    let y = 12;
+    let h = l.client_h - 24;
+    slant_panel(dc, x, y, w, h, 22, Some(CARD), Some(BORDER_SUBTLE));
+    accent_strip(dc, x + 18, y + 1, 64, 4, 8, HAT);
+
+    button(dc, x + w - 62, y + 17, 42, 30, "X", K::Soft, Act::DrawerClose);
+    if s.drawer == 1 {
+        dt(dc, x + 22, y + 18, w - 92, 18, "BOOSTOPIA / SYSTEM INDEX", HAT, F_TINY, 4);
+        dt(dc, x + 22, y + 44, w - 48, 32, "UTILITIES", WHITE, F_TITLE, 4);
+        dt(dc, x + 22, y + 78, w - 48, 22, "LOCAL TOOLS / EXISTING NATIVE PAGES", MUTE, F_TINY, 4);
+
+        let entries: [(usize, &str, &str); 7] = [
+            (3, "MAINTENANCE", "Cleanup inventory and Auto-Clean"),
+            (5, "STARTUP MANAGER", "Inspect real Windows startup entries"),
+            (7, "HARDWARE OVERVIEW", "System facts and health checks"),
+            (8, "JOURNAL & SAFETY", "Review changes and restoration"),
+            (6, "CRASH CENTER", "Windows crash and dump evidence"),
+            (9, "INTERFACE SETTINGS", "Application behavior and safety"),
+            (10, "APPEARANCE & MASCOT", "Redline and seasonal editions"),
+        ];
+        let mut ey = y + 116;
+        let eh = if l.client_h < 620 { 48 } else { 58 };
+        for (page, title, detail) in entries {
+            slant_panel(dc, x + 16, ey, w - 32, eh - 5, 10,
+                Some(if s.page == page { SURFACE_RAISED } else { BG }),
+                Some(if s.page == page { HAT } else { BORDER_SUBTLE }));
+            dt(dc, x + 30, ey + 5, w - 82, 20, title,
+                if s.page == page { WHITE } else { PLUM }, F_BOLD, 4);
+            dt(dc, x + 30, ey + 26, w - 86, eh - 30, detail, MUTE, F_TINY, 4);
+            dt(dc, x + w - 56, ey + 7, 24, 24, "›", HAT, F_TITLE, 5);
+            hit(x + 16, ey, w - 32, eh - 5, Act::DrawerPage(page));
+            ey += eh;
+        }
+        dt(dc, x + 22, y + h - 42, w - 44, 20,
+            "ALL DESTINATIONS USE THE SAME NATIVE APP ENGINE", MUTE, F_TINY, 4);
+    } else {
+        dt(dc, x + 22, y + 18, w - 92, 18, "SESSION / RAPID CONTROLS", HAT, F_TINY, 4);
+        dt(dc, x + 22, y + 44, w - 48, 32, "QUICK ACCESS", WHITE, F_TITLE, 4);
+        dt(dc, x + 22, y + 80, w - 48, 18,
+            if s.boosted { "SESSION STATUS / ACTIVE" } else { "SESSION STATUS / IDLE" },
+            MUTE, F_TINY, 4);
+
+        let card_y = y + 112;
+        slant_panel(dc, x + 16, card_y, w - 32, 116, 16, Some(BG), Some(BORDER_SUBTLE));
+        dt(dc, x + 30, card_y + 10, w - 60, 18,
+            if s.boosted { "LIVE SESSION" } else { "NO GAME RUNNING" },
+            if s.boosted { OK } else { HAT }, F_TINY, 4);
+        dt(dc, x + 30, card_y + 34, w - 60, 28,
+            if s.boosted { s.gname.as_str() } else { "Monitoring starts when a registered game launches." },
+            WHITE, F_BOLD, 4);
+        dt(dc, x + 30, card_y + 70, w - 60, 18,
+            &format!("CPU {}  /  RAM {}", s.cpu_txt(), s.ram_txt()),
+            MUTE, F_TINY, 4);
+        dt(dc, x + 30, card_y + 92, w - 60, 16,
+            if s.gamepad_connected { "XINPUT / CONTROLLER READY" } else { "LOCAL ONLY / NO UPLOAD" },
+            MUTE, F_TINY, 4);
+
+        let mut ay = card_y + 130;
+        button(dc, x + 18, ay, w - 36, 38,
+            if s.boosted { "RESTORE NORMAL" } else { "BOOST NOW" },
+            K::Fill, if s.boosted { Act::Restore } else { Act::Boost });
+        ay += 46;
+        button(dc, x + 18, ay, w - 36, 34, "MARK LAG", K::Soft, Act::MarkLag);
+        ay += 42;
+        let half = (w - 42) / 2;
+        button(dc, x + 18, ay, half, 34, "BENCHMARKS", K::Soft, Act::DrawerPage(2));
+        button(dc, x + 24 + half, ay, half, 34, "VIEW JOURNAL", K::Soft, Act::DrawerPage(8));
+        ay += 42;
+        button(dc, x + 18, ay, w - 36, 34, "OPEN UTILITIES", K::Soft, Act::Utilities);
+        if s.boosted && opt(O_CLOSEB) {
+            ay += 40;
+            button(dc, x + 18, ay, w - 36, 32, "CLOSE BROWSERS POLITELY", K::Soft, Act::CloseBrowsers);
+        }
+        dt(dc, x + 22, y + h - 42, w - 44, 20,
+            "ACTIONS USE JOURNAL-AWARE NATIVE HANDLERS", MUTE, F_TINY, 4);
+    }
+}
+
 pub unsafe fn draw_all(dc: HDC) {
     refresh_theme();
     let s = st();
+    let l = s.layout;
     s.content_transform = false;
     s.clip = None;
-    let l = s.layout;
     fillr(dc, 0, 0, l.client_w, l.client_h, BG);
 
-    // Redline native top bar: compact brand, five primary destinations and two utility menus.
-    fillr(dc, 0, 0, l.client_w, HEAD, CARD);
-    fillr(dc, 0, HEAD - 1, l.client_w, 1, BORDER_SUBTLE);
+    // Low-cost halftone and angled plates: the graphic identity remains visible without
+    // a continuously running particle layer or expensive per-frame compositing.
+    draw_halftone(dc, (l.client_w - 250).max(0), 96, 13, 7, 16, BORDER_SUBTLE);
+    poly(dc, &[
+        (l.client_w - 160, 88), (l.client_w - 80, 88),
+        (l.client_w - 160, 202), (l.client_w - 240, 202),
+    ], Some(SURFACE_ALT), None);
+    fillr(dc, 0, 0, l.client_w, 3, HAT);
+
+    // Redline's compact, single-row application header.
+    fillr(dc, 0, 0, l.client_w, HEADER_H, CARD);
+    fillr(dc, 0, HEADER_H - 1, l.client_w, 1, BORDER_SUBTLE);
     if s.brand_icon != 0 {
-        DrawIconEx(dc, d(14), d(8), s.brand_icon, d(38), d(38), 0, 0, 3);
+        DrawIconEx(dc, d(20), d(14), s.brand_icon, d(48), d(48), 0, 0, 3);
     } else {
-        crescent(dc, 33, 27, 16, MOON, CARD);
+        crescent(dc, 44, 38, 20, HAT, CARD);
     }
-    dt(dc, 61, 6, 210, 27, "BOOSTOPIA", WHITE, F_TITLE, 4);
-    dt(dc, 63, 32, 190, 14, &s.sidebar_tagline, MUTE, F_TINY, 4);
-    dt(dc, l.client_w - 410, 16, 170, 20, "LOCAL / PRIVATE", MUTE, F_TINY, 2 | 4);
+    let narrow = l.client_w < 900;
+    if l.client_w >= 620 {
+        dt(dc, 80, 18, if narrow { 122 } else { 145 }, 25, "BOOSTOPIA", WHITE, F_TITLE, 4);
+        if !narrow {
+            dt(dc, 82, 45, 138, 16, "LUNAR PERFORMANCE", MUTE, F_TINY, 4);
+        }
+    } else {
+        dt(dc, 82, 25, 45, 23, "B", WHITE, F_TITLE, 4);
+    }
+    fillr(dc, if l.client_w < 620 { 140 } else { 236 }, 18, 2, 42, HAT);
 
-    let utility_w = 94;
-    let quick_w = 112;
-    button(dc, l.client_w - 226, 10, utility_w, 34, "UTILITIES", K::Soft, Act::Utilities);
-    button(dc, l.client_w - 122, 10, quick_w, 34, "QUICK ACCESS", K::Soft, Act::QuickAccess);
+    let utility_w = if l.client_w < 620 { 32 } else if narrow { 66 } else { 84 };
+    let quick_w = if l.client_w < 620 { 32 } else if narrow { 68 } else { 96 };
+    let right_pad = if l.client_w < 620 { 10 } else { 22 };
+    let utility_x = l.client_w - right_pad - quick_w - 8 - utility_w;
+    let quick_x = l.client_w - right_pad - quick_w;
+    if l.client_w >= 1160 {
+        dt(dc, utility_x - 132, 29, 118, 18, "LOCAL / PRIVATE", MUTE, F_TINY, 2 | 4);
+    }
+    button(dc, utility_x, 23, utility_w, 32,
+        if l.client_w < 620 { "≡" } else if narrow { "TOOLS" } else { "UTILITIES" },
+        K::Soft, Act::Utilities);
+    button(dc, quick_x, 23, quick_w, 32,
+        if l.client_w < 620 { "···" } else if narrow { "QUICK" } else { "QUICK ACCESS" },
+        K::Soft, Act::QuickAccess);
 
-    let tabs = [("OVERVIEW", 0usize), ("PROFILES", 1), ("TWEAKS", 4), ("BENCHMARKS", 2), ("SETTINGS", 9)];
-    let nav_y = 55;
-    let nav_gap = 6;
-    let nav_w = (((l.client_w - 28 - nav_gap * 4) / 5).min(152)).max(48);
-    let nav_x = (l.client_w - (nav_w * 5 + nav_gap * 4)) / 2;
-    for (index, (label, page)) in tabs.iter().enumerate() {
-        let x = nav_x + index as i32 * (nav_w + nav_gap);
+    let tabs = [
+        ("OVERVIEW", "OV", 0usize),
+        ("PROFILES", "PR", 1),
+        ("TWEAKS", "TW", 4),
+        ("BENCHMARKS", "BM", 2),
+        ("SETTINGS", "ST", 9),
+    ];
+    let nav_left = if l.client_w < 620 { 148 } else { 252 };
+    let nav_right = utility_x - 10;
+    let nav_space = (nav_right - nav_left).max(5 * 26);
+    let tab_gap = if l.client_w < 620 { 2 } else { 4 };
+    let tab_w = ((nav_space - tab_gap * 4) / 5).max(24).min(if narrow { 104 } else { 152 });
+    for (i, (label, short, page)) in tabs.iter().enumerate() {
+        let x = nav_left + i as i32 * (tab_w + tab_gap);
         let active = !s.welcome && s.page == *page;
-        button(dc, x, nav_y, nav_w, 32, label,
+        let text = if l.client_w < 620 { *short } else if narrow {
+            match *page { 0 => "HOME", 1 => "GAMES", 2 => "BENCH", 4 => "TWEAKS", _ => "SET" }
+        } else { *label };
+        button(dc, x, 23, tab_w, 32, text,
             if active { K::Fill } else { K::Soft }, Act::Tab(*page));
     }
 
-    let page_title = if s.welcome {
-        "Welcome to Boostopia"
-    } else {
-        shell::nav_item_for_page(s.page).map(|item| item.label).unwrap_or("Overview")
-    };
-    let now = windows_sys::Win32::System::SystemInformation::GetTickCount64();
-    let msg_on = now < s.msg_until;
-    let subtitle = if msg_on {
-        s.msg.clone()
-    } else if s.boosted {
-        format!("LIVE SESSION  ·  {}  ·  CPU {}  ·  RAM {}", s.gname, s.cpu_txt(), s.ram_txt())
-    } else {
-        match s.page {
-            0 => "Your gaming system at a glance".to_string(),
-            1 => "Installed games and per-game profiles".to_string(),
-            2 => "Session telemetry and performance comparisons".to_string(),
-            3 => "Maintenance and cleanup tools".to_string(),
-            4 => "Reversible, journaled performance tweaks".to_string(),
-            5 => "Manage applications that start with Windows".to_string(),
-            6 => "Crash records and diagnostic evidence".to_string(),
-            7 => "Hardware and Windows information".to_string(),
-            8 => "Change history and restoration".to_string(),
-            9 => "Application behavior and safety preferences".to_string(),
-            10 => "Accent, typography and appearance".to_string(),
-            _ => "Set up your local gaming workspace".to_string(),
-        }
-    };
-    dt(dc, l.content_x + 4, 99, (l.content_w - 8).max(1), 22, &page_title.to_uppercase(), PLUM, F_MID, 4);
-    dt(dc, l.content_x + 4, 121, (l.content_w - 8).max(1), 17, &subtitle, MUTE, F_SMALL, 4);
+    // Full page masthead follows the HTML design. It is present on every destination.
+    let pg = if s.welcome { P_WELCOME } else { s.page };
+    let (index, description, group) = page_copy(pg);
+    let page_title = if s.welcome { "WELCOME, OPERATOR" }
+        else { shell::nav_item_for_page(s.page).map(|item| item.label).unwrap_or("OVERVIEW") };
+    let head_x = l.content_x + 10;
+    dt(dc, head_x, 94, 230, 16, &format!("REDLINE / {}", index), HAT, F_NUM, 4);
+    dt(dc, head_x - 1, 112, (l.content_w - 300).max(260), 43,
+        &page_title.to_uppercase(), WHITE, F_TITLE, 4);
+    dt(dc, head_x, 161, (l.content_w - 320).max(180), 25, description, MUTE, F_SMALL, 4);
+    dt(dc, l.client_w - 286, 116, 250, 18, group, HAT, F_TINY, 2 | 4);
+    dt(dc, l.client_w - 286, 140, 250, 18, "LOCAL SYSTEM / REDLINE 07.4", MUTE, F_TINY, 2 | 4);
+    fillr(dc, l.content_x + 10, 198, (l.content_w - 20).max(1), 1, BORDER_SUBTLE);
+    accent_strip(dc, l.content_x + 10, 197, 64, 3, 8, HAT);
 
-    // Existing pages still render through the same owner-drawn dispatch and hit-test path.
+    // Render the existing native destination components with their original state and actions.
     let saved = SaveDC(dc);
     if saved == 0 { return; }
-    IntersectClipRect(
-        dc,
-        d(l.content_x),
-        d(l.content_y),
-        d(l.content_x + l.content_w),
-        d(l.content_bottom),
-    );
+    IntersectClipRect(dc, d(l.content_x), d(l.content_y),
+        d(l.content_x + l.content_w), d(l.content_bottom));
     s.clip = Some((l.content_y, l.content_bottom));
     s.content_transform = true;
-    let pg = if s.welcome { P_WELCOME } else { s.page };
     let y0 = CT - s.scroll[pg];
     let end = match pg {
         0 => crate::pages_a::home(dc, y0),
@@ -881,57 +1014,56 @@ pub unsafe fn draw_all(dc: HDC) {
     s.clip = None;
     RestoreDC(dc, saved);
 
-    // Fast, lightweight red/cream slash feedback. Page changes are immediate.
-    if s.nav_transition_started != 0 {
-        let elapsed = windows_sys::Win32::System::SystemInformation::GetTickCount64().saturating_sub(s.nav_transition_started);
-        let duration = boostopia::core::presentation::transition_ms(s.motion_style, s.reduced_motion);
+    // A larger, layered Phantom cut crosses the workspace during navigation; actual page layout
+    // and page selection are no longer represented by the animation alone.
+    if s.nav_transition_started != 0 && !s.reduced_motion {
+        let elapsed = windows_sys::Win32::System::SystemInformation::GetTickCount64()
+            .saturating_sub(s.nav_transition_started);
+        let duration = boostopia::core::presentation::transition_ms(s.motion_style, false);
         if duration > 0 && elapsed < duration {
             let p = elapsed as f32 / duration as f32;
-            let stripe_w = (l.content_w / 2).clamp(150, 360);
-            let travel = l.content_w + stripe_w * 2;
-            let direction = if s.nav_transition_to >= s.nav_transition_from { 1 } else { -1 };
-            let offset = (travel as f32 * p) as i32;
-            let x = if direction > 0 { l.content_x + l.content_w + stripe_w - offset } else { l.content_x - stripe_w + offset };
-            let top = l.content_y + 18;
-            let bottom = l.content_bottom - 18;
-            poly(dc, &[(x - 34, top), (x + stripe_w, top), (x + stripe_w - 72, bottom), (x - 106, bottom)], Some(HAIR_D), None);
-            poly(dc, &[(x + 16, top), (x + 34, top), (x - 38, bottom), (x - 56, bottom)], Some(HAT_T), None);
-            if p > 0.16 && p < 0.72 {
-                let label = shell::nav_item_for_page(s.nav_transition_to).map(|item| item.label).unwrap_or("OVERVIEW");
-                dt(dc, l.content_x + 18, l.content_y + 8, l.content_w - 36, 18, &format!("ACCESS // {}", label.to_uppercase()), WHITE, F_TINY, 4);
-            }
+            let span = l.content_w + 310;
+            let offset = (span as f32 * p) as i32;
+            let x = l.content_x + l.content_w + 150 - offset;
+            let top = l.content_y + 4;
+            let bottom = l.content_bottom - 4;
+            poly(dc, &[(x - 72, top), (x + 150, top), (x + 82, bottom), (x - 140, bottom)], Some(HAIR_D), None);
+            poly(dc, &[(x + 112, top), (x + 132, top), (x + 64, bottom), (x + 44, bottom)], Some(HAT_T), None);
+            poly(dc, &[(x - 18, top), (x - 2, top), (x - 70, bottom), (x - 86, bottom)], Some(HAT), None);
         }
     }
 
+    // Scroll indicator remains tied to the same clipping rectangle as page hit-testing.
     let view = (l.content_bottom - l.content_y).max(1);
     if s.content_h > view {
         let thumb = (view * view / s.content_h).max(24);
         let max_scroll = s.content_h - view;
         let bar_x = (l.content_x + l.content_w + 4).min(l.client_w - 6);
         fillr(dc, bar_x, l.content_y, 3, view, BORDER_SUBTLE);
-        fillr(dc, bar_x, l.content_y + s.scroll[pg] * (view - thumb) / max_scroll.max(1), 3, thumb, HAIR_D);
+        fillr(dc, bar_x, l.content_y + s.scroll[pg] * (view - thumb) / max_scroll.max(1), 3, thumb, HAT);
     }
 
-    // Compact controller dock mirrors the prototype's live status and contextual actions.
-    fillr(dc, 0, l.footer_y, l.client_w, l.client_h - l.footer_y, BG);
+    // Fixed bottom dock retains live session state and prototype A/B/X/Y semantics.
+    fillr(dc, 0, l.footer_y, l.client_w, l.client_h - l.footer_y, CARD);
     fillr(dc, 0, l.footer_y, l.client_w, 1, BORDER_SUBTLE);
-    let dock_y = l.footer_y + 7;
-    let dock_h = (l.client_h - l.footer_y - 14).max(42);
+    accent_strip(dc, 18, l.footer_y, 54, 3, 8, HAT);
+    let dock_y = l.footer_y + 5;
+    let dock_h = (l.client_h - l.footer_y - 10).max(40);
     let (x_label, x_action) = page_x_action(s.page, s.boosted, s.welcome);
     let (y_label, y_action) = page_y_action(s.page);
-    let state_w = if l.client_w < 900 { 132 } else { 178 };
-    rrect(dc, 16, dock_y + 7, state_w, dock_h - 14, 7, Some(SURFACE_ALT), Some(BORDER_SUBTLE));
-    rrect(dc, 27, dock_y + 15, 9, 9, 5, Some(if s.boosted { OK } else { HAIR_D }), None);
-    dt(dc, 44, dock_y + 5, state_w - 54, 18,
+    let status_w = if l.client_w < 620 { 84 } else if l.client_w < 900 { 126 } else { 180 };
+    slant_panel(dc, 16, dock_y + 4, status_w, dock_h - 8, 8, Some(SURFACE_ALT), Some(BORDER_SUBTLE));
+    rrect(dc, 27, dock_y + 12, 8, 8, 4, Some(if s.boosted { OK } else { HAT }), None);
+    dt(dc, 42, dock_y + 2, status_w - 48, 17,
         if s.boosted { "LIVE SESSION" } else { "READY / IDLE" }, PLUM, F_SMALL, 4);
-    dt(dc, 44, dock_y + 23, state_w - 54, 16,
-        if s.gamepad_connected { "CONTROLLER READY" } else { "LOCAL / NO UPLOAD" }, MUTE, F_TINY, 4);
+    dt(dc, 42, dock_y + 18, status_w - 48, 14,
+        if s.gamepad_connected { "CONTROLLER" } else { "LOCAL ONLY" }, MUTE, F_TINY, 4);
 
-    let action_w = if l.client_w < 900 { 132 } else { 166 };
+    let action_w = if l.client_w < 620 { 92 } else if l.client_w < 900 { 120 } else { 154 };
     let action_x = l.client_w - action_w - 16;
-    let hint_area_x = 16 + state_w + 18;
-    let hint_area_w = (action_x - hint_area_x - 12).max(20);
-    let hint_step = (hint_area_w / 4).clamp(70, 112);
+    let hint_area_x = 16 + status_w + 16;
+    let hint_area_w = (action_x - hint_area_x - 8).max(16);
+    let hint_step = (hint_area_w / 4).clamp(34, 106);
     let hint_group_x = hint_area_x + (hint_area_w - hint_step * 4).max(0) / 2;
     let hints = [
         ("A", "SELECT", Act::ActivateFocused),
@@ -941,27 +1073,27 @@ pub unsafe fn draw_all(dc: HDC) {
     ];
     for (i, (key, label, action)) in hints.iter().enumerate() {
         let x = hint_group_x + i as i32 * hint_step;
-        rrect(dc, x, dock_y + (dock_h - 21) / 2, 21, 21, 11,
-            Some(if *key == "X" { HAIR_D } else { SURFACE_RAISED }),
-            Some(BORDER_SUBTLE));
-        dt(dc, x, dock_y + (dock_h - 21) / 2, 21, 21, key, WHITE, F_TINY, 5);
-        dt(dc, x + 26, dock_y, (hint_step - 28).max(1), dock_h, label, MUTE, F_TINY, 4);
-        if *key != "A" { hit(x, dock_y, (hint_step - 3).max(20), dock_h, *action); }
+        rrect(dc, x, dock_y + (dock_h - 20) / 2, 20, 20, 10,
+            Some(if *key == "X" { HAT } else { SURFACE_RAISED }), None);
+        dt(dc, x, dock_y + (dock_h - 20) / 2, 20, 20, key, WHITE, F_TINY, 5);
+        dt(dc, x + 23, dock_y, (hint_step - 24).max(1), dock_h, label, MUTE, F_TINY, 4);
+        if *key != "A" { hit(x, dock_y, (hint_step - 3).max(18), dock_h, *action); }
     }
-    button(dc, action_x, dock_y + (dock_h - 34) / 2, action_w, 34,
+    button(dc, action_x, dock_y + (dock_h - 32) / 2, action_w, 32,
         x_label, if s.boosted && s.page == 0 { K::Hat } else { K::Fill }, x_action);
 
-    // Draw one focus ring around the topmost hit target selected by keyboard/controller.
+    // Focus remains visible on mouse, keyboard and controller targets.
     if let Some((fx, fy)) = s.focus_point {
-        if let Some(index) = s.hits.iter().rposition(|h| fx >= h.0 && fx < h.0 + h.2 && fy >= h.1 && fy < h.1 + h.3) {
+        if let Some(index) = s.hits.iter().rposition(|h|
+            fx >= h.0 && fx < h.0 + h.2 && fy >= h.1 && fy < h.1 + h.3) {
             s.hot = index as i32;
             let h = s.hits[index];
-            rrect(dc, h.0, h.1, h.2, h.3, 5, None, Some(BORDER_FOCUS));
-        } else {
-            s.hot = -1;
-        }
+            rrect(dc, h.0, h.1, h.2, h.3, 4, None, Some(BORDER_FOCUS));
+        } else { s.hot = -1; }
     }
 
+    // Drawer is painted last and its actions therefore sit above the page and dock hit targets.
+    draw_drawer(dc);
 }
 
 pub fn clamp_scroll() {
