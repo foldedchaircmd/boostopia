@@ -262,8 +262,23 @@ fn boost_start(pid: u32, path: &str, gi: Option<usize>, expected_created: Option
     let drive: Option<char> = game_volume_letter(path);
     s.gdrive = drive;
     s.pdh = Pdh::open(drive);
-    s.pulse_hw = std::sync::Arc::new(pulse_hw(drive));
+    let hardware = std::sync::Arc::new(pulse_hw(drive));
+    s.pulse_hw = hardware.clone();
     let g2 = g.clone().unwrap_or_else(|| Game::new(path, "", "manual"));
+    let profile = boostopia::core::evidence::SessionProfile {
+        auto_boost: g2.auto,
+        high_performance_plan: g2.high_perf || opt(O_POWER),
+        above_normal_priority: g2.above_normal || opt(O_PRIO),
+        lower_background_priority: g2.lower_bg || opt(O_BG),
+        pause_windows_search: opt(O_SEARCH),
+    };
+    s.session_evidence = Some(boostopia::core::evidence::SessionContext::new(
+        s.started_unix, &s.gname, path, &g2.source,
+        hardware.os.as_deref().unwrap_or("unknown"),
+        hardware.cpu_model.as_deref().unwrap_or("unknown"),
+        hardware.logical_cores, hardware.ram_total_bytes, &hardware.gpus,
+        hardware.display.as_deref(), hardware.power_plan.as_deref(), drive, profile,
+    ));
     post(Job::BoostStart(worker::BoostReq { pid, created, path: path.to_string(), above_normal: g2.above_normal || opt(O_PRIO), high_perf: g2.high_perf || opt(O_POWER), lower_bg: g2.lower_bg || opt(O_BG), pause_search: opt(O_SEARCH), game_tree: s.game_tree.clone() }));
     if opt(O_RECORD) {
         let dir = format!("{}\\sessions", data_dir());
@@ -283,7 +298,15 @@ fn boost_stop(reason: &str) {
     post(Job::BoostStop);
     flush_session();
     let sm = diag::summarize(&s.sess);
+    let ended_unix = unix_now();
     let mins = (now_ms() - s.started_ms) as f64 / 60000.0;
+    if opt(O_RECORD) && sm.samples > 10 && !s.sess_path.is_empty() {
+        if let Some(context) = s.session_evidence.as_ref() {
+            let base = s.sess_path.strip_suffix(".csv").unwrap_or(&s.sess_path);
+            let content = boostopia::core::evidence::to_json(context, Some(ended_unix), &s.sess, &[], &[]);
+            post(Job::EvidenceWrite { path: format!("{}.json", base), content });
+        }
+    }
     if opt(O_RECORD) && sm.samples > 10 {
         let o = |v: Option<f64>| v.map(|x| format!("{:.1}", x)).unwrap_or_default();
         let o0 = |v: Option<f64>| v.map(|x| format!("{:.0}", x)).unwrap_or_default();
@@ -292,7 +315,7 @@ fn boost_stop(reason: &str) {
     let na = |v: Option<f64>, u: &str| v.map(|x| format!("{:.0}{}", x, u)).unwrap_or_else(|| "n/a".into());
     s.last_session = format!("Last session: {} · {:.0} min · lowest available RAM {} · peak commit {}", s.gname, mins, na(sm.avail_p5, " MB"), na(sm.commit_peak, "%"));
     if let Some((r, m)) = boostopia::core::trend::private_mem_slope(&s.sess) { s.last_session += &format!(" · game private memory {:+.0} MB/h over {} min", r, m); }
-    s.pdh = None; s.gpid = 0; s.game_tree.clear(); s.mark_at = None; s.pulse.clear(); s.gdrive = None;
+    s.pdh = None; s.gpid = 0; s.game_tree.clear(); s.mark_at = None; s.pulse.clear(); s.gdrive = None; s.session_evidence = None;
     if s.closing == 0 && s.ac.enabled && s.ac.on_game_exit { if let Some(p) = autoclean::evaluate(&s.ac, &mut s.acs, &ac_sample(false, true)) { run_ac(p, false); } }
     log(&format!("session end ({}). {}", reason, s.last_session));
     say(format!("Session ended ({}). Changes are being restored.", reason));
@@ -471,7 +494,7 @@ fn sample_game() {
     s.sess_n += 1;
     if s.sess_n % s.sess_stride == 0 { s.sess.push(smp); if s.sess.len() > 7200 { s.sess = s.sess.iter().step_by(2).copied().collect(); s.sess_stride *= 2; } }
     if opt(O_RECORD) && !s.sess_path.is_empty() { s.sess_buf.push_str(&smp.csv()); s.sess_buf.push('\n'); if s.sess_n % 30 == 0 { flush_session(); } }
-    if let Some((t, unix)) = s.mark_at { if s.tick >= t + 6 { s.mark_at = None; post(Job::Incident(worker::IncidentReq { samples: s.ring.last_n(66), game: s.gname.clone(), mark_unix: unix })); } }
+    if let Some((t, unix)) = s.mark_at { if s.tick >= t + 6 { s.mark_at = None; post(Job::Incident(worker::IncidentReq { samples: s.ring.last_n(66), game: s.gname.clone(), mark_unix: unix, context: s.session_evidence.clone() })); } }
     if s.tick % 5 == 0 { s.browsers_open = procs().iter().any(|p| BROWSERS.contains(&p.name.to_lowercase().as_str())); }
     if let (false, Some(a)) = (s.warned, s.avail_mb) { if a < 700 { s.warned = true; balloon("Memory is very low", &format!("Only {} MB available while playing. Close a browser or check Black Box.", a)); } }
 }
@@ -479,7 +502,21 @@ fn sample_game() {
 fn pulse_hw(drive: Option<char>) -> HardwareFacts {
     let s = st();
     let volumes = drive.map(|l| { let d = disk_free(&format!("{}:\\", l)); VolumeFacts { letter: l, total_bytes: d.map(|x| x.1), free_bytes: d.map(|x| x.0), rotational: None, hosts_pagefile: None } }).into_iter().collect();
-    HardwareFacts { logical_cores: if s.ncpu > 0 { Some(s.ncpu) } else { None }, ram_total_bytes: s.mem_raw.map(|m| m.0), elevated: Some(s.elevated), volumes, ..Default::default() }
+    let drivers = gpu_drivers();
+    let mut gpus: Vec<String> = adapters().into_iter().filter(|a| !a.software).map(|a| {
+        let driver = drivers.iter().find(|d| d.0.eq_ignore_ascii_case(&a.name))
+            .map(|d| format!(" · driver {} ({})", d.1, d.2)).unwrap_or_default();
+        format!("{}{}", a.name, driver)
+    }).collect();
+    if gpus.is_empty() { gpus = drivers.iter().map(|d| format!("{} · driver {} ({})", d.0, d.1, d.2)).collect(); }
+    let display = display_mode().map(|(w, h, hz)| format!("{}x{} @ {} Hz", w, h, hz));
+    let power_plan = scheme_active().map(|id| scheme_name(&id).unwrap_or(id));
+    HardwareFacts {
+        os: Some(os_text()), cpu_model: Some(cpu_text()),
+        logical_cores: if s.ncpu > 0 { Some(s.ncpu) } else { None },
+        ram_total_bytes: s.mem_raw.map(|m| m.0), gpus, display, power_plan,
+        elevated: Some(s.elevated), volumes, ..Default::default()
+    }
 }
 const PULSE_HIST: usize = 30;
 /// Builds the canonical context for this tick from the live readers (Sample + same-tick Mem/Perf + Lists) and keeps a bounded history.
