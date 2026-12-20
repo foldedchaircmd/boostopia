@@ -545,6 +545,40 @@ fn dispatch(a: Act) {
     let s = st();
     match a {
         Act::Tab(i) => show_page(i),
+        Act::Utilities => unsafe {
+            let pages = [(3usize, "Maintenance"), (5, "Startup Manager"), (7, "Hardware Overview"),
+                (8, "Journal & Safety"), (6, "Crash Center"), (10, "Appearance & Mascot")];
+            let labels: Vec<String> = pages.iter().map(|(_, label)| (*label).to_string()).collect();
+            if let Some(i) = menu(&labels) { show_page(pages[i].0); }
+        },
+        Act::QuickAccess => unsafe {
+            let mut actions: Vec<(&str, Act)> = vec![
+                (if s.boosted { "Restore normal" } else { "Boost now" },
+                    if s.boosted { Act::Restore } else { Act::Boost }),
+                ("Mark lag", Act::MarkLag),
+                ("Open Benchmarks", Act::Tab(2)),
+                ("View Journal & Safety", Act::Tab(8)),
+                ("Open Utilities", Act::Utilities),
+            ];
+            if s.boosted && opt(O_CLOSEB) { actions.insert(2, ("Close browsers politely", Act::CloseBrowsers)); }
+            let labels: Vec<String> = actions.iter().map(|(label, _)| (*label).to_string()).collect();
+            if let Some(i) = menu(&labels) { dispatch(actions[i].1); }
+        },
+        Act::ActivateFocused => activate_focused(),
+        Act::Back => {
+            let current = s.page;
+            let target = if s.previous_page != current && s.previous_page < shell::NAV_ITEMS.len() { s.previous_page } else { 0 };
+            show_page(target);
+        }
+        Act::FontStyle(i) => {
+            s.font_style = i.min(3);
+            set("font_style", &s.font_style.to_string());
+            unsafe { apply_size(false); }
+        }
+        Act::MotionStyle(i) => {
+            s.motion_style = i.min(2);
+            set("motion_style", &s.motion_style.to_string());
+        }
         Act::NavGroupToggle(group) => {
             if group < 6 {
                 s.nav_collapsed ^= 1 << group;
@@ -591,14 +625,38 @@ fn dispatch(a: Act) {
         Act::PickRunning => unsafe { pick_running(false); },
         // The click target carries the game's identity (hash of its normalized exe path), and the selection
         // is stored as that path: neither depends on the game's position in the list.
-        Act::SelGame(id) => { if let Some(i) = gamegrid::find_by_id(&s.games, id) { let k = gamegrid::key(&s.games[i]); s.sel_game = gamegrid::toggle(s.sel_game.as_deref(), &k); } }
+        Act::SelGame(id) => {
+            if let Some(i) = gamegrid::find_by_id(&s.games, id) {
+                s.sel_game = Some(gamegrid::key(&s.games[i]));
+                if !s.reduced_motion {
+                    s.library_anim_started = now_ms();
+                    unsafe { SetTimer(s.hwnd, 3, 16, None); }
+                } else {
+                    s.library_anim_started = 0;
+                }
+            }
+        }
         Act::LibraryMove(delta) => {
-            s.library_offset = shell::page_start_for(
-                s.games.len(),
-                s.library_page_size,
-                s.library_offset,
-                delta,
-            );
+            if !s.games.is_empty() {
+                let current = s.sel_game.as_deref()
+                    .and_then(|k| gamegrid::find_by_key(&s.games, k))
+                    .unwrap_or(0);
+                let next = (current as i32 + delta as i32).clamp(0, s.games.len() as i32 - 1) as usize;
+                s.sel_game = Some(gamegrid::key(&s.games[next]));
+                let slots = s.library_page_size.max(1);
+                let max_start = s.games.len().saturating_sub(slots);
+                if next < s.library_offset {
+                    s.library_offset = next;
+                } else if next >= s.library_offset + slots {
+                    s.library_offset = (next + 1 - slots).min(max_start);
+                }
+                if !s.reduced_motion {
+                    s.library_anim_started = now_ms();
+                    unsafe { SetTimer(s.hwnd, 3, 16, None); }
+                } else {
+                    s.library_anim_started = 0;
+                }
+            }
         }
         Act::LaunchGame(id) => unsafe {
             let Some(game) = s.games.iter().find(|g| gamegrid::id_of(g) == id).cloned() else { return; };
@@ -763,7 +821,7 @@ fn dispatch(a: Act) {
         }
         Act::Theme(i) => { s.cfg[0] = i; set("theme", &i.to_string()); unsafe { apply_caption(); } }
         Act::ThemeMode(i) => { s.theme_mode = i.min(2); set("theme_mode", &s.theme_mode.to_string()); unsafe { apply_caption(); } }
-        Act::Accent(i) => { s.accent = i.min(5); set("accent", &s.accent.to_string()); unsafe { apply_caption(); } }
+        Act::Accent(i) => { s.accent = i.min(6); set("accent", &s.accent.to_string()); unsafe { apply_caption(); } }
         Act::CustomAccent => unsafe {
             if let Some(value) = custom_hex_dialog(s.custom_accent) {
                 s.custom_accent = value;
@@ -798,6 +856,111 @@ unsafe fn pick_running(boost: bool) {
         } else { say(format!("Added {}.", apps[i].1)); }
     }
 }
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct XInputGamepad { buttons: u16, left_trigger: u8, right_trigger: u8, thumb_lx: i16, thumb_ly: i16, thumb_rx: i16, thumb_ry: i16 }
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct XInputState { packet_number: u32, gamepad: XInputGamepad }
+type XInputGetState = unsafe extern "system" fn(u32, *mut XInputState) -> u32;
+static XINPUT_GET_STATE: std::sync::OnceLock<Option<XInputGetState>> = std::sync::OnceLock::new();
+const PAD_DPAD_UP: u16 = 0x0001;
+const PAD_DPAD_DOWN: u16 = 0x0002;
+const PAD_DPAD_LEFT: u16 = 0x0004;
+const PAD_DPAD_RIGHT: u16 = 0x0008;
+const PAD_A: u16 = 0x1000;
+const PAD_B: u16 = 0x2000;
+const PAD_X: u16 = 0x4000;
+const PAD_Y: u16 = 0x8000;
+
+fn gamepad_function() -> Option<XInputGetState> {
+    *XINPUT_GET_STATE.get_or_init(|| unsafe {
+        win::dynf::<XInputGetState>("xinput1_4.dll", "XInputGetState")
+            .or_else(|| win::dynf::<XInputGetState>("xinput1_3.dll", "XInputGetState"))
+            .or_else(|| win::dynf::<XInputGetState>("xinput9_1_0.dll", "XInputGetState"))
+    })
+}
+
+fn move_focus(dx: i32, dy: i32) {
+    let hits = st().hits.clone();
+    if hits.is_empty() { return; }
+    let current_point = st().focus_point.or_else(|| {
+        let h = st().hot;
+        (h >= 0).then(|| {
+            let r = hits.get(h as usize).copied().unwrap_or(hits[0]);
+            (r.0 + r.2 / 2, r.1 + r.3 / 2)
+        })
+    });
+    let current = current_point.and_then(|(x, y)| hits.iter().rposition(|r| x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3));
+    let (cx, cy) = current.map(|i| (hits[i].0 + hits[i].2 / 2, hits[i].1 + hits[i].3 / 2)).unwrap_or((hits[0].0 + hits[0].2 / 2, hits[0].1 + hits[0].3 / 2));
+    let candidate = hits.iter().enumerate().filter_map(|(i, r)| {
+        let (x, y) = (r.0 + r.2 / 2, r.1 + r.3 / 2);
+        let (primary, cross) = if dx != 0 { ((x - cx) * dx, (y - cy).abs()) } else { ((y - cy) * dy, (x - cx).abs()) };
+        if primary <= 3 || current == Some(i) { return None; }
+        Some((i, primary.saturating_mul(4).saturating_add(cross)))
+    }).min_by_key(|x| x.1);
+    let index = candidate.map(|x| x.0).or_else(|| current.map(|i| (i + 1) % hits.len())).unwrap_or(0);
+    let r = hits[index];
+    let s = st();
+    s.focus_point = Some((r.0 + r.2 / 2, r.1 + r.3 / 2));
+    s.hot = index as i32;
+    redraw();
+}
+
+fn activate_focused() {
+    let point = st().focus_point.or_else(|| {
+        let s = st();
+        if s.hot >= 0 {
+            let r = s.hits.get(s.hot as usize).copied()?;
+            Some((r.0 + r.2 / 2, r.1 + r.3 / 2))
+        } else {
+            let r = s.hits.first().copied()?;
+            Some((r.0 + r.2 / 2, r.1 + r.3 / 2))
+        }
+    });
+    let Some((x, y)) = point else { return; };
+    let index = hit_at(x, y);
+    if index >= 0 {
+        let action = st().hits[index as usize].4;
+        if !matches!(action, Act::Sound(_)) { sfx(0); }
+        dispatch(action);
+        redraw();
+    }
+}
+
+fn poll_gamepad() {
+    if unsafe { GetForegroundWindow() } != st().hwnd { return; }
+    let Some(get_state) = gamepad_function() else { return; };
+    let mut state = XInputState::default();
+    let result = unsafe { get_state(0, &mut state) };
+    if result != 0 {
+        let s = st(); s.gamepad_connected = false; s.gamepad_buttons = 0; return;
+    }
+    let pressed = {
+        let s = st();
+        let buttons = state.gamepad.buttons;
+        let pressed = buttons & !s.gamepad_buttons;
+        s.gamepad_buttons = buttons;
+        s.gamepad_connected = true;
+        pressed
+    };
+    if pressed & PAD_DPAD_UP != 0 { move_focus(0, -1); }
+    if pressed & PAD_DPAD_DOWN != 0 { move_focus(0, 1); }
+    if pressed & PAD_DPAD_LEFT != 0 { move_focus(-1, 0); }
+    if pressed & PAD_DPAD_RIGHT != 0 { move_focus(1, 0); }
+    if pressed & PAD_A != 0 { activate_focused(); }
+    if pressed & PAD_B != 0 { dispatch(Act::Back); }
+    if pressed & PAD_X != 0 {
+        let s = st();
+        let (_, action) = page_x_action(s.page, s.boosted, s.welcome);
+        dispatch(action);
+    }
+    if pressed & PAD_Y != 0 {
+        let (_, action) = page_y_action(st().page);
+        dispatch(action);
+    }
+}
+
 fn self_test() {
     use boostopia::core::journal::RegVal;
     let p = "Software\\Boostopia\\SelfTest";
@@ -819,7 +982,22 @@ fn self_test() {
 fn hotkey() { unsafe { UnregisterHotKey(st().hwnd, 1); if opt(O_HOTKEY) && RegisterHotKey(st().hwnd, 1, 0x4003, 0x42) == 0 { log("hotkey Ctrl+Alt+B is taken by another app"); } } }
 fn show_page(i: usize) {
     let s = st();
-    s.welcome = false; s.page = i.min(shell::NAV_ITEMS.len() - 1);
+    let next = i.min(shell::NAV_ITEMS.len() - 1);
+    if next != s.page {
+        s.previous_page = s.page;
+        s.nav_transition_from = s.page;
+        s.nav_transition_to = next;
+        s.focus_point = None;
+        let duration = boostopia::core::presentation::transition_ms(s.motion_style, s.reduced_motion);
+        if duration > 0 {
+            s.nav_transition_started = now_ms();
+            unsafe { SetTimer(s.hwnd, 4, 16, None); }
+        } else {
+            s.nav_transition_started = 0;
+            unsafe { KillTimer(s.hwnd, 4); }
+        }
+    }
+    s.welcome = false; s.page = next;
     match s.page {
         2 => load_sessions(),
         3 => { if s.clean.is_empty() && !s.clean_busy { s.clean_busy = true; post(Job::CleanPreview); } }
@@ -987,7 +1165,7 @@ fn shutdown_timeout() {
 }
 fn finish_exit() {
     let hw = st().hwnd;
-    unsafe { KillTimer(hw, 2); KillTimer(hw, 1); DestroyWindow(hw); }
+    unsafe { KillTimer(hw, 2); KillTimer(hw, 1); KillTimer(hw, 3); KillTimer(hw, 4); KillTimer(hw, 5); DestroyWindow(hw); }
 }
 
 unsafe fn save_window_placement(hw: HWND) {
@@ -1137,6 +1315,15 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             redraw();
             0
         }
+        0x0006 => {
+            if (wp & 0xFFFF) == 0 {
+                KillTimer(hw, 5);
+                let s = st(); s.gamepad_buttons = 0; s.gamepad_connected = false;
+            } else if st().closing == 0 {
+                SetTimer(hw, 5, 33, None);
+            }
+            0
+        }
         0x007E => {
             if st().fullscreen.is_some() {
                 let monitor = MonitorFromWindow(hw, 2);
@@ -1154,21 +1341,47 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         0x0232 => { save_window_placement(hw); refresh_layout(hw); 0 }
         0x000F => { paint(hw); 0 }
         0x0014 => 1,
-        0x0113 => { if wp == 2 { shutdown_timeout(); } else if st().closing == 0 { on_tick(); } 0 }
+        0x0113 => {
+            if wp == 2 {
+                shutdown_timeout();
+            } else if wp == 3 {
+                let s = st();
+                if s.library_anim_started == 0 || now_ms().saturating_sub(s.library_anim_started) >= 260 {
+                    s.library_anim_started = 0;
+                    KillTimer(hw, 3);
+                }
+                redraw();
+            } else if wp == 4 {
+                let s = st();
+                let duration = boostopia::core::presentation::transition_ms(s.motion_style, s.reduced_motion);
+                if duration == 0 || s.nav_transition_started == 0 || now_ms().saturating_sub(s.nav_transition_started) >= duration {
+                    s.nav_transition_started = 0;
+                    KillTimer(hw, 4);
+                }
+                redraw();
+            } else if wp == 5 {
+                if st().closing == 0 { poll_gamepad(); }
+            } else if st().closing == 0 {
+                on_tick();
+            }
+            0
+        }
         0x0312 => { if st().closing == 0 { mark_lag(); } 0 }
         x if x == worker::WM_RES => { let r = Box::from_raw(lp as *mut Res); on_result(*r); 0 }
         0x0200 => {
             let s = st();
+            s.focus_point = None;
             s.mx = ((lp & 0xFFFF) as i16 as i32) * 96 / s.dpi; s.my = (((lp >> 16) & 0xFFFF) as i16 as i32) * 96 / s.dpi;
             if !s.tracking { let mut t = TRACKMOUSEEVENT { cbSize: mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: 2, hwndTrack: hw, dwHoverTime: 0 }; TrackMouseEvent(&mut t); s.tracking = true; }
             let h = hit_at(s.mx, s.my);
             if h != s.hot { s.hot = h; redraw(); }
             0
         }
-        0x02A3 => { let s = st(); s.tracking = false; s.mx = -1000; s.my = -1000; s.hot = -1; redraw(); 0 }
+        0x02A3 => { let s = st(); s.tracking = false; s.mx = -1000; s.my = -1000; s.hot = -1; s.focus_point = None; redraw(); 0 }
         0x0020 => { if (lp & 0xFFFF) == 1 && st().hot >= 0 { SetCursor(LoadCursorW(0, 32649 as *const u16)); 1 } else { DefWindowProcW(hw, m, wp, lp) } }
         0x0201 => {
             let s = st();
+            s.focus_point = None;
             s.mx = ((lp & 0xFFFF) as i16 as i32) * 96 / s.dpi; s.my = (((lp >> 16) & 0xFFFF) as i16 as i32) * 96 / s.dpi;
             let i = hit_at(s.mx, s.my);
             if i >= 0 { let a = s.hits[i as usize].4; if !matches!(a, Act::Sound(_)) { sfx(0); } dispatch(a); }
@@ -1194,7 +1407,17 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             let repeated = (lp & (1isize << 30)) != 0;
             if k == 0x7A && !repeated { toggle_fullscreen(hw); }
             else if k == 0x1B && st().fullscreen.is_some() { toggle_fullscreen(hw); }
-            else if (0x31..=0x39).contains(&k) { show_page((k - 0x31) as usize); } else if k == 0x30 { show_page(9); }
+            else if k == 0x09 { move_focus(1, 0); }
+            else if k == 0x0D { activate_focused(); }
+            else if k == 0x1B { dispatch(Act::Back); }
+            else if st().page == 1 && (k == 0x25 || k == 0x27) {
+                dispatch(Act::LibraryMove(if k == 0x25 { -1 } else { 1 }));
+                redraw();
+            }
+            else if (0x31..=0x35).contains(&k) { show_page([0usize, 1, 4, 2, 9][(k - 0x31) as usize]); }
+            else if k == 0x55 { dispatch(Act::Utilities); }
+            else if k == 0x51 { dispatch(Act::QuickAccess); }
+            else if (0x25..=0x28).contains(&k) { move_focus(match k { 0x25 => -1, 0x27 => 1, _ => 0 }, match k { 0x26 => -1, 0x28 => 1, _ => 0 }); }
             else if k == 0x22 || k == 0x21 { let s = st(); let pg = if s.welcome { P_WELCOME } else { s.page }; s.scroll[pg] += if k == 0x22 { 400 } else { -400 }; clamp_scroll(); redraw(); }
             0
         }
@@ -1244,10 +1467,12 @@ fn load_settings() {
         None if s.kv.get("theme").is_some() => if s.kv.u32_or("theme", 0) == 1 { 1 } else { 0 },
         None => 2,
     };
-    s.accent = s.kv.u32_or("accent", 4).min(5) as usize;
+    s.accent = s.kv.u32_or("accent", 6).min(6) as usize;
     s.custom_accent = s.kv.get("custom_accent").and_then(|v| boostopia::core::theme::parse_hex(v)).unwrap_or(0x00CC66CC);
     s.density = s.kv.u32_or("density", 0).min(1) as usize;
     s.reduced_motion = s.kv.bool_or("reduced_motion", false);
+    s.font_style = s.kv.u32_or("font_style", 0).min(3) as usize;
+    s.motion_style = s.kv.u32_or("motion_style", 1).min(2) as usize;
     s.nav_collapsed = (s.kv.u32_or("nav_collapsed", 0) as u8) & 0x3f;
     s.nav_compact_user = s.kv.bool_or("nav_compact", true);
     s.system_dark = system_dark();
@@ -1323,6 +1548,15 @@ fn main() {
     let _ = enable_priv("SeProfileSingleProcessPrivilege");
     init_state(St::new());
     load_settings();
+    {
+        let previous = st().kv.u32_or("last_intro_index", u32::MAX) as usize;
+        let seed = now_ms().wrapping_add(unix_now() as u64).wrapping_add(std::process::id() as u64);
+        let copy = boostopia::core::presentation::launch_copy(seed, previous);
+        st().sidebar_tagline = copy.sidebar.to_string();
+        st().welcome_greeting = copy.greeting.to_string();
+        st().welcome_detail = copy.support.to_string();
+        set("last_intro_index", &copy.index.to_string());
+    }
     unsafe {
         let s = st();
         let mut si: windows_sys::Win32::System::SystemInformation::SYSTEM_INFO = mem::zeroed();
