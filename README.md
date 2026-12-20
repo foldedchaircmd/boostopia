@@ -10,6 +10,7 @@ This manual describes what the current version actually does. Things that are no
 - Optionally **boosts** a game while it runs (power plan, priorities, and similar - see section 6) and **restores** everything afterwards.
 - **Live Session** and **Black Box** show and record how your PC behaved during a game session.
 - **Pulse** explains each reading, including *why* a number is unavailable instead of showing a fake 0.
+- **PC & Hardware** reports available memory-module, firmware, platform-security and physical-disk facts; unsupported provider fields remain unknown.
 - **Smart Auto-Clean** can free memory automatically when pressure stays high.
 - A **Change Journal** records system changes so they can be undone.
 
@@ -73,7 +74,7 @@ If you close Boostopia with the window's X button and "Close button minimizes to
 
 ## 8. Live Session and Black Box
 
-While a game session runs, Boostopia samples your PC about once per second (CPU, memory, commit, disk, GPU where Windows provides them). If **Record a session CSV while gaming** is on, each session is saved locally in `%LOCALAPPDATA%\\Boostopia\\sessions` (the last 30 are kept). Press **Ctrl+Alt+B** to mark a lag moment (a setting lets you turn this hotkey off). Afterwards a summary line shows lowest available RAM and peak commit.
+While a game session runs, Boostopia samples your PC about once per second (CPU, memory, commit, disk, GPU where Windows provides them). If **Record a session CSV while gaming** is on, each session is saved locally in `%LOCALAPPDATA%\\Boostopia\\sessions` as a CSV time series plus a versioned JSON evidence sidecar (the last 30 session bundles are kept). JSON includes a run fingerprint and hardware/profile context; it omits the full executable path. Press **Ctrl+Alt+B** to mark a lag moment (a setting lets you turn this hotkey off). Afterwards a summary line shows lowest available RAM and peak commit.
 
 ## 9. Pulse and measurement quality
 
@@ -106,7 +107,7 @@ Boostopia runs without admin rights by default (optionally hidden in the tray at
 
 ## 13. Privacy and local data handling
 
-Settings, the journal, logs and session CSVs are stored locally in `%LOCALAPPDATA%\\Boostopia`. Library scanning reads local files only. This version contains no networking code, no accounts, no telemetry upload and no AI features. Deleting that folder removes Boostopia's data (undo changes first).
+Settings, the journal, logs, session CSVs and JSON evidence sidecars are stored locally in `%LOCALAPPDATA%\\Boostopia`. Library scanning and platform inventory read local Windows data only. This version contains no networking code, no accounts, no telemetry upload and no AI features. Deleting that folder removes Boostopia's data (undo changes first).
 
 ## 14. Troubleshooting
 
@@ -121,4 +122,5 @@ Settings, the journal, logs and session CSVs are stored locally in `%LOCALAPPDAT
 - Windows 64-bit only. Native Windows behavior has been verified only partly; treat results as experimental.
 - Detection depends on the exact `.exe`; launchers other than Steam, Epic and GOG need manual adding. Bulk import is not available.
 - Per-game tuning exists only for the options listed in section 6 and the Project Zomboid heap setting.
-- **Planned, not available:** library search and filtering, animations, FPS estimation, hardware recommendations.
+- **Limitations:** memory channel topology is not inferred; platform security facts are not a per-game anti-cheat compatibility verdict; physical-disk health depends on the Windows storage provider.
+- **Planned, not available:** library search and filtering, richer frame-time analysis, FPS estimation, hardware recommendations and controlled A/B experiment results.
