@@ -1360,6 +1360,7 @@ fn load_settings() {
     s.restore_holds = restore::decode_holds(s.kv.get("restore_holds").unwrap_or(""));
     s.auto = s.kv.bool_or("auto", true);
     for (i, o) in OPTS.iter().enumerate() { s.opts[i] = s.kv.bool_or(o.0, o.1); }
+    if s.kv.get("tray_default_v2").is_none() { s.opts[O_TRAYMIN] = true; s.kv.set("o_traymin", "1"); s.kv.set("tray_default_v2", "1"); save_kv(); }
     for (i, k) in ["theme", "sound", "size", "mascot"].iter().enumerate() { s.cfg[i] = s.kv.u32_or(k, s.cfg[i] as u32) as usize; }
     s.theme_mode = match s.kv.get("theme_mode") {
         Some(v) => v.parse::<usize>().unwrap_or(2).min(2),
