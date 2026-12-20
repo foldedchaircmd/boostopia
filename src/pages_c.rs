@@ -405,23 +405,139 @@ pub unsafe fn safety(dc: HDC, y0: i32) -> i32 {
 
 pub unsafe fn options(dc: HDC, y0: i32) -> i32 {
     let s = st();
-    let mut y = section(dc, y0, "Game sessions");
-    for (i, o) in OPTS.iter().enumerate() {
-        y = trow(dc, y, opt(i), o.2, o.3, Act::Opt(i));
+    let tabs = ["INTERFACE", "SOUND", "MOTION", "MASCOT", "BEHAVIOR", "CUSTOMIZE"];
+    chips(dc, CX, y0, 112, &tabs, s.settings_tab, Act::SettingsTab);
+    let mut y = y0 + 42;
+
+    match s.settings_tab.min(5) {
+        0 => {
+            y = section(dc, y, "Console layout");
+            card(dc, CX, y, CW, 112);
+            dt(dc, CX + 16, y + 12, CW - 180, 24, "Sharp by design.", PLUM, F_TITLE, 4);
+            para(dc, CX + 16, y + 42, CW - 190,
+                "Ink-black surfaces, paper-white typography, signal red for focus and applied states, and angular cuts used with restraint.",
+                MUTE, F_SMALL);
+            slant_panel(dc, CX + CW - 142, y + 13, 120, 86, 15, Some(BG), Some(BORDER_SUBTLE));
+            draw_mascot(dc, CX + CW - 126, y + 20, 72);
+            dt(dc, CX + CW - 146, y + 77, 126, 18, "LUNAR / LOCAL", HAT, F_TINY, 5);
+            y += 124;
+            y = trow(dc, y, cfg(3) == 1, "Show Boostopia mascot",
+                "Keep the supplied character artwork in the brand and Overview layout.", Act::Mascot);
+            y = section(dc, y, "Navigation and accessibility");
+            card(dc, CX, y, CW, 58);
+            dt(dc, CX + 14, y + 6, 300, 20, "Keyboard and controller focus", PLUM, F_BOLD, 4);
+            dt(dc, CX + 14, y + 29, CW - 28, 18,
+                "Visible focus is enabled for mouse, keyboard, and connected XInput navigation.", MUTE, F_TINY, 4);
+            dt(dc, CX + CW - 76, y + 15, 54, 24, "ON", OK, F_BOLD, 5);
+            y += 72;
+        }
+        1 => {
+            y = section(dc, y, "Interface sound");
+            card(dc, CX, y, CW, 106);
+            dt(dc, CX + 14, y + 9, CW - 28, 22, "Original synthesized interface feedback", PLUM, F_MID, 4);
+            para(dc, CX + 14, y + 37, CW - 28,
+                "Short transient sounds for navigation, drawer movement, selection and confirmation. No soundtrack or game audio is bundled.",
+                MUTE, F_SMALL);
+            y += 118;
+            y = section(dc, y, "Sound profile");
+            chips(dc, CX + 4, y, 110, &["Off", "Pop", "Click", "Chime"], cfg(1), Act::Sound);
+            y += 42;
+            y = section(dc, y, "Sound palette");
+            for (label, detail, tone) in [
+                ("Focus tick", "Directional movement", "SOFT"),
+                ("Phantom slash", "Major page changes", "SWEEP / IMPACT"),
+                ("Confirm", "Selection and apply actions", "THREE NOTE"),
+            ] {
+                card(dc, CX, y, CW, 42);
+                dt(dc, CX + 14, y + 2, 260, 19, label, PLUM, F_BOLD, 4);
+                dt(dc, CX + 14, y + 22, 420, 16, detail, MUTE, F_TINY, 4);
+                dt(dc, CX + CW - 180, y + 8, 162, 24, tone, HAT, F_TINY, 2 | 4);
+                y += 48;
+            }
+        }
+        2 => {
+            y = section(dc, y, "Motion profile");
+            card(dc, CX, y, CW, 76);
+            dt(dc, CX + 14, y + 8, CW - 28, 22, "Control the pace of the Redline interface.", PLUM, F_MID, 4);
+            para(dc, CX + 14, y + 36, CW - 28,
+                "Changes drawer travel, page entrances and Phantom graphic transitions immediately. Reduced motion takes precedence.",
+                MUTE, F_SMALL);
+            y += 88;
+            chips(dc, CX + 4, y, 126, &["Cinematic", "Balanced", "Snappy"],
+                s.motion_style.min(2), Act::MotionStyle);
+            y += 42;
+            y = trow(dc, y, s.reduced_motion, "Reduced motion",
+                "Disables nonessential movement and transition timing.", Act::ReducedMotion);
+            y = section(dc, y, "Active timing");
+            let ms = boostopia::core::presentation::transition_ms(s.motion_style, s.reduced_motion);
+            card(dc, CX, y, CW, 60);
+            dt(dc, CX + 14, y + 8, 220, 22, "PAGE TRANSITION", HAT, F_TINY, 4);
+            dt(dc, CX + 14, y + 29, 220, 22, &format!("{} ms", ms), PLUM, F_TITLE, 4);
+            dt(dc, CX + 260, y + 17, CW - 280, 24,
+                if s.reduced_motion { "Accessibility preference is active." }
+                else if s.motion_style == 0 { "Expressive movement / cinematic." }
+                else if s.motion_style == 2 { "Quick response / minimal travel." }
+                else { "Balanced movement / composed." },
+                MUTE, F_SMALL, 4);
+            y += 74;
+        }
+        3 => {
+            y = section(dc, y, "Mascot / personality");
+            card(dc, CX, y, CW, 138);
+            slant_panel(dc, CX + 14, y + 12, 118, 112, 16, Some(BG), Some(BORDER_SUBTLE));
+            draw_mascot(dc, CX + 28, y + 20, 88);
+            dt(dc, CX + 150, y + 12, CW - 170, 22,
+                &s.welcome_greeting, PLUM, F_TITLE, 4);
+            para(dc, CX + 150, y + 44, CW - 170, &s.welcome_detail, MUTE, F_SMALL);
+            dt(dc, CX + 150, y + 102, CW - 170, 18,
+                "LOCAL MESSAGE / NO NETWORK REQUEST", HAT, F_TINY, 4);
+            y += 150;
+            button(dc, CX + 4, y, 190, 34, "PREVIEW A GREETING", K::Fill, Act::GreetingNext);
+            y += 44;
+            y = trow(dc, y, cfg(3) == 1, "Show mascot artwork",
+                "The character appears in the Overview and its native profile surfaces.", Act::Mascot);
+            y = section(dc, y, "Launch presentation");
+            card(dc, CX, y, CW, 72);
+            dt(dc, CX + 14, y + 8, CW - 28, 20, "Paired launch messages", PLUM, F_BOLD, 4);
+            para(dc, CX + 14, y + 32, CW - 28,
+                "A greeting and supporting line are selected together at startup. Preview a new pair above without restarting Boostopia.",
+                MUTE, F_SMALL);
+            y += 84;
+        }
+        4 => {
+            y = section(dc, y, "Game-session behavior");
+            for (i, o) in OPTS.iter().enumerate() {
+                y = trow(dc, y, opt(i), o.2, o.3, Act::Opt(i));
+            }
+            y = section(dc, y + 6, "Start with Windows");
+            chips(dc, CX + 4, y, 150, &["Off", "Normal (no admin)", "Privileged"],
+                s.task_mode as usize, |i| Act::Startup(i as u8));
+            y += 38;
+            y += para(dc, CX + 4, y, CW - 8,
+                "Normal runs hidden in the tray as you. Privileged registers an elevated logon task (one admin prompt now) so automatic standby purge and Windows Search pausing work without prompts.",
+                MUTE, F_SMALL);
+            y += 10;
+        }
+        _ => {
+            y = section(dc, y, "Appearance / customization");
+            card(dc, CX, y, CW, 112);
+            dt(dc, CX + 14, y + 10, CW - 28, 24, "Make the interface yours.", PLUM, F_TITLE, 4);
+            para(dc, CX + 14, y + 43, CW - 28,
+                "Accent color, seasonal editions, typography, density, motion style and window sizing live in the dedicated Appearance workspace.",
+                MUTE, F_SMALL);
+            y += 124;
+            button(dc, CX + 4, y, 218, 36, "OPEN APPEARANCE", K::Fill, Act::Tab(10));
+            y += 52;
+            y = section(dc, y, "Local preferences");
+            dt(dc, CX + 4, y, CW - 8, 20,
+                &format!("Theme mode: {}   ·   Accent: {}",
+                    ["Light", "Dark", "Follow system"][s.theme_mode.min(2)],
+                    boostopia::core::theme::hex_rgb(design_tokens().accent)),
+                MUTE, F_SMALL, 4);
+            y += 28;
+        }
     }
-    y = section(dc, y + 6, "Start with Windows");
-    chips(
-        dc,
-        CX + 4,
-        y,
-        150,
-        &["Off", "Normal (no admin)", "Privileged"],
-        s.task_mode as usize,
-        |i| Act::Startup(i as u8),
-    );
-    y += 36;
-    y += para(dc, CX + 4, y, CW - 8, "Normal runs hidden in the tray as you. Privileged registers an elevated logon task (one admin prompt now) so automatic standby purge and Windows Search pausing work without prompts.", MUTE, F_SMALL);
-    y + 8
+    y
 }
 
 pub unsafe fn style(dc: HDC, y0: i32) -> i32 {
