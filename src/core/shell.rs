@@ -560,7 +560,7 @@ mod tests {
             assert_eq!(layout.diagonal_extra, 0, "{w}");
             assert_eq!(layout.content_x, gutter, "{w}");
             assert_eq!(layout.content_w, w - gutter * 2, "{w}: {}", layout.content_w);
-            assert_eq!(layout.nav_scroll_max(), 0);
+            assert_eq!(nav_scroll_max(layout, 0), 0);
         }
     }
 
