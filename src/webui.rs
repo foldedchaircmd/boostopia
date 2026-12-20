@@ -86,6 +86,17 @@ pub fn sync_games() {
     });
 }
 
+pub fn sync_status(message: &str) {
+    let script = format!("window.boostopiaNative&&window.boostopiaNative.receiveStatus({});", crate::json_string(message));
+    HOST.with(|slot| {
+        if let Some(host) = slot.borrow().as_ref() {
+            if let Err(e) = host.webview().execute_script(&script, |_| {}) {
+                crate::log(&format!("Could not send status to Redline UI: {e}"));
+            }
+        }
+    });
+}
+
 pub fn resize(hwnd: isize) {
     let mut rect = windows_sys::Win32::Foundation::RECT { left:0, top:0, right:0, bottom:0 };
     unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd, &mut rect); }
