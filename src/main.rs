@@ -1280,6 +1280,66 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
 }
 
 
+
+fn web_games_json() -> String {
+    use base64::Engine;
+    let games = st().games.clone();
+    let selected = st().sel_game.clone();
+    let mut rows = Vec::with_capacity(games.len());
+    for game in games {
+        let id = gamegrid::id_of(&game);
+        let custom = format!("{}\\artwork\\{:016x}.bmp", win::data_dir(), id);
+        let custom_ok = fs::metadata(&custom).map(|m| m.is_file() && m.len() > 0).unwrap_or(false);
+        let art_path = if custom_ok { Some(custom) } else {
+            let cached = st().steam_artwork_paths.get(&id).cloned();
+            match cached {
+                Some(path) if path.as_ref().map(|p| fs::metadata(p).map(|m| m.is_file() && m.len() > 0).unwrap_or(false)).unwrap_or(false) => path,
+                Some(_) => None,
+                None => {
+                    let resolved = boostopia::core::steamart::steam_appid(&game.source).and_then(|appid| {
+                        boostopia::core::steamart::resolve(&win::steam_library_roots(), appid)
+                            .map(|(path, _)| path.to_string_lossy().into_owned())
+                    });
+                    st().steam_artwork_paths.insert(id, resolved.clone());
+                    resolved
+                }
+            }
+        };
+        let cover = art_path.and_then(|path| {
+            let bytes = fs::read(&path).ok()?;
+            if bytes.is_empty() || bytes.len() > 12 * 1024 * 1024 { return None; }
+            let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+            let mime = match ext.as_str() { "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "webp" => "image/webp", "bmp" => "image/bmp", _ => return None };
+            Some(format!("data:{};base64,{}", mime, base64::engine::general_purpose::STANDARD.encode(bytes)))
+        }).unwrap_or_default();
+        let path = &game.path;
+        let is_selected = selected.as_deref() == Some(path.as_str());
+        rows.push(format!(
+            "{{\"id\":\"{:016x}\",\"name\":{},\"path\":{},\"source\":{},\"cover\":{},\"auto\":{},\"dumps\":{},\"highPerf\":{},\"aboveNormal\":{},\"lowerBackground\":{},\"selected\":{}}}",
+            id, json_string(&game.display()), json_string(path), json_string(&game.source), json_string(&cover),
+            game.auto, game.dumps, game.high_perf, game.above_normal, game.lower_bg, is_selected
+        ));
+    }
+    format!("{{\"games\":[{}],\"count\":{}}}", rows.join(","), rows.len())
+}
+
+fn json_string(value: &str) -> String {
+    let mut out = String::from("\"");
+    for c in value.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c < ' ' => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 /// Dispatch only explicitly supported actions from the trusted, bundled Redline UI.
 fn handle_web_action(action: &str) {
     if st().closing != 0 { return; }
