@@ -931,28 +931,59 @@ fn gamepad_function() -> Option<XInputGetState> {
 }
 
 fn move_focus(dx: i32, dy: i32) {
-    let hits = st().hits.clone();
-    if hits.is_empty() { return; }
+    let candidates = {
+        let s = st();
+        let l = s.layout;
+        let drawer = s.drawer;
+        let (drawer_x, drawer_w) = if drawer == 1 {
+            (20, if l.client_w < 780 { (l.client_w - 20).max(260) } else { 380.min(l.client_w - 40) })
+        } else if drawer == 2 {
+            let w = if l.client_w < 780 { (l.client_w - 20).max(260) } else { 380.min(l.client_w - 40) };
+            (l.client_w - w - 20, w)
+        } else { (0, l.client_w) };
+        s.hits.iter().enumerate().filter_map(|(index, hit)| {
+            let full_overlay = hit.0 <= 0 && hit.1 <= 0
+                && hit.2 >= l.client_w && hit.3 >= l.client_h;
+            let allowed = if drawer == 0 {
+                !full_overlay && !matches!(hit.4, Act::DrawerClose)
+            } else {
+                let cx = hit.0 + hit.2 / 2;
+                let cy = hit.1 + hit.3 / 2;
+                !full_overlay && cx >= drawer_x && cx < drawer_x + drawer_w
+                    && cy >= 12 && cy < l.client_h - 12
+            };
+            allowed.then_some((index, *hit))
+        }).collect::<Vec<_>>()
+    };
+    if candidates.is_empty() { return; }
     let current_point = st().focus_point.or_else(|| {
         let h = st().hot;
         (h >= 0).then(|| {
-            let r = hits.get(h as usize).copied().unwrap_or(hits[0]);
+            let r = candidates.iter().find(|(i, _)| *i == h as usize)
+                .map(|(_, r)| *r).unwrap_or(candidates[0].1);
             (r.0 + r.2 / 2, r.1 + r.3 / 2)
         })
     });
-    let current = current_point.and_then(|(x, y)| hits.iter().rposition(|r| x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3));
-    let (cx, cy) = current.map(|i| (hits[i].0 + hits[i].2 / 2, hits[i].1 + hits[i].3 / 2)).unwrap_or((hits[0].0 + hits[0].2 / 2, hits[0].1 + hits[0].3 / 2));
-    let candidate = hits.iter().enumerate().filter_map(|(i, r)| {
+    let current = current_point.and_then(|(x, y)| candidates.iter().position(|(_, r)|
+        x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3));
+    let (cx, cy) = current.map(|i| {
+        let r = candidates[i].1;
+        (r.0 + r.2 / 2, r.1 + r.3 / 2)
+    }).unwrap_or_else(|| {
+        let r = candidates[0].1;
+        (r.0 + r.2 / 2, r.1 + r.3 / 2)
+    });
+    let next = candidates.iter().enumerate().filter_map(|(i, (_, r))| {
         let (x, y) = (r.0 + r.2 / 2, r.1 + r.3 / 2);
         let (primary, cross) = if dx != 0 { ((x - cx) * dx, (y - cy).abs()) } else { ((y - cy) * dy, (x - cx).abs()) };
         if primary <= 3 || current == Some(i) { return None; }
         Some((i, primary.saturating_mul(4).saturating_add(cross)))
     }).min_by_key(|x| x.1);
-    let index = candidate.map(|x| x.0).or_else(|| current.map(|i| (i + 1) % hits.len())).unwrap_or(0);
-    let r = hits[index];
-    let s = st();
-    s.focus_point = Some((r.0 + r.2 / 2, r.1 + r.3 / 2));
-    s.hot = index as i32;
+    let position = next.map(|x| x.0).or_else(|| current.map(|i| (i + 1) % candidates.len())).unwrap_or(0);
+    let (hit_index, hit) = candidates[position];
+    let state = st();
+    state.focus_point = Some((hit.0 + hit.2 / 2, hit.1 + hit.3 / 2));
+    state.hot = hit_index as i32;
     redraw();
 }
 
