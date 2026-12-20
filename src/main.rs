@@ -1194,11 +1194,12 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 redraw();
             } else if st().closing == 0 {
                 on_tick();
+                webui::sync_games();
             }
             0
         }
         0x0312 => { if st().closing == 0 { mark_lag(); } 0 }
-        x if x == worker::WM_RES => { let r = Box::from_raw(lp as *mut Res); on_result(*r); 0 }
+        x if x == worker::WM_RES => { let r = Box::from_raw(lp as *mut Res); on_result(*r); webui::sync_games(); 0 }
         0x0200 => {
             let s = st();
             s.mx = ((lp & 0xFFFF) as i16 as i32) * 96 / s.dpi; s.my = (((lp >> 16) & 0xFFFF) as i16 as i32) * 96 / s.dpi;
@@ -1360,6 +1361,15 @@ fn handle_web_action(action: &str) {
         "Project Zomboid heap assistant" | "pz-heap-assistant" => dispatch(Act::PzFind),
         "close-browsers" => dispatch(Act::CloseBrowsers),
         "restore" => dispatch(Act::Restore),
+        "get-games" => webui::sync_games(),
+        _ if action.starts_with("launch:") => { if let Ok(id)=u64::from_str_radix(&action[7..],16) { dispatch(Act::LaunchGame(id)); } },
+        _ if action.starts_with("remove:") => { if let Ok(id)=u64::from_str_radix(&action[7..],16) { if let Some(i)=gamegrid::find_by_id(&st().games,id) { dispatch(Act::RemoveGame(i)); } } },
+        _ if action.starts_with("game-flag:") => {
+            let mut p=action[10..].split(':');
+            if let (Some(id),Some(flag))=(p.next().and_then(|v|u64::from_str_radix(v,16).ok()),p.next().and_then(|v|v.parse::<u8>().ok())) {
+                if let Some(i)=gamegrid::find_by_id(&st().games,id) { dispatch(Act::GameFlag(i,flag)); webui::sync_games(); }
+            }
+        },
         _ => log(&format!("Ignored unsupported Redline UI action: {}", action)),
     }
 }
@@ -1478,7 +1488,7 @@ fn main() {
         apply_caption();
         worker::spawn();
         post(Job::Init);
-        if let Err(e) = webui::initialize(hw) { log(&format!("Redline WebView2 unavailable; using native fallback UI: {}", e)); }
+        if let Err(e) = webui::initialize(hw, !tray_only) { log(&format!("Redline WebView2 unavailable; using native fallback UI: {}", e)); if !tray_only { ShowWindow(hw, SW_SHOW); } }
         let mut n: NOTIFYICONDATAW = mem::zeroed();
         n.cbSize = mem::size_of::<NOTIFYICONDATAW>() as u32; n.hWnd = hw; n.uID = 1; n.uFlags = 7; n.uCallbackMessage = WM_TRAY; n.hIcon = small;
         for (i, c) in "Boostopia".encode_utf16().enumerate() { n.szTip[i] = c; }
@@ -1489,7 +1499,7 @@ fn main() {
         s.pz_gb = s.pz_gb.min(parse::pz_heap_max_gb(s.ram_total).max(2));
         SetTimer(hw, 1, 2000, None);
         if let Some(p) = args.iter().position(|a| a == "--page") { if let Some(n) = args.get(p + 1).and_then(|v| v.parse::<usize>().ok()) { s.welcome = n == P_WELCOME; if n < shell::NAV_ITEMS.len() { show_page(n); } } }
-        ShowWindow(hw, if tray_only { SW_HIDE } else { SW_SHOW });
+        if tray_only { ShowWindow(hw, SW_HIDE); }
         let mut msg: MSG = mem::zeroed();
         while GetMessageW(&mut msg, 0, 0, 0) > 0 { TranslateMessage(&msg); DispatchMessageW(&msg); }
     }
