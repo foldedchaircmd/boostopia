@@ -6,9 +6,18 @@ thread_local! {
     static HOST: RefCell<Option<WebViewHost>> = const { RefCell::new(None) };
     static COM_READY: RefCell<bool> = const { RefCell::new(false) };
     static LAST_GAMES: RefCell<String> = const { RefCell::new(String::new()) };
+    static LOAD_STATE: RefCell<(bool, bool, isize, bool)> = const { RefCell::new((false, false, 0, false)) };
+}
+
+fn reveal_if_ready() {
+    let state = LOAD_STATE.with(|s| *s.borrow());
+    if state.0 && state.1 && state.3 {
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(state.2 as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW); }
+    }
 }
 
 pub fn initialize(hwnd: isize, show_when_ready: bool) -> Result<(), String> {
+    LOAD_STATE.with(|s| *s.borrow_mut() = (false, false, hwnd, show_when_ready));
     unsafe {
         let hr = windows_sys::Win32::System::Com::CoInitializeEx(
             std::ptr::null(),
@@ -29,7 +38,7 @@ pub fn initialize(hwnd: isize, show_when_ready: bool) -> Result<(), String> {
             Ok(host) => {
                 let web = host.webview();
                 if let Err(e) = web.set_virtual_host_name_to_folder_mapping(
-                    "appassets.boostopia", &web_dir, HostResourceAccessKind::Deny,
+                    "appassets.boostopia", &web_dir, HostResourceAccessKind::Allow,
                 ) { crate::log(&format!("WebView2 resource mapping failed: {e}")); if show_when_ready { unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW); } } return; }
                 let _ = web.settings().map(|s| {
                     let _ = s.set_dev_tools_enabled(false);
@@ -41,23 +50,39 @@ pub fn initialize(hwnd: isize, show_when_ready: bool) -> Result<(), String> {
                 );
                 match web.on_web_message_received(|args| {
                     if let Ok(action) = args.try_web_message_as_string() {
-                        crate::handle_web_action(&action);
+                        if action == "__boostopia_ui_ready__" {
+                            LOAD_STATE.with(|s| s.borrow_mut().1 = true);
+                            reveal_if_ready();
+                            crate::log("Redline UI signaled that initialization and first paint completed.");
+                        } else if let Some(detail) = action.strip_prefix("__boostopia_ui_error__:") {
+                            crate::log(&format!("Redline UI JavaScript error: {detail}"));
+                            unsafe { windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(0, crate::w(&format!("Boostopia's Redline interface failed to initialize:\n\n{detail}")).as_ptr(), crate::w("Boostopia UI error").as_ptr(), 0x10); }
+                        } else {
+                            crate::handle_web_action(&action);
+                        }
                     }
                 }) {
                     Ok(registration) => host.retain(registration),
                     Err(e) => crate::log(&format!("WebView2 message bridge failed: {e}")),
                 }
-                match web.on_navigation_completed(move |_| {
-                    if show_when_ready {
-                        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW); }
+                match web.on_navigation_completed(move |args| {
+                    if args.is_success() {
+                        LOAD_STATE.with(|s| s.borrow_mut().0 = true);
+                        reveal_if_ready();
+                    } else {
+                        crate::log("WebView2 navigation failed. Keeping the native window hidden instead of exposing the blank browser surface.");
+                        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(0, crate::w("Boostopia could not load its bundled Redline interface. The window was kept hidden to avoid showing a blank screen. Check the web folder and WebView2 Runtime.").as_ptr(), crate::w("Boostopia UI load failed").as_ptr(), 0x10); }
                     }
                 }) {
                     Ok(registration) => host.retain(registration),
-                    Err(e) => { crate::log(&format!("WebView2 navigation-ready event failed: {e}")); if show_when_ready { unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW); } } },
+                    Err(e) => { crate::log(&format!("WebView2 navigation-ready event failed: {e}")); unsafe { windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(0, crate::w(&format!("Could not monitor WebView2 navigation: {e}")).as_ptr(), crate::w("Boostopia UI error").as_ptr(), 0x10); } },
                 }
                 let navigation = web.navigate("https://appassets.boostopia/index.html");
                 HOST.with(|slot| *slot.borrow_mut() = Some(host));
-                if let Err(e) = navigation { crate::log(&format!("Could not navigate to the bundled Redline UI: {e}")); if show_when_ready { unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW); } } }
+                if let Err(e) = navigation {
+                    crate::log(&format!("Could not navigate to the bundled Redline UI: {e}"));
+                    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(0, crate::w(&format!("Could not open the bundled Redline UI: {e}")).as_ptr(), crate::w("Boostopia UI error").as_ptr(), 0x10); }
+                }
                 resize(hwnd);
                 crate::log("Redline HTML UI loaded in WebView2.");
             }
