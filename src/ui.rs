@@ -120,11 +120,10 @@ fn rw(width: i32) -> i32 {
 pub fn hot(x: i32, y: i32, wd: i32, ht: i32) -> bool {
     let s = st();
     let (x, wd) = if s.content_transform { (s.layout.map_content_x(x), s.layout.map_content_w(wd)) } else { (x, wd) };
-    s.mx >= x
-        && s.mx < x + wd
-        && s.my >= y
-        && s.my < y + ht
-        && s.clip.map(|c| s.my >= c.0 && s.my < c.1).unwrap_or(true)
+    let mouse_hit = s.mx >= x && s.mx < x + wd && s.my >= y && s.my < y + ht;
+    let focus_hit = s.focus_point.map(|(fx, fy)| fx >= x && fx < x + wd && fy >= y && fy < y + ht).unwrap_or(false);
+    let in_clip = s.clip.map(|c| (mouse_hit && s.my >= c.0 && s.my < c.1) || (focus_hit && s.focus_point.map(|p| p.1 >= c.0 && p.1 < c.1).unwrap_or(false))).unwrap_or(true);
+    (mouse_hit || focus_hit) && in_clip
 }
 pub fn hit(x: i32, y: i32, wd: i32, ht: i32, a: Act) {
     let s = st();
@@ -400,6 +399,7 @@ pub unsafe fn button(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, label: &str, k: 
         K::Ghost => (if h { HAIR_D } else { PLUM }, Some(HAIR), WHITE),
     };
     slant_panel(dc, x, y, wd, ht, cut, Some(fill), line);
+    if h { accent_strip(dc, x + 6, y + 2, 18, 2, 5, HAT_T); }
     dt(dc, x + 4, y, wd - 8, ht, label, tc, F_BOLD, 5);
     hit_slant(x, y, wd, ht, cut, a);
 }
@@ -786,7 +786,7 @@ pub unsafe fn draw_all(dc: HDC) {
         crescent(dc, 38, 38, 19, MOON, HAIR_D);
     }
     dt(dc, 70, 11, (sw - 82).max(120), 30, "BOOSTOPIA", WHITE, F_TITLE, 4);
-    dt(dc, 72, 42, (sw - 84).max(110), 16, "LUNAR PERFORMANCE", WHITE, F_TINY, 4);
+    dt(dc, 72, 42, (sw - 84).max(110), 16, &s.sidebar_tagline, WHITE, F_TINY, 4);
 
     // The content field begins beyond the widest part of the diagonal, never beneath it.
     fillr(dc, l.content_x, 0, l.client_w - l.content_x, HEAD, CARD);
@@ -868,6 +868,7 @@ pub unsafe fn draw_all(dc: HDC) {
                 rrect(dc, 7, row_y + 7, 3, row_h - 14, 2, Some(HAIR_D), None);
             } else if hovered {
                 rrect(dc, row_x, row_y, row_w, row_h, 7, Some(SURFACE_HOVER), None);
+                accent_strip(dc, row_x + 5, row_y + 5, 3, row_h - 10, 3, HAIR_D);
             }
             let icon_x = row_x + 12;
             let icon_y = row_y + 5;
@@ -923,6 +924,28 @@ pub unsafe fn draw_all(dc: HDC) {
     s.clip = None;
     RestoreDC(dc, saved);
 
+    // Fast, lightweight red/cream slash feedback. Page changes are immediate.
+    if s.nav_transition_started != 0 {
+        let elapsed = windows_sys::Win32::System::SystemInformation::GetTickCount64().saturating_sub(s.nav_transition_started);
+        let duration = boostopia::core::presentation::transition_ms(s.motion_style, s.reduced_motion);
+        if duration > 0 && elapsed < duration {
+            let p = elapsed as f32 / duration as f32;
+            let stripe_w = (l.content_w / 2).clamp(150, 360);
+            let travel = l.content_w + stripe_w * 2;
+            let direction = if s.nav_transition_to >= s.nav_transition_from { 1 } else { -1 };
+            let offset = (travel as f32 * p) as i32;
+            let x = if direction > 0 { l.content_x + l.content_w + stripe_w - offset } else { l.content_x - stripe_w + offset };
+            let top = l.content_y + 18;
+            let bottom = l.content_bottom - 18;
+            poly(dc, &[(x - 34, top), (x + stripe_w, top), (x + stripe_w - 72, bottom), (x - 106, bottom)], Some(HAIR_D), None);
+            poly(dc, &[(x + 16, top), (x + 34, top), (x - 38, bottom), (x - 56, bottom)], Some(HAT_T), None);
+            if p > 0.16 && p < 0.72 {
+                let label = shell::nav_item_for_page(s.nav_transition_to).map(|item| item.label).unwrap_or("OVERVIEW");
+                dt(dc, l.content_x + 18, l.content_y + 8, l.content_w - 36, 18, &format!("ACCESS // {}", label.to_uppercase()), WHITE, F_TINY, 4);
+            }
+        }
+    }
+
     let view = (l.content_bottom - l.content_y).max(1);
     if s.content_h > view {
         let thumb = (view * view / s.content_h).max(24);
@@ -960,9 +983,9 @@ pub unsafe fn draw_all(dc: HDC) {
     let state_w = (action_x - state_x - 12).max(40);
     if state_w >= 110 {
         rrect(dc, state_x, footer_y + (footer_h - 24) / 2, 10, 10, 5,
-            Some(if s.elevated { OK } else { MUTE }), None);
+            Some(if s.gamepad_connected || s.elevated { OK } else { MUTE }), None);
         dt(dc, state_x + 18, footer_y, state_w - 18, footer_h,
-            if s.elevated { "ADMINISTRATOR" } else { "LOCAL SESSION" }, MUTE, F_TINY, 4);
+            "A SELECT   B BACK   X BOOST   Y SETTINGS", MUTE, F_TINY, 4);
     }
 }
 
@@ -1020,14 +1043,20 @@ pub unsafe fn apply_size(_resize: bool) {
             DeleteObject(f);
         }
     }
+    let (body_face, heading_face, display_face) = match s.font_style {
+        1 => ("Bahnschrift", "Bahnschrift SemiBold", "Bahnschrift SemiCondensed"),
+        2 => ("Consolas", "Consolas", "Consolas"),
+        3 => ("Georgia", "Georgia", "Georgia"),
+        _ => ("Segoe UI", "Segoe UI Semibold", "Bahnschrift SemiCondensed"),
+    };
     s.fonts = [
-        font(metrics.font_body, 400, "Segoe UI"),
-        font(metrics.font_small, 400, "Segoe UI"),
-        font(metrics.font_body, 600, "Segoe UI"),
-        font(metrics.font_heading, 650, "Segoe UI Semibold"),
-        font(metrics.font_display, 650, "Bahnschrift SemiCondensed"),
-        font(17, 600, "Segoe UI Semibold"),
-        font(metrics.font_tiny, 400, "Segoe UI"),
+        font(metrics.font_body, 400, body_face),
+        font(metrics.font_small, 400, body_face),
+        font(metrics.font_body, 600, heading_face),
+        font(metrics.font_heading, 650, heading_face),
+        font(metrics.font_display, 650, display_face),
+        font(17, 600, heading_face),
+        font(metrics.font_tiny, 400, body_face),
     ];
     if s.brand_icon != 0 {
         DestroyIcon(s.brand_icon);
