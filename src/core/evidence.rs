@@ -26,6 +26,8 @@ pub struct SessionContext {
     /// Kept in memory for matching, but the full path is never exported.
     pub game_executable: String,
     pub game_source: String,
+    pub game_file_size_bytes: Option<u64>,
+    pub game_file_modified_unix: Option<i64>,
     pub run_fingerprint: String,
     pub os: String,
     pub cpu: String,
@@ -45,6 +47,8 @@ impl SessionContext {
         game_name: &str,
         game_executable: &str,
         game_source: &str,
+        game_file_size_bytes: Option<u64>,
+        game_file_modified_unix: Option<i64>,
         os: &str,
         cpu: &str,
         logical_cores: Option<u32>,
@@ -56,7 +60,7 @@ impl SessionContext {
         profile: SessionProfile,
     ) -> SessionContext {
         let fingerprint = run_fingerprint(
-            game_name, game_executable, game_source, os, cpu, logical_cores,
+            game_name, game_executable, game_source, game_file_size_bytes, game_file_modified_unix, os, cpu, logical_cores,
             ram_total_bytes, gpus, display, power_plan, game_volume, &profile,
         );
         let short_id = fingerprint.split_once(':').map(|(_, id)| id.chars().take(8).collect::<String>()).unwrap_or_else(|| "unknown".into());
@@ -67,6 +71,8 @@ impl SessionContext {
             game_name: game_name.to_string(),
             game_executable: game_executable.to_string(),
             game_source: game_source.to_string(),
+            game_file_size_bytes,
+            game_file_modified_unix,
             run_fingerprint: fingerprint,
             os: os.to_string(),
             cpu: cpu.to_string(),
@@ -88,6 +94,8 @@ pub fn run_fingerprint(
     game_name: &str,
     game_executable: &str,
     game_source: &str,
+    game_file_size_bytes: Option<u64>,
+    game_file_modified_unix: Option<i64>,
     os: &str,
     cpu: &str,
     logical_cores: Option<u32>,
@@ -104,6 +112,8 @@ pub fn run_fingerprint(
         normalize(game_name),
         normalize(game_executable),
         normalize(game_source),
+        game_file_size_bytes.map(|v| v.to_string()).unwrap_or_default(),
+        game_file_modified_unix.map(|v| v.to_string()).unwrap_or_default(),
         normalize(os),
         normalize(cpu),
         logical_cores.map(|v| v.to_string()).unwrap_or_default(),
@@ -207,7 +217,7 @@ pub fn to_json(
             "  \"format\":{},\n",
             "  \"schema_version\":{},\n",
             "  \"producer\":{{\"name\":\"Boostopia\",\"version\":{}}},\n",
-            "  \"session\":{{\"id\":{},\"started_unix\":{},\"ended_unix\":{},\"game\":{{\"name\":{},\"executable\":{},\"source\":{},\"volume\":{}}},\n",
+            "  \"session\":{{\"id\":{},\"started_unix\":{},\"ended_unix\":{},\"game\":{{\"name\":{},\"executable\":{},\"source\":{},\"file_size_bytes\":{},\"file_modified_unix\":{},\"volume\":{}}},\n",
             "    \"fingerprint\":{{\"algorithm\":{},\"value\":{}}},\n",
             "    \"hardware\":{{\"os\":{},\"cpu\":{},\"logical_cores\":{},\"ram_total_bytes\":{},\"gpus\":{},\"display\":{},\"power_plan\":{}}},\n",
             "    \"profile\":{{\"auto_boost\":{},\"high_performance_plan\":{},\"above_normal_priority\":{},\"lower_background_priority\":{},\"pause_windows_search\":{}}}}},\n",
@@ -222,6 +232,8 @@ pub fn to_json(
         ended_unix.map(|v| v.to_string()).unwrap_or_else(|| "null".into()),
         json_string(&context.game_name), json_string(basename(&context.game_executable)),
         json_string(&context.game_source),
+        json_u64(context.game_file_size_bytes),
+        context.game_file_modified_unix.map(|v| v.to_string()).unwrap_or_else(|| "null".into()),
         context.game_volume.map(|v| json_string(&v.to_string())).unwrap_or_else(|| "null".into()),
         json_string(FINGERPRINT_ALGORITHM), json_string(&context.run_fingerprint),
         json_string(&context.os), json_string(&context.cpu),
@@ -249,7 +261,7 @@ mod tests {
 
     fn context(profile: SessionProfile) -> SessionContext {
         SessionContext::new(
-            1_700_000_000, "Example Game", "C:\\Games\\Example\\game.exe", "steam:123",
+            1_700_000_000, "Example Game", "C:\\Games\\Example\\game.exe", "steam:123", Some(123456), Some(1_700_000_000),
             "Windows 11 build 26100", "Example CPU", Some(16), Some(32 * 1024 * 1024 * 1024),
             &["GPU B".into(), "GPU A".into()], Some("1920x1080 @ 144 Hz"),
             Some("Balanced"), Some('D'), profile,
@@ -263,7 +275,7 @@ mod tests {
         let forward = vec!["GPU B".to_string(), "GPU A".to_string()];
         let reverse = vec!["GPU A".to_string(), "GPU B".to_string()];
         let fingerprint = |gpus: &[String]| run_fingerprint(
-            "Example Game", "C:\\Games\\Example\\game.exe", "steam:123",
+            "Example Game", "C:\\Games\\Example\\game.exe", "steam:123", Some(123456), Some(1_700_000_000),
             "Windows 11 build 26100", "Example CPU", Some(16),
             Some(32 * 1024 * 1024 * 1024), gpus, Some("1920x1080 @ 144 Hz"),
             Some("Balanced"), Some('D'), &profile,
