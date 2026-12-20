@@ -62,7 +62,7 @@ pub struct Drive { pub letter: char, pub free: u64, pub total: u64, pub seek: Op
 #[derive(Clone, Debug, Default)]
 pub struct MemoryModule {
     pub locator: String, pub manufacturer: String, pub part_number: String,
-    pub capacity_bytes: u64, pub configured_mhz: Option<u32>, pub smbios_type: Option<u32>,
+    pub capacity_bytes: Option<u64>, pub configured_mhz: Option<u32>, pub smbios_type: Option<u32>,
     pub form_factor: Option<u32>, pub rank: Option<u32>,
 }
 #[derive(Clone, Debug, Default)]
@@ -75,7 +75,7 @@ pub struct SecurityFacts {
 }
 #[derive(Clone, Debug, Default)]
 pub struct PhysicalDisk {
-    pub health: String, pub operational: String, pub media_type: String, pub size_bytes: u64,
+    pub health: String, pub operational: String, pub media_type: String, pub size_bytes: Option<u64>,
 }
 #[derive(Clone, Debug, Default)]
 pub struct FirmwareFacts {
@@ -613,7 +613,7 @@ if ($null -ne $computer) {
         match f.first().copied().unwrap_or("") {
             "MEM" if f.len() >= 9 => memory.push(MemoryModule {
                 locator: f[1].to_string(), manufacturer: f[2].to_string(), part_number: f[3].to_string(),
-                capacity_bytes: f[4].parse().unwrap_or(0), configured_mhz: f[5].parse().ok().filter(|v| *v > 0),
+                capacity_bytes: f[4].parse().ok(), configured_mhz: f[5].parse().ok().filter(|v| *v > 0),
                 smbios_type: f[6].parse().ok().filter(|v| *v > 0), form_factor: f[7].parse().ok().filter(|v| *v > 0),
                 rank: f[8].parse().ok().filter(|v| *v > 0),
             }),
@@ -632,7 +632,7 @@ if ($null -ne $computer) {
             }
             "DISK" if f.len() >= 5 => disks.push(PhysicalDisk {
                 health: f[1].to_string(), operational: f[2].to_string(), media_type: f[3].to_string(),
-                size_bytes: f[4].parse().unwrap_or(0),
+                size_bytes: f[4].parse().ok(),
             }),
             "BIOS" if f.len() >= 4 => {
                 firmware.bios_vendor = f[1].to_string(); firmware.bios_version = f[2].to_string(); firmware.bios_date = f[3].to_string();
