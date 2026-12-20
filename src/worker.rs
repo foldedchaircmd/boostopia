@@ -558,7 +558,6 @@ function Clean-Field($v) {
 function Emit-Row($values) { [Console]::Out.WriteLine(($values -join '|')) }
 Get-CimInstance -ClassName Win32_PhysicalMemory | ForEach-Object {
   $speed = $_.ConfiguredClockSpeed
-  if (-not $speed -or $speed -eq 0) { $speed = $_.Speed }
   Emit-Row @('MEM', (Clean-Field $_.DeviceLocator), (Clean-Field $_.Manufacturer),
     (Clean-Field $_.PartNumber), (Clean-Field $_.Capacity), (Clean-Field $speed),
     (Clean-Field $_.SMBIOSMemoryType), (Clean-Field $_.FormFactor), (Clean-Field $_.Attributes))
