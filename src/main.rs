@@ -1472,7 +1472,12 @@ fn main() {
         worker::spawn();
         post(Job::Init);
         post(Job::ScanGames);
-        if let Err(e) = webui::initialize(hw, !tray_only) { log(&format!("Redline WebView2 unavailable; using native fallback UI: {}", e)); if !tray_only { ShowWindow(hw, SW_SHOW); } }
+        if let Err(e) = webui::initialize(hw, !tray_only) {
+            log(&format!("Redline WebView2 unavailable; keeping the window hidden to prevent the native UI flash: {}", e));
+            if !tray_only {
+                MessageBoxW(0, w(&format!("Boostopia's Redline interface could not start. The native window was kept hidden rather than showing the old UI.\n\n{}\n\nCheck the bundled web folder and Microsoft Edge WebView2 Runtime.", e)).as_ptr(), w("Boostopia UI startup failed").as_ptr(), 0x10);
+            }
+        }
         let mut n: NOTIFYICONDATAW = mem::zeroed();
         n.cbSize = mem::size_of::<NOTIFYICONDATAW>() as u32; n.hWnd = hw; n.uID = 1; n.uFlags = 7; n.uCallbackMessage = WM_TRAY; n.hIcon = small;
         for (i, c) in "Boostopia".encode_utf16().enumerate() { n.szTip[i] = c; }
