@@ -941,7 +941,7 @@ pub unsafe fn draw_all(dc: HDC) {
 
     // Low-cost halftone and angled plates: the graphic identity remains visible without
     // a continuously running particle layer or expensive per-frame compositing.
-    draw_halftone(dc, (l.client_w - 250).max(0), 96, 13, 7, 16, BORDER_SUBTLE);
+    draw_halftone(dc, (l.client_w - 210).max(0), 100, 9, 5, 18, BORDER_SUBTLE);
     poly(dc, &[
         (l.client_w - 160, 88), (l.client_w - 80, 88),
         (l.client_w - 160, 202), (l.client_w - 240, 202),
@@ -1003,12 +1003,17 @@ pub unsafe fn draw_all(dc: HDC) {
     // Full page masthead follows the HTML design. It is present on every destination.
     let pg = if s.welcome { P_WELCOME } else { s.page };
     let (index, description, group) = page_copy(pg);
-    let page_title = if s.welcome { "WELCOME, OPERATOR" }
-        else { shell::nav_item_for_page(s.page).map(|item| item.label).unwrap_or("OVERVIEW") };
+    let page_title = match pg {
+        0 => "OVERVIEW", 1 => "PROFILES", 2 => "BENCHMARKS",
+        3 => "MAINTENANCE", 4 => "TWEAKS", 5 => "STARTUP MANAGER",
+        6 => "CRASH CENTER", 7 => "HARDWARE", 8 => "JOURNAL & SAFETY",
+        9 => "SETTINGS", 10 => "APPEARANCE", _ => "WELCOME, OPERATOR",
+    };
     let head_x = l.content_x + 10;
-    dt(dc, head_x, 94, 230, 16, &format!("REDLINE / {}", index), HAT, F_NUM, 4);
+    dt(dc, head_x, 94, 78, 16, "REDLINE /", HAT, F_TINY, 4);
+    dt(dc, head_x + 82, 94, 150, 16, index, HAT, F_NUM, 4);
     dt(dc, head_x - 1, 112, (l.content_w - 300).max(260), 43,
-        &page_title.to_uppercase(), WHITE, F_TITLE, 4);
+        page_title, WHITE, F_TITLE, 4);
     dt(dc, head_x, 161, (l.content_w - 320).max(180), 25, description, MUTE, F_SMALL, 4);
     dt(dc, l.client_w - 286, 116, 250, 18, group, HAT, F_TINY, 2 | 4);
     dt(dc, l.client_w - 286, 140, 250, 18, "LOCAL SYSTEM / NATIVE RENDERER", MUTE, F_TINY, 2 | 4);
