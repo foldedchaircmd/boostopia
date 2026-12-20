@@ -1,6 +1,6 @@
 //! Versioned, local-first session evidence and reproducible run fingerprints.
 //!
-//! The fingerprint groups sessions with the same game, hardware and effective profile.
+//! The fingerprint groups sessions with the same game, hardware and recorded Boostopia configuration.
 //! It is an identifier, NOT a cryptographic signature or proof of integrity.
 
 use super::diag::{self, Finding, Sample};
@@ -312,7 +312,7 @@ mod tests {
     fn run_fingerprint_changes_when_profile_hardware_or_game_build_metadata_changes() {
         let baseline = context(SessionProfile::default());
         let mut changed_profile = SessionProfile::default();
-        changed_profile.above_normal_priority = true;
+        changed_profile.above_normal_priority_enabled = true;
         assert_ne!(baseline.run_fingerprint, context(changed_profile).run_fingerprint);
 
         let profile = SessionProfile::default();
@@ -380,6 +380,8 @@ mod tests {
         assert!(doc.contains("\"sample_count\":1"));
         assert!(doc.contains("\"file_size_bytes\":123456"));
         assert!(doc.contains("\"file_modified_unix\":1700000000"));
+        assert!(doc.contains("\"configured_profile\""));
+        assert!(!doc.contains("\"effective_profile\""));
         assert!(super::super::parse::json_balanced(&doc));
     }
 }
