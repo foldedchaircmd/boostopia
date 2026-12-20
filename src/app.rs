@@ -4,6 +4,7 @@ use crate::win::{Lists, Pdh};
 use crate::worker::{AcRecord, Ev, JView, SysInfo};
 use boostopia::core::autoclean::{AcState, Cfg};
 use boostopia::core::diag::{Finding, FrameStats, Ring, Sample};
+use boostopia::core::evidence::SessionContext;
 use boostopia::core::kv::Kv;
 use boostopia::core::profiles::Game;
 use boostopia::core::restore::RestoreHold;
@@ -105,7 +106,7 @@ pub struct St {
     // black box
     pub ring: Ring, pub pdh: Option<Pdh>, pub pdh_idle: Option<Pdh>, pub prev_gcpu: Option<(u64, u64)>, pub prev_io: Option<(u64, u64)>,
     pub mark_at: Option<(u64, i64)>, pub mark_next: bool, pub incident: Option<(Vec<Finding>, String)>, pub sess: Vec<Sample>, pub sess_stride: u64, pub sess_n: u64,
-    pub sess_path: String, pub sess_buf: String, pub top_other: Option<f32>, pub prev_cpu_map: HashMap<u32, u64>, pub prev_cpu_ms: u64,
+    pub sess_path: String, pub sess_buf: String, pub session_evidence: Option<SessionContext>, pub top_other: Option<f32>, pub prev_cpu_map: HashMap<u32, u64>, pub prev_cpu_ms: u64,
     pub frames: [Option<(FrameStats, String)>; 2], pub frame_err: String, pub sessions_txt: Vec<String>,
     // auto-clean
     pub ac: Cfg, pub acs: AcState, pub ac_hist: Vec<AcRecord>, pub ac_running: bool, pub excl: Vec<String>,
@@ -146,7 +147,7 @@ impl St {
             steam_artwork_paths: HashMap::new(), library_offset: 0, library_page_size: 4, heur: None, ignore: vec![], last_session: String::new(),
             boosted: false, gpid: 0, gcreated: 0, gpath: String::new(), gname: String::new(), started_ms: 0, started_unix: 0, restore_holds: vec![], boost_lines: vec![], browsers_open: false, warned: false, muted: 0, unknown_alive: 0, game_tree: vec![],
             ring: Ring::new(90), pdh: None, pdh_idle: None, prev_gcpu: None, prev_io: None, mark_at: None, mark_next: false, incident: None, sess: vec![], sess_stride: 1, sess_n: 0,
-            sess_path: String::new(), sess_buf: String::new(), top_other: None, prev_cpu_map: HashMap::new(), prev_cpu_ms: 0, frames: [None, None], frame_err: String::new(), sessions_txt: vec![],
+            sess_path: String::new(), sess_buf: String::new(), session_evidence: None, top_other: None, prev_cpu_map: HashMap::new(), prev_cpu_ms: 0, frames: [None, None], frame_err: String::new(), sessions_txt: vec![],
             ac: Cfg::default(), acs: AcState::default(), ac_hist: vec![], ac_running: false, excl: vec![],
             clean: vec![], clean_sel: vec!["utemp".into(), "dumps".into(), "thumbs".into()], clean_busy: false, clean_msg: String::new(),
             tw: vec![], jv: JView::default(), busy: 0, startup: vec![], startup_loaded: false, events: vec![], events_note: String::new(), events_loaded: false, sys: None, sys_loading: false,
