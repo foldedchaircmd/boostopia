@@ -154,7 +154,7 @@ pub fn sync_games() {
         if *last == payload { false } else { *last = payload.clone(); true }
     });
     if !changed { return; }
-    let script = format!("window.boostopiaNative&&window.boostopiaNative.receiveGames({});", payload);
+    let script = format!("window.boostopiaNative&&typeof window.boostopiaNative.receiveGames==='function'&&window.boostopiaNative.receiveGames({});", payload);
     HOST.with(|slot| {
         if let Some(host) = slot.borrow().as_ref() {
             if let Err(e) = host.webview().execute_script(&script, |_| {}) {
