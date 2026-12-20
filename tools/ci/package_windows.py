@@ -98,7 +98,7 @@ def main(exe, runtime_dir, out, label):
         f.write("clang: %s\nobjdump: %s\n--- pe headers ---\n%s\n" % (run(["clang", "--version"]).split("\n")[0], run(["x86_64-w64-mingw32-objdump", "--version"]).split("\n")[0], "\n".join(hdr)))
         f.write("\nVERIFICATION STATUS: cross-built on a GitHub-hosted Linux runner. Native Windows runtime: UNVERIFIED.\n")
     files = sorted(os.path.relpath(os.path.join(root, name), pkg) for root, _, names in os.walk(pkg) for name in names if os.path.relpath(os.path.join(root, name), pkg) != "SHA256SUMS.txt")
-    with open(os.path.join(pkg, "SHA256SUMS.txt"), "w") as f: f.writelines("%s  %s\\n" % (sha(os.path.join(pkg, x)), x) for x in files)
+    with open(os.path.join(pkg, "SHA256SUMS.txt"), "w") as f: f.writelines("%s  %s\n" % (sha(os.path.join(pkg, x)), x) for x in files)
     zp = pkg + ".zip"
     with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as z:
         for x in sorted(files + ["SHA256SUMS.txt"]): z.write(os.path.join(pkg, x), os.path.join(os.path.basename(pkg), x))
