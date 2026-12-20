@@ -68,6 +68,10 @@ def main(exe, runtime_dir, out, label):
     except PEError as e: sys.exit("ERROR: %s" % e)
     system, shipped, unresolved, = resolve(exe, runtime_dir, objdump)
     if unresolved: sys.exit("ERROR: non-system imports not found in the pinned runtime (extend SYSTEM list if they are Windows DLLs): %s" % ", ".join(unresolved))
+    webview_loader = os.environ.get("BOOSTOPIA_WEBVIEW2_LOADER_DLL")
+    if webview_loader:
+        if not os.path.isfile(webview_loader): sys.exit("ERROR: BOOSTOPIA_WEBVIEW2_LOADER_DLL does not exist: %s" % webview_loader)
+        shipped["WebView2Loader.dll"] = webview_loader
     lib = os.environ.get("BOOSTOPIA_LIBUNWIND_DLL")
     for n, p in shipped.items():
         if n.lower() == "libunwind.dll" and lib and sha(p) != sha(lib): sys.exit("ERROR: shipped libunwind.dll differs from BOOSTOPIA_LIBUNWIND_DLL used for linking")
