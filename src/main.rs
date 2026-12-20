@@ -1309,7 +1309,7 @@ fn set_launch_at_login(enabled: bool) {
     use boostopia::core::journal::RegVal;
     let path = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
     let exe = match std::env::current_exe() { Ok(p) => p.display().to_string(), Err(e) => { say(format!("Could not locate Boostopia executable: {}",e)); return; } };
-    let value = if enabled { RegVal::sz(&format!("\\"{}\\" --tray",exe)) } else { RegVal::Absent };
+    let value = if enabled { RegVal::sz(&format!("\"{}\" --tray",exe)) } else { RegVal::Absent };
     match reg_write(false,path,"Boostopia",&value) {
         Ok(()) => { set("launch_at_login",if enabled {"1"} else {"0"}); say(if enabled {"Boostopia will start with Windows, minimized to the tray."} else {"Boostopia was removed from Windows startup."}); }
         Err(e) => say(format!("Windows startup setting was not changed: {}",e)),
