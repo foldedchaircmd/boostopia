@@ -1,3 +1,45 @@
+# Current development handoff — 2026-12-20
+
+> This section is authoritative for the current evidence-foundation branch. Older V12.1 handoff notes below are historical and must not be treated as the current branch state.
+
+## Branch protection layout
+
+- `session2-provenance` remains untouched as the original baseline.
+- `stable-version` is an exact branch clone of `session2-provenance`.
+- `dev/evidence-foundation` is the isolated feature branch for V12.2 work.
+- `ui/redline-v74-exact-webview-merge` remains a separate preserved UI-integration branch; do not merge or rewrite it as part of this stage.
+- The GitHub integration available to this session can create branches but does not expose a safe rename/delete operation. Therefore the original `session2-provenance` ref is retained as an additional recovery point instead of being deleted.
+
+## V12.2 source changes currently on this branch
+
+- `src/core/reliability.rs`: unit-tested Kernel-Power Event 41 classification.
+- `src/core/evidence.rs`: stable FNV-1a 128-bit run fingerprint and versioned JSON evidence serialization.
+- `src/main.rs`: captures machine/game/profile context at session start; emits JSON next to a recorded session CSV and attaches context to marked incidents.
+- `src/worker.rs`: writes incident JSON and preserves evidence bundle retention; Event 41 now leaves ambiguous values unclassified.
+- `src/app.rs`: holds the active session evidence context.
+- `docs/BOOSTOPIA_EVIDENCE_FORMAT.md`: documents schema `org.boostopia.session-evidence` version 1.
+- `CHANGELOG.md` and `BOOSTOPIA_MASTER_PLAN.md`: record this stage and its validation gates.
+
+## Current validation status
+
+- Source edits are committed to `dev/evidence-foundation`.
+- Linux tests: pending for this branch.
+- Windows x64 cross-build/package: pending for this branch.
+- Native Windows smoke test: pending.
+- Do not call this stage complete until CI succeeds and the user verifies the packaged app.
+
+## Required next checks
+
+1. Run the branch CI: `cargo test --lib --locked --target x86_64-unknown-linux-gnu`, Windows target check, release build, PE inspection and package checksum tests.
+2. Confirm the JSON serializer emits structurally valid JSON and all tests pass.
+3. On Windows, record a game session with recording enabled and confirm the sessions folder contains matching CSV and JSON files.
+4. Mark a lag event and confirm the incidents folder contains CSV, TXT and JSON sidecars; check that the exported JSON omits the full executable path.
+5. Confirm session/incident rotation retains whole bundles (30 sessions, 60 incidents).
+6. Test Event 41 fixture outputs: bugcheck code, non-zero power-button timestamp, zero/zero ambiguity, and absent data.
+7. Ask for an independent review of the evidence schema/fingerprint design before beginning baseline comparison and experiment execution.
+
+---
+
 # Boostopia - next session (after V12.1.4.1 pipeline fixes)
 
 **State: V12.1.2-V12.1.4.1 are UNCOMPILED, UNTESTED, UNBUILT. The CI pipeline exists but has NEVER RUN.** Native Windows runtime: UNVERIFIED.
