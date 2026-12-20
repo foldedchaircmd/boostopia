@@ -1291,9 +1291,9 @@ fn web_games_json() -> String {
     let mut rows = Vec::with_capacity(games.len());
     for game in games {
         let id = gamegrid::id_of(&game);
-        let custom = format!("{}\\artwork\\{:016x}.bmp", win::data_dir(), id);
-        let custom_ok = fs::metadata(&custom).map(|m| m.is_file() && m.len() > 0).unwrap_or(false);
-        let art_path = if custom_ok { Some(custom) } else {
+        let custom = ["bmp", "png", "jpg", "jpeg"].iter().map(|ext| format!("{}\\artwork\\{:016x}.{}", win::data_dir(), id, ext))
+            .find(|path| fs::metadata(path).map(|m| m.is_file() && m.len() > 0).unwrap_or(false));
+        let art_path = if custom.is_some() { custom } else {
             let cached = st().steam_artwork_paths.get(&id).cloned();
             match cached {
                 Some(path) if path.as_ref().map(|p| fs::metadata(p).map(|m| m.is_file() && m.len() > 0).unwrap_or(false)).unwrap_or(false) => path,
