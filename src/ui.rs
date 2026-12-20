@@ -20,8 +20,8 @@ pub const MUTE: u32 = 0xFF00_0005;
 pub const LINE: u32 = 0xFF00_0006;
 pub const CARD: u32 = 0xFF00_0008;
 pub const WHITE: u32 = rgb(255, 255, 255);
-pub const HAT: u32 = rgb(222, 58, 58);
-pub const HAT_T: u32 = rgb(253, 231, 231);
+pub const HAT: u32 = rgb(239, 64, 59);
+pub const HAT_T: u32 = rgb(243, 240, 232);
 pub const AMBER: u32 = rgb(226, 150, 30);
 pub const OK: u32 = 0xFF00_000E;
 pub const ACCENT_TEXT: u32 = 0xFF00_0009;
@@ -71,17 +71,41 @@ pub fn refresh_theme() {
         2 => Mode::FollowSystem,
         _ => Mode::Light,
     };
-    let accent = match s.accent.min(6) {
-        0 => Accent::Discord,
-        1 => Accent::GitHub,
-        2 => Accent::Reddit,
-        3 => Accent::Monochrome,
-        4 => Accent::Ocean,
-        6 => Accent::Reisen,
-        _ => Accent::Custom,
+    let (accent, custom) = match s.accent.min(7) {
+        0 => (Accent::Discord, s.custom_accent),
+        1 => (Accent::GitHub, s.custom_accent),
+        2 => (Accent::Reddit, s.custom_accent),
+        3 => (Accent::Monochrome, s.custom_accent),
+        4 => (Accent::Ocean, s.custom_accent),
+        6 => (Accent::Reisen, s.custom_accent),
+        7 => (Accent::Seasonal, seasonal_accent(s.season_override)),
+        _ => (Accent::Custom, s.custom_accent),
     };
-    s.resolved_theme = theme::tokens(mode, accent, s.custom_accent, s.system_dark);
+    s.resolved_theme = theme::tokens(mode, accent, custom, s.system_dark);
 }
+/// Resolve seasonal editions from the local Windows calendar without network access.
+fn seasonal_accent(override_season: u8) -> u32 {
+    let season = if override_season != 0 {
+        override_season
+    } else {
+        let mut local: windows_sys::Win32::System::Time::SYSTEMTIME = unsafe { mem::zeroed() };
+        unsafe { windows_sys::Win32::System::Time::GetLocalTime(&mut local); }
+        match local.wMonth {
+            10 => 3,                         // Halloween edition
+            11 if (20..=30).contains(&local.wDay) => 4, // Harvest edition
+            12 if local.wDay <= 26 => 2,     // Christmas edition
+            _ => 1,                          // Redline base edition
+        }
+    };
+    let css = match season {
+        2 => "#315644",
+        3 => "#E17A35",
+        4 => "#C8793C",
+        _ => "#EF403B",
+    };
+    theme::parse_hex(css).unwrap_or(rgb(239, 64, 59))
+}
+
 pub fn design_tokens() -> theme::Tokens {
     st().resolved_theme
 }
@@ -461,26 +485,18 @@ pub unsafe fn poly(dc: HDC, pts: &[(i32, i32)], fill: Option<u32>, line: Option<
     RestoreDC(dc, saved);
 }
 
-/// Sharp panel with the top-right and bottom-left corners cut at 45 degrees.
+/// Persona-style clipped panel with the asymmetric corners used by Redline v7.4.
 pub unsafe fn slant_panel(dc: HDC, x: i32, y: i32, wd: i32, ht: i32, cut: i32, fill: Option<u32>, line: Option<u32>) {
-    // Retain panel hierarchy without clipped corners; the rounded profile is cleaner and less HUD-like.
-    let (x, wd) = (rx(x), rw(wd));
-    match fill {
-        Some(c) => {
-            SetDCBrushColor(dc, col(c, false));
-            SelectObject(dc, GetStockObject(DC_BRUSH));
-        }
-        None => { SelectObject(dc, GetStockObject(NULL_BRUSH)); }
-    }
-    match line {
-        Some(c) => {
-            SetDCPenColor(dc, col(c, false));
-            SelectObject(dc, GetStockObject(DC_PEN));
-        }
-        None => { SelectObject(dc, GetStockObject(NULL_PEN)); }
-    }
-    let diameter = d(cut.clamp(5, 10) * 2).max(8);
-    RoundRect(dc, d(x), d(y), d(x + wd), d(y + ht), diameter, diameter);
+    if wd <= 0 || ht <= 0 { return; }
+    let c = cut.clamp(0, (wd.min(ht) / 3).max(0));
+    poly(dc, &[
+        (x, y),
+        (x + wd - c, y),
+        (x + wd, y + c),
+        (x + wd, y + ht),
+        (x + c, y + ht),
+        (x, y + ht - c),
+    ], fill, line);
 }
 
 /// Diagonal accent strip (parallelogram) leaning right by `lean` pixels.
