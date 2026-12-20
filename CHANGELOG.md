@@ -5,7 +5,9 @@
 - Added versioned `org.boostopia.session-evidence` JSON exports (schema 1) alongside recorded session CSVs and marked incidents. Unavailable sample values stay JSON null. Full game executable paths are not included in the JSON export.
 - Session and incident retention now counts CSV/JSON/TXT files sharing a stem as one evidence bundle.
 - Added `docs/BOOSTOPIA_EVIDENCE_FORMAT.md` describing the interoperable format and privacy behavior.
-- **Validation pending:** run Linux tests and Windows x64 build on this development branch, then perform native Windows session/incident smoke tests. This entry does not claim runtime validation.
+- Added a read-only PC & Hardware inventory for firmware-reported DIMM facts, Secure Boot/TPM/VBS/Memory Integrity state, BIOS/system model and physical-disk health where Windows providers expose it. It does not infer memory channels or anti-cheat compatibility, and does not change system settings.
+- Inventory runs through the serialized worker using fixed local CIM/PowerShell queries; serials, disk unique IDs and temperatures are not collected.
+- **Validation:** earlier evidence-only commits passed 200 Linux library tests and a Windows x64 release build. The later PC & Hardware inventory source is still awaiting its own CI run and native Windows smoke test. The evidence export itself has not yet been exercised on a real Windows game session.
 
 # Changelog
 
