@@ -1348,8 +1348,8 @@ fn handle_web_action(action: &str) {
         "Boost Now" | "Boost Now preview" | "boost" => dispatch(Act::Boost),
         "Mark lag" | "Mark Lag preview" | "mark-lag" => dispatch(Act::MarkLag),
         "Scan game libraries" | "scan-games" => dispatch(Act::ScanGames),
-        "Add game executable" | "add-game" => dispatch(Act::AddGame),
-        "Pick a running game" | "pick-running-game" => dispatch(Act::PickRunning),
+        "Add game executable" | "add-game" => { dispatch(Act::AddGame); webui::sync_games(); },
+        "Pick a running game" | "pick-running-game" => { dispatch(Act::PickRunning); webui::sync_games(); },
         "Load startup inventory" | "load-startup" => dispatch(Act::StartupLoad),
         "Open Windows startup settings" | "startup-settings" => dispatch(Act::StartupSettings),
         "Load crash records" | "load-crashes" => dispatch(Act::EventsLoad),
@@ -1365,7 +1365,7 @@ fn handle_web_action(action: &str) {
         _ if action.starts_with("game-cover:") => { if let Ok(id)=u64::from_str_radix(&action[11..],16) { dispatch(Act::Artwork(id)); webui::sync_games(); } },
         _ if action.starts_with("game-folder:") => { if let Ok(id)=u64::from_str_radix(&action[12..],16) { if let Some(i)=gamegrid::find_by_id(&st().games,id) { dispatch(Act::OpenGameFolder(i)); } } },
         _ if action.starts_with("launch:") => { if let Ok(id)=u64::from_str_radix(&action[7..],16) { dispatch(Act::LaunchGame(id)); } },
-        _ if action.starts_with("remove:") => { if let Ok(id)=u64::from_str_radix(&action[7..],16) { if let Some(i)=gamegrid::find_by_id(&st().games,id) { dispatch(Act::RemoveGame(i)); } } },
+        _ if action.starts_with("remove:") => { if let Ok(id)=u64::from_str_radix(&action[7..],16) { if let Some(i)=gamegrid::find_by_id(&st().games,id) { dispatch(Act::RemoveGame(i)); webui::sync_games(); } } },
         _ if action.starts_with("game-flag:") => {
             let mut p=action[10..].split(':');
             if let (Some(id),Some(flag))=(p.next().and_then(|v|u64::from_str_radix(v,16).ok()),p.next().and_then(|v|v.parse::<u8>().ok())) {
