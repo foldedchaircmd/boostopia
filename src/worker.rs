@@ -6,7 +6,7 @@ use boostopia::core::autoclean::{self, Plan, Standby, TrimCtx};
 use boostopia::core::cleanup;
 use boostopia::core::diag::{self, Sample};
 use boostopia::core::journal::*;
-use boostopia::core::inventory::{parse_cim_output, FirmwareFacts, MemoryModule, PhysicalDisk, SecurityFacts};
+use boostopia::core::inventory::{parse_cim_output, PlatformInventory, FirmwareFacts, MemoryModule, PhysicalDisk, SecurityFacts};
 use boostopia::core::parse::{self, csv, csv_row};
 use std::fs;
 use std::io::Write;
@@ -530,7 +530,7 @@ fn events(sessions: &[(i64, i64, String)]) -> (Vec<Ev>, String) {
 }
 
 // ---------------- read-only firmware / memory / security inventory ----------------
-fn platform_inventory() -> (Vec<MemoryModule>, SecurityFacts, Vec<PhysicalDisk>, FirmwareFacts) {
+fn platform_inventory() -> PlatformInventory {
     // PowerShell/CIM runs on the serialized worker, never the window thread. Individual
     // provider failures leave their fields unknown; we do not substitute zero/healthy.
     let script = r#"
@@ -546,17 +546,17 @@ Get-CimInstance -ClassName Win32_PhysicalMemory | ForEach-Object {
     (Clean-Field $_.PartNumber), (Clean-Field $_.Capacity), (Clean-Field $speed),
     (Clean-Field $_.SMBIOSMemoryType), (Clean-Field $_.FormFactor), (Clean-Field $_.Attributes))
 }
-$g = Get-CimInstance -Namespace 'root\\Microsoft\\Windows\\DeviceGuard' -ClassName Win32_DeviceGuard
+$g = Get-CimInstance -Namespace 'root\Microsoft\Windows\DeviceGuard' -ClassName Win32_DeviceGuard
 if ($null -ne $g) {
   $configured = [string]::Join(',', @($g.SecurityServicesConfigured))
   $running = [string]::Join(',', @($g.SecurityServicesRunning))
   Emit-Row @('GUARD', (Clean-Field $g.VirtualizationBasedSecurityStatus), $configured, $running)
 }
 try {
-  $secure = Get-ItemPropertyValue -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\State' -Name UEFISecureBootEnabled -ErrorAction Stop
+  $secure = Get-ItemPropertyValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State' -Name UEFISecureBootEnabled -ErrorAction Stop
   Emit-Row @('SECUREBOOT', (Clean-Field $secure))
 } catch {}
-$tpm = Get-CimInstance -Namespace 'root\\cimv2\\security\\microsofttpm' -ClassName Win32_Tpm
+$tpm = Get-CimInstance -Namespace 'root\cimv2\security\microsofttpm' -ClassName Win32_Tpm
 if ($null -ne $tpm) {
   Emit-Row @('TPM', '1', (Clean-Field $tpm.IsEnabled_InitialValue),
     (Clean-Field $tpm.IsActivated_InitialValue), (Clean-Field $tpm.SpecVersion),
@@ -581,7 +581,7 @@ if ($null -ne $computer) {
     let (code, output) = run("powershell.exe", &["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script]);
     if code != 0 {
         log(&format!("read-only platform inventory unavailable (PowerShell exit {}): {}", code, output.trim().chars().take(180).collect::<String>()));
-        return (vec![], SecurityFacts::default(), vec![], FirmwareFacts::default());
+        return PlatformInventory::default();
     }
     parse_cim_output(&output)
 }
