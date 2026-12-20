@@ -563,17 +563,17 @@ Get-CimInstance -ClassName Win32_PhysicalMemory | ForEach-Object {
     (Clean-Field $_.PartNumber), (Clean-Field $_.Capacity), (Clean-Field $speed),
     (Clean-Field $_.SMBIOSMemoryType), (Clean-Field $_.FormFactor), (Clean-Field $_.Attributes))
 }
-$g = Get-CimInstance -Namespace 'rootMicrosoftWindowsDeviceGuard' -ClassName Win32_DeviceGuard
+$g = Get-CimInstance -Namespace 'root\\Microsoft\\Windows\\DeviceGuard' -ClassName Win32_DeviceGuard
 if ($null -ne $g) {
   $configured = [string]::Join(',', @($g.SecurityServicesConfigured))
   $running = [string]::Join(',', @($g.SecurityServicesRunning))
   Emit-Row @('GUARD', (Clean-Field $g.VirtualizationBasedSecurityStatus), $configured, $running)
 }
 try {
-  $secure = Get-ItemPropertyValue -Path 'HKLM:SYSTEMCurrentControlSetControlSecureBootState' -Name UEFISecureBootEnabled -ErrorAction Stop
+  $secure = Get-ItemPropertyValue -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\State' -Name UEFISecureBootEnabled -ErrorAction Stop
   Emit-Row @('SECUREBOOT', (Clean-Field $secure))
 } catch {}
-$tpm = Get-CimInstance -Namespace 'rootcimv2securitymicrosofttpm' -ClassName Win32_Tpm
+$tpm = Get-CimInstance -Namespace 'root\\cimv2\\security\\microsofttpm' -ClassName Win32_Tpm
 if ($null -ne $tpm) {
   Emit-Row @('TPM', '1', (Clean-Field $tpm.IsEnabled_InitialValue),
     (Clean-Field $tpm.IsActivated_InitialValue), (Clean-Field $tpm.SpecVersion),
