@@ -54,7 +54,7 @@ pub enum Act {
     SysLoad, OpenCheck(usize),
     RestorePoint, OpenRestore, OpenLog, Export, SelfTest, RunAsAdmin, Startup(u8),
     Opt(usize), Theme(usize), ThemeMode(usize), Accent(usize), CustomAccent, Sound(usize), Size(usize), Density(usize), ReducedMotion, Mascot, Welcome, WelcomeDone,
-    Back, FontStyle(usize), MotionStyle(usize),
+    Back, FontStyle(usize), MotionStyle(usize), Utilities, QuickAccess, ActivateFocused,
 }
 
 #[derive(Clone, Copy)]
@@ -163,5 +163,43 @@ impl St {
         }
     }
 }
+
+/// Context-sensitive footer action, shared by the dock button and controller X.
+pub fn page_x_action(page: usize, boosted: bool, welcome: bool) -> (&'static str, Act) {
+    if welcome { return ("DONE", Act::WelcomeDone); }
+    match page {
+        0 => if boosted { ("RESTORE", Act::Restore) } else { ("BOOST NOW", Act::Boost) },
+        1 => ("ADD GAME", Act::AddGame),
+        2 => ("MARK LAG", Act::MarkLag),
+        3 => ("SCAN SIZES", Act::CleanScan),
+        4 => ("APPLY", Act::ApplyRec),
+        5 => ("LOAD", Act::StartupLoad),
+        6 => ("SCAN CRASHES", Act::EventsLoad),
+        7 => ("REFRESH", Act::SysLoad),
+        8 => ("UNDO", Act::UndoAll),
+        9 => ("SELF-TEST", Act::SelfTest),
+        10 => ("EDIT ACCENT", Act::CustomAccent),
+        _ => ("UTILITIES", Act::Utilities),
+    }
+}
+
+/// Context-sensitive Y action, shared by the dock hints and controller Y.
+pub fn page_y_action(page: usize) -> (&'static str, Act) {
+    match page {
+        0 => ("UTILITIES", Act::Utilities),
+        1 => ("SCAN", Act::ScanGames),
+        2 => ("EXPORT", Act::Export),
+        3 => ("LOGS", Act::OpenLog),
+        4 => ("UNDO", Act::UndoAll),
+        5 => ("WINDOWS", Act::StartupSettings),
+        6 => ("DUMPS", Act::OpenDumps),
+        7 => ("SELF-TEST", Act::SelfTest),
+        8 => ("DATA", Act::OpenLog),
+        9 => ("ADMIN", Act::RunAsAdmin),
+        10 => ("FOLLOW SYSTEM", Act::ThemeMode(2)),
+        _ => ("UTILITIES", Act::Utilities),
+    }
+}
+
 pub fn opt(i: usize) -> bool { st().opts[i] }
 pub fn cfg(i: usize) -> usize { st().cfg[i] }

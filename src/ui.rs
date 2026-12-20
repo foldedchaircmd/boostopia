@@ -120,10 +120,8 @@ fn rw(width: i32) -> i32 {
 pub fn hot(x: i32, y: i32, wd: i32, ht: i32) -> bool {
     let s = st();
     let (x, wd) = if s.content_transform { (s.layout.map_content_x(x), s.layout.map_content_w(wd)) } else { (x, wd) };
-    let mouse_hit = s.mx >= x && s.mx < x + wd && s.my >= y && s.my < y + ht;
-    let focus_hit = s.focus_point.map(|(fx, fy)| fx >= x && fx < x + wd && fy >= y && fy < y + ht).unwrap_or(false);
-    let in_clip = s.clip.map(|c| (mouse_hit && s.my >= c.0 && s.my < c.1) || (focus_hit && s.focus_point.map(|p| p.1 >= c.0 && p.1 < c.1).unwrap_or(false))).unwrap_or(true);
-    (mouse_hit || focus_hit) && in_clip
+    s.mx >= x && s.mx < x + wd && s.my >= y && s.my < y + ht
+        && s.clip.map(|c| s.my >= c.0 && s.my < c.1).unwrap_or(true)
 }
 pub fn hit(x: i32, y: i32, wd: i32, ht: i32, a: Act) {
     let s = st();
@@ -775,22 +773,35 @@ pub unsafe fn draw_all(dc: HDC) {
     let l = s.layout;
     fillr(dc, 0, 0, l.client_w, l.client_h, BG);
 
-    // Fourth wireframe translation: a broad left navigation wedge with a crisp open workspace.
-    let sw = l.sidebar_w;
-    let wedge_bottom = sw + l.diagonal_extra;
-    poly(dc, &[(0, 0), (sw, 0), (wedge_bottom, l.footer_y), (0, l.footer_y)], Some(SURFACE_ALT), None);
-    poly(dc, &[(0, 0), (sw, 0), (sw - 18, 76), (0, 76)], Some(HAIR_D), None);
+    // Redline native top bar: compact brand, five primary destinations and two utility menus.
+    fillr(dc, 0, 0, l.client_w, HEADER_H, CARD);
+    fillr(dc, 0, HEADER_H - 1, l.client_w, 1, BORDER_SUBTLE);
     if s.brand_icon != 0 {
-        DrawIconEx(dc, d(13), d(13), s.brand_icon, d(48), d(48), 0, 0, 3);
+        DrawIconEx(dc, d(14), d(8), s.brand_icon, d(38), d(38), 0, 0, 3);
     } else {
-        crescent(dc, 38, 38, 19, MOON, HAIR_D);
+        crescent(dc, 33, 27, 16, MOON, CARD);
     }
-    dt(dc, 70, 11, (sw - 82).max(120), 30, "BOOSTOPIA", WHITE, F_TITLE, 4);
-    dt(dc, 72, 42, (sw - 84).max(110), 16, &s.sidebar_tagline, WHITE, F_TINY, 4);
+    dt(dc, 61, 6, 210, 27, "BOOSTOPIA", WHITE, F_TITLE, 4);
+    dt(dc, 63, 32, 190, 14, &s.sidebar_tagline, MUTE, F_TINY, 4);
+    dt(dc, l.client_w - 410, 16, 170, 20, "LOCAL / PRIVATE", MUTE, F_TINY, 2 | 4);
 
-    // The content field begins beyond the widest part of the diagonal, never beneath it.
-    fillr(dc, l.content_x, 0, l.client_w - l.content_x, HEAD, CARD);
-    fillr(dc, l.content_x, HEAD - 1, l.client_w - l.content_x, 1, BORDER_SUBTLE);
+    let utility_w = 94;
+    let quick_w = 112;
+    button(dc, l.client_w - 226, 10, utility_w, 34, "UTILITIES", K::Soft, Act::Utilities);
+    button(dc, l.client_w - 122, 10, quick_w, 34, "QUICK ACCESS", K::Soft, Act::QuickAccess);
+
+    let tabs = [("OVERVIEW", 0usize), ("PROFILES", 1), ("TWEAKS", 4), ("BENCHMARKS", 2), ("SETTINGS", 9)];
+    let nav_x = 14;
+    let nav_y = 55;
+    let nav_gap = 6;
+    let nav_w = ((l.client_w - nav_x * 2 - nav_gap * 4) / 5).max(48);
+    for (index, (label, page)) in tabs.iter().enumerate() {
+        let x = nav_x + index as i32 * (nav_w + nav_gap);
+        let active = !s.welcome && s.page == *page;
+        button(dc, x, nav_y, nav_w, 32, label,
+            if active { K::Fill } else { K::Soft }, Act::Tab(*page));
+    }
+
     let page_title = if s.welcome {
         "Welcome to Boostopia"
     } else {
@@ -804,93 +815,23 @@ pub unsafe fn draw_all(dc: HDC) {
         format!("LIVE SESSION  ·  {}  ·  CPU {}  ·  RAM {}", s.gname, s.cpu_txt(), s.ram_txt())
     } else {
         match s.page {
-            0 => "System overview and optimization status".to_string(),
-            1 => "Your installed games and per-game optimization profiles".to_string(),
-            2 => "Live performance telemetry and session markers".to_string(),
-            3 => "Review cleanup operations and their impact".to_string(),
-            4 => "Review available system tweaks and safeguards".to_string(),
+            0 => "Your gaming system at a glance".to_string(),
+            1 => "Installed games and per-game profiles".to_string(),
+            2 => "Session telemetry and performance comparisons".to_string(),
+            3 => "Maintenance and cleanup tools".to_string(),
+            4 => "Reversible, journaled performance tweaks".to_string(),
             5 => "Manage applications that start with Windows".to_string(),
-            6 => "Crash evidence and diagnostic findings".to_string(),
-            7 => "Hardware inventory and system information".to_string(),
-            8 => "A record of changes and restoration history".to_string(),
+            6 => "Crash records and diagnostic evidence".to_string(),
+            7 => "Hardware and Windows information".to_string(),
+            8 => "Change history and restoration".to_string(),
             9 => "Application behavior and safety preferences".to_string(),
-            10 => "Themes, density and visual preferences".to_string(),
-            _ => "Set up your local gaming optimization workspace".to_string(),
+            10 => "Accent, typography and appearance".to_string(),
+            _ => "Set up your local gaming workspace".to_string(),
         }
     };
-    let title_x = l.content_x;
-    let subtitle_w = if s.boosted {
-        l.client_w - title_x - 430
-    } else {
-        l.client_w - title_x - 190
-    };
-    dt(dc, title_x, 6, 460, 27, &page_title.to_uppercase(), PLUM, F_TITLE, 4);
-    dt(dc, title_x, 32, subtitle_w.max(100), 17, &subtitle, MUTE, F_SMALL, 4);
+    dt(dc, l.content_x + 4, 99, (l.content_w - 8).max(1), 22, &page_title.to_uppercase(), PLUM, F_MID, 4);
+    dt(dc, l.content_x + 4, 121, (l.content_w - 8).max(1), 17, &subtitle, MUTE, F_SMALL, 4);
 
-    if s.boosted {
-        let mut right = l.client_w - 12;
-        button(dc, right - 126, 10, 114, 36, "Restore", K::Hat, Act::Restore);
-        right -= 134;
-        if s.browsers_open && opt(O_CLOSEB) {
-            button(dc, right - 132, 10, 124, 36, "Close browsers", K::Soft, Act::CloseBrowsers);
-            right -= 142;
-        }
-        button(dc, right - 94, 10, 86, 36, "Mark lag", K::Ghost, Act::MarkLag);
-    } else {
-        button(dc, l.client_w - 146, 10, 132, 36, "Boost now", K::Fill, Act::Boost);
-    }
-
-    // Labeled navigation follows the broad, editorial side-panel layout.
-    let nav_max = shell::nav_scroll_max(l, 0);
-    s.nav_scroll = s.nav_scroll.clamp(0, nav_max);
-    let nav_saved = SaveDC(dc);
-    if nav_saved == 0 { return; }
-    IntersectClipRect(dc, d(0), d(l.nav_top), d(l.sidebar_w), d(l.nav_bottom));
-    s.clip = Some((l.nav_top, l.nav_bottom));
-    let mut y = l.nav_top - s.nav_scroll;
-    let mut group_index = 0u8;
-    for group in shell::NavGroup::ORDER {
-        let row_w = (l.sidebar_w - 40).min(300).max(150);
-        if group_index > 0 {
-            y += shell::NAV_GAP_H;
-            fillr(dc, 14, y, row_w, 1, BORDER_SUBTLE);
-        }
-        dt(dc, 22, y, row_w - 16, shell::NAV_GROUP_H, group.label(), MUTE, F_TINY, 4);
-        y += shell::NAV_GROUP_H;
-        for item in shell::NAV_ITEMS.iter().filter(|item| item.group == group) {
-            let row_x = 14;
-            let row_y = y + 1;
-            let row_h = shell::NAV_ITEM_H - 3;
-            let active = s.page == item.page_id && !s.welcome;
-            let hovered = hot(row_x, row_y, row_w, row_h);
-            if active {
-                rrect(dc, row_x, row_y, row_w, row_h, 7, Some(HAIR_T), Some(BORDER_FOCUS));
-                rrect(dc, 7, row_y + 7, 3, row_h - 14, 2, Some(HAIR_D), None);
-            } else if hovered {
-                rrect(dc, row_x, row_y, row_w, row_h, 7, Some(SURFACE_HOVER), None);
-                accent_strip(dc, row_x + 5, row_y + 5, 3, row_h - 10, 3, HAIR_D);
-            }
-            let icon_x = row_x + 12;
-            let icon_y = row_y + 5;
-            let icon_color = if active { HAIR_D } else { MUTE };
-            draw_nav_icon(dc, item.page_id, icon_x, icon_y, icon_color);
-            dt(dc, row_x + 48, row_y, row_w - 58, row_h, item.label,
-                if active { PLUM } else { MUTE }, F_SMALL, 4);
-            hit(row_x, row_y, row_w, row_h, Act::Tab(item.page_id));
-            y += shell::NAV_ITEM_H;
-        }
-        group_index = group_index.saturating_add(1);
-    }
-    s.clip = None;
-    RestoreDC(dc, nav_saved);
-    if nav_max > 0 {
-        let track = (l.nav_bottom - l.nav_top).max(1);
-        let thumb = (track * track / (track + nav_max)).max(24);
-        let top = l.nav_top + s.nav_scroll * (track - thumb).max(0) / nav_max;
-        let nav_scrollbar_x = 14 + (l.sidebar_w - 40).min(300).max(150) + 8;
-        fillr(dc, nav_scrollbar_x, l.nav_top, 2, track, BORDER_SUBTLE);
-        fillr(dc, nav_scrollbar_x, top, 2, thumb, HAIR_D);
-    }
     // Existing pages still render through the same owner-drawn dispatch and hit-test path.
     let saved = SaveDC(dc);
     if saved == 0 { return; }
@@ -955,38 +896,44 @@ pub unsafe fn draw_all(dc: HDC) {
         fillr(dc, bar_x, l.content_y + s.scroll[pg] * (view - thumb) / max_scroll.max(1), 3, thumb, HAIR_D);
     }
 
-    // Full-width footer shelf echoes the angled action strip in the chosen wireframe.
+    // Compact controller dock mirrors the prototype's live status and contextual actions.
     fillr(dc, 0, l.footer_y, l.client_w, l.client_h - l.footer_y, BG);
     fillr(dc, 0, l.footer_y, l.client_w, 1, BORDER_SUBTLE);
-    let footer_h = (l.client_h - l.footer_y - 14).max(40);
-    let footer_y = l.footer_y + 7;
-    let tile_w = if l.client_w < 960 { 112 } else { 142 };
-    let tile_gap = 8;
-    for (i, (label, page)) in [("OVERVIEW", 0usize), ("GAME LIBRARY", 1usize), ("LIVE SESSION", 2usize)].iter().enumerate() {
-        let x = 18 + i as i32 * (tile_w + tile_gap);
-        let active = !s.welcome && s.page == *page;
-        poly(dc, &[(x + 12, footer_y), (x + tile_w, footer_y),
-            (x + tile_w - 12, footer_y + footer_h), (x, footer_y + footer_h)],
-            Some(if active { HAIR_T } else { SURFACE_ALT }), None);
-        draw_nav_icon(dc, *page, x + 14, footer_y + (footer_h - 24) / 2, if active { HAIR_D } else { MUTE });
-        dt(dc, x + 46, footer_y, tile_w - 52, footer_h, label,
-            if active { PLUM } else { MUTE }, F_TINY, 4);
-        hit(x, footer_y, tile_w, footer_h, Act::Tab(*page));
+    let dock_y = l.footer_y + 7;
+    let dock_h = (l.client_h - l.footer_y - 14).max(42);
+    let (x_label, x_action) = page_x_action(s.page, s.boosted, s.welcome);
+    let (y_label, y_action) = page_y_action(s.page);
+    let state_w = if l.client_w < 900 { 132 } else { 178 };
+    rrect(dc, 16, dock_y + 7, state_w, dock_h - 14, 7, Some(SURFACE_ALT), Some(BORDER_SUBTLE));
+    rrect(dc, 27, dock_y + 15, 9, 9, 5, Some(if s.boosted { OK } else { HAIR_D }), None);
+    dt(dc, 44, dock_y + 5, state_w - 54, 18,
+        if s.boosted { "LIVE SESSION" } else { "READY / IDLE" }, PLUM, F_SMALL, 4);
+    dt(dc, 44, dock_y + 23, state_w - 54, 16,
+        "LOCAL / NO UPLOAD", MUTE, F_TINY, 4);
+
+    let action_w = if l.client_w < 900 { 132 } else { 166 };
+    let action_x = l.client_w - action_w - 16;
+    let hint_area_x = 16 + state_w + 18;
+    let hint_area_w = (action_x - hint_area_x - 12).max(20);
+    let hint_step = (hint_area_w / 4).max(1);
+    let hints = [
+        ("A", "SELECT", Act::ActivateFocused),
+        ("B", "BACK", Act::Back),
+        ("X", x_label, x_action),
+        ("Y", y_label, y_action),
+    ];
+    for (i, (key, label, action)) in hints.iter().enumerate() {
+        let x = hint_area_x + i as i32 * hint_step;
+        rrect(dc, x, dock_y + (dock_h - 21) / 2, 21, 21, 11,
+            Some(if *key == "X" { HAIR_D } else { SURFACE_RAISED }),
+            Some(BORDER_SUBTLE));
+        dt(dc, x, dock_y + (dock_h - 21) / 2, 21, 21, key, WHITE, F_TINY, 5);
+        dt(dc, x + 26, dock_y, (hint_step - 28).max(1), dock_h, label, MUTE, F_TINY, 4);
+        hit(x, dock_y, (hint_step - 3).max(20), dock_h, *action);
     }
-    let action_w = if l.client_w < 960 { 124 } else { 144 };
-    let action_x = l.client_w - action_w - 20;
-    button(dc, action_x, footer_y + (footer_h - 34) / 2, action_w, 34,
-        if s.boosted { "RESTORE" } else { "BOOST NOW" },
-        if s.boosted { K::Hat } else { K::Fill },
-        if s.boosted { Act::Restore } else { Act::Boost });
-    let state_x = 18 + 3 * (tile_w + tile_gap);
-    let state_w = (action_x - state_x - 12).max(40);
-    if state_w >= 110 {
-        rrect(dc, state_x, footer_y + (footer_h - 24) / 2, 10, 10, 5,
-            Some(if s.gamepad_connected || s.elevated { OK } else { MUTE }), None);
-        dt(dc, state_x + 18, footer_y, state_w - 18, footer_h,
-            "A SELECT   B BACK   X BOOST   Y SETTINGS", MUTE, F_TINY, 4);
-    }
+    button(dc, action_x, dock_y + (dock_h - 34) / 2, action_w, 34,
+        x_label, if s.boosted && s.page == 0 { K::Hat } else { K::Fill }, x_action);
+
 }
 
 pub fn clamp_scroll() {

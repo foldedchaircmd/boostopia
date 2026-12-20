@@ -31,7 +31,13 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
     let status = if s.boosted { "LIVE SESSION" } else { "READY TO PLAY" };
     dt(dc, text_x, y + 8, text_w, 18, status,
         if s.boosted { OK } else { MUTE }, F_TINY, 4);
-    let identity = if s.boosted { s.gname.clone() } else { s.welcome_greeting.clone() };
+    let identity = if s.boosted {
+        s.gname.clone()
+    } else if s.games.is_empty() {
+        "No game configured".to_string()
+    } else {
+        "No game running".to_string()
+    };
     dt(dc, text_x, y + 28, text_w, 30, &identity, PLUM, F_TITLE, 4);
     let detail = if s.boosted {
         format!(
@@ -39,9 +45,14 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
             (now.saturating_sub(s.started_ms)) / 60000,
             s.ring.len()
         )
+    } else if s.games.is_empty() {
+        "Add a game to enable detection and session monitoring.".to_string()
     } else {
-        let library = if s.games.is_empty() { "Add a game to enable detection.".to_string() } else { format!("{} game{} in your library.", s.games.len(), if s.games.len() == 1 { "" } else { "s" }) };
-        format!("{}  ·  {}", s.welcome_detail, library)
+        format!(
+            "{} game{} in your library · monitoring starts automatically",
+            s.games.len(),
+            if s.games.len() == 1 { "" } else { "s" }
+        )
     };
     dt(dc, text_x, y + 65, text_w, 26, &detail, MUTE, F_SMALL, 4);
 

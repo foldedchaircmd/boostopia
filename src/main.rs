@@ -545,6 +545,26 @@ fn dispatch(a: Act) {
     let s = st();
     match a {
         Act::Tab(i) => show_page(i),
+        Act::Utilities => unsafe {
+            let pages = [(3usize, "Maintenance"), (5, "Startup Manager"), (7, "Hardware Overview"),
+                (8, "Journal & Safety"), (6, "Crash Center"), (10, "Appearance & Mascot")];
+            let labels: Vec<String> = pages.iter().map(|(_, label)| (*label).to_string()).collect();
+            if let Some(i) = menu(&labels) { show_page(pages[i].0); }
+        },
+        Act::QuickAccess => unsafe {
+            let mut actions: Vec<(&str, Act)> = vec![
+                (if s.boosted { "Restore normal" } else { "Boost now" },
+                    if s.boosted { Act::Restore } else { Act::Boost }),
+                ("Mark lag", Act::MarkLag),
+                ("Open Benchmarks", Act::Tab(2)),
+                ("View Journal & Safety", Act::Tab(8)),
+                ("Open Utilities", Act::Utilities),
+            ];
+            if s.boosted && opt(O_CLOSEB) { actions.insert(2, ("Close browsers politely", Act::CloseBrowsers)); }
+            let labels: Vec<String> = actions.iter().map(|(label, _)| (*label).to_string()).collect();
+            if let Some(i) = menu(&labels) { dispatch(actions[i].1); }
+        },
+        Act::ActivateFocused => activate_focused(),
         Act::Back => {
             let current = s.page;
             let target = if s.previous_page != current && s.previous_page < shell::NAV_ITEMS.len() { s.previous_page } else { 0 };
@@ -871,7 +891,7 @@ fn move_focus(dx: i32, dy: i32) {
             (r.0 + r.2 / 2, r.1 + r.3 / 2)
         })
     });
-    let current = current_point.and_then(|(x, y)| hits.iter().position(|r| x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3));
+    let current = current_point.and_then(|(x, y)| hits.iter().rposition(|r| x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3));
     let (cx, cy) = current.map(|i| (hits[i].0 + hits[i].2 / 2, hits[i].1 + hits[i].3 / 2)).unwrap_or((hits[0].0 + hits[0].2 / 2, hits[0].1 + hits[0].3 / 2));
     let candidate = hits.iter().enumerate().filter_map(|(i, r)| {
         let (x, y) = (r.0 + r.2 / 2, r.1 + r.3 / 2);
@@ -924,8 +944,15 @@ fn poll_gamepad() {
     if pressed & PAD_DPAD_RIGHT != 0 { move_focus(1, 0); }
     if pressed & PAD_A != 0 { activate_focused(); }
     if pressed & PAD_B != 0 { dispatch(Act::Back); }
-    if pressed & PAD_X != 0 { dispatch(if st().boosted { Act::Restore } else { Act::Boost }); }
-    if pressed & PAD_Y != 0 { show_page(9); }
+    if pressed & PAD_X != 0 {
+        let s = st();
+        let (_, action) = page_x_action(s.page, s.boosted, s.welcome);
+        dispatch(action);
+    }
+    if pressed & PAD_Y != 0 {
+        let (_, action) = page_y_action(st().page);
+        dispatch(action);
+    }
 }
 
 fn self_test() {
@@ -1380,7 +1407,9 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 dispatch(Act::LibraryMove(if k == 0x25 { -1 } else { 1 }));
                 redraw();
             }
-            else if (0x31..=0x39).contains(&k) { show_page((k - 0x31) as usize); } else if k == 0x30 { show_page(9); }
+            else if (0x31..=0x35).contains(&k) { show_page([0usize, 1, 4, 2, 9][(k - 0x31) as usize]); }
+            else if k == 0x55 { dispatch(Act::Utilities); }
+            else if k == 0x51 { dispatch(Act::QuickAccess); }
             else if (0x25..=0x28).contains(&k) { move_focus(match k { 0x25 => -1, 0x27 => 1, _ => 0 }, match k { 0x26 => -1, 0x28 => 1, _ => 0 }); }
             else if k == 0x22 || k == 0x21 { let s = st(); let pg = if s.welcome { P_WELCOME } else { s.page }; s.scroll[pg] += if k == 0x22 { 400 } else { -400 }; clamp_scroll(); redraw(); }
             0

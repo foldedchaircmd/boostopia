@@ -603,13 +603,18 @@ pub unsafe fn style(dc: HDC, y0: i32) -> i32 {
         |i| Act::Density(i),
     );
     y += 42;
-    y = section(dc, y, "Typography");
-    chips(dc, CX + 4, y, 104, &["Modern", "Condensed", "Mono", "Serif"], s.font_style, Act::FontStyle);
-    y += 38;
-    y = section(dc, y, "Motion style");
-    chips(dc, CX + 4, y, 112, &["Cinematic", "Balanced", "Snappy"], s.motion_style.min(2), Act::MotionStyle);
-    y += 38;
-    y = trow(dc, y, s.reduced_motion, "Reduced motion", "Disables nonessential movement and transition effects.", Act::ReducedMotion);
+    dt(
+        dc,
+        CX + 4,
+        y,
+        CW - 8,
+        20,
+        "Reduced motion is not available yet; no animation setting is advertised.",
+        MUTE,
+        F_TINY,
+        4,
+    );
+    y += 28;
     y = section(dc, y, "Click sounds");
     chips(
         dc,
