@@ -88,8 +88,8 @@ fn seasonal_accent(override_season: u8) -> u32 {
     let season = if override_season != 0 {
         override_season
     } else {
-        let mut local: windows_sys::Win32::System::Time::SYSTEMTIME = unsafe { mem::zeroed() };
-        unsafe { windows_sys::Win32::System::Time::GetLocalTime(&mut local); }
+        let mut local: SYSTEMTIME = unsafe { mem::zeroed() };
+        unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut local); }
         let month = local.wMonth as i32;
         let day = local.wDay as i32;
         if month == 12 && (1..=26).contains(&day) {
@@ -99,8 +99,8 @@ fn seasonal_accent(override_season: u8) -> u32 {
             // Thursday of November; Canada's is the second Monday of October.
             let region = st().season_region.min(1);
             let holiday_month = if region == 1 { 10 } else { 11 };
-            let weekday = if region == 1 { 1 } else { 4 }; // Sunday=0, Monday=1, Thursday=4
-            let nth = if region == 1 { 2 } else { 4 };
+            let weekday: i32 = if region == 1 { 1 } else { 4 }; // Sunday=0, Monday=1, Thursday=4
+            let nth: i32 = if region == 1 { 2 } else { 4 };
             let window = if region == 1 { (-3, 1) } else { (-6, 3) };
             let mut harvest = false;
             if month == holiday_month {
@@ -819,17 +819,6 @@ fn page_copy(page: usize) -> (&'static str, &'static str, &'static str) {
     }
 }
 
-/// Draw the original application mascot resource without allocating or downloading imagery.
-pub unsafe fn draw_mascot(dc: HDC, x: i32, y: i32, size: i32) {
-    let module = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null());
-    let icon = LoadIconW(module, 102 as *const u16);
-    if icon != 0 {
-        DrawIconEx(dc, d(rx(x)), d(y), icon, d(size), d(size), 0, 0, 3);
-    } else {
-        crescent(dc, x + size / 2, y + size / 2, size / 3, HAT, BG);
-    }
-}
-
 unsafe fn draw_halftone(dc: HDC, x: i32, y: i32, cols: i32, rows: i32, step: i32, color: u32) {
     for row in 0..rows {
         for column in 0..cols {
@@ -949,8 +938,8 @@ pub unsafe fn draw_all(dc: HDC) {
     fillr(dc, 0, 0, l.client_w, 3, HAT);
 
     // Redline's compact, single-row application header.
-    fillr(dc, 0, 0, l.client_w, HEADER_H, CARD);
-    fillr(dc, 0, HEADER_H - 1, l.client_w, 1, BORDER_SUBTLE);
+    fillr(dc, 0, 0, l.client_w, shell::HEADER_H, CARD);
+    fillr(dc, 0, shell::HEADER_H - 1, l.client_w, 1, BORDER_SUBTLE);
     crescent(dc, 44, 38, 20, HAT, CARD);
     let narrow = l.client_w < 960;
     if l.client_w >= 620 {
