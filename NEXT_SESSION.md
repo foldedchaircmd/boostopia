@@ -13,13 +13,13 @@
 ## Current development head
 
 - Branch: `dev/evidence-foundation`
-- Verified code head: `cd3174104ac92d123ce630986a1138364de94014`
-- PR: https://github.com/foldedchaircmd/boostopia/pull/5 (draft, not merged)
-- CI: https://github.com/foldedchaircmd/boostopia/actions/runs/50632418127
+- Verified application source head: `cd3174104ac92d123ce630986a1138364de94014` (later commits through `bc72c0964933ebbc555a6b49b1cfefea4b655da4` update documentation only).
+- PR: https://github.com/foldedchaircmd/boostopia/pull/5 (draft, not merged; base `stable-version`).
+- CI on `bc72c0964933ebbc555a6b49b1cfefea4b655da4`: https://github.com/foldedchaircmd/boostopia/actions/runs/50632712512
 - Linux library tests: **205 passed**.
 - Windows x64 target check, release build, PE inspection and packaging: **passed**.
-- Artifact ID: `17367983975`
-- Artifact SHA-256: `3dca2edfa4e17ecf58bd9ee9ea93ab409067ac9879bd109aa69570c80adf1c20`
+- Artifact ID: `17368687394`
+- Artifact SHA-256: `c9617209fcdd14aab75dbc9c4775931f77376dc002910740993e1c11af8dad82`
 - Native Windows runtime: **not yet tested**.
 
 ## Implemented in V12.2 source
