@@ -1384,7 +1384,7 @@ fn handle_web_action(action: &str) {
         "Project Zomboid heap assistant" | "pz-heap-assistant" => dispatch(Act::PzFind),
         "close-browsers" => dispatch(Act::CloseBrowsers),
         "restore" => dispatch(Act::Restore),
-        "get-games" => webui::sync_games(),
+        "get-games" => webui::sync_games_force(),
         "get-startup" => webui::sync_startup(st().kv.bool_or("launch_at_login", false)),
         _ if action.starts_with("launch-startup:") => set_launch_at_login(&action[15..] == "on"),
         _ if action.starts_with("hotkey-set:") => { let p:Vec<&str>=action[11..].split(':').collect(); if p.len()==3 { if let (Ok(mods),Ok(vk))=(p[1].parse::<u32>(),p[2].parse::<u32>()) { let prefix=if p[0]=="mark" { "hotkey_mark" } else if p[0]=="open" { "hotkey_open" } else { "" }; if !prefix.is_empty() && (1..=255).contains(&vk) && mods & 0x0f != 0 { set(&format!("{}_mod",prefix),&mods.to_string()); set(&format!("{}_vk",prefix),&vk.to_string()); hotkey(); say(format!("{} shortcut updated.",if p[0]=="mark" {"Mark lag"} else {"Open Boostopia"})); } } } },
