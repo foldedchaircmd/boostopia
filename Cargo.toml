@@ -24,3 +24,4 @@ strip = true
 
 [target.'cfg(windows)'.dependencies.windows-webview]
 version = "0.101"
+default-features = false
