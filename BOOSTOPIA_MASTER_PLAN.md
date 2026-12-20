@@ -151,4 +151,4 @@ Implemented on the isolated dev/evidence-foundation branch:
 - Read-only platform inventory has a 15-second process timeout; the manual Event Log fallback has a 12-second timeout.
 - Session and incident sidecars use atomic replacement. Session append/index and retention failures are logged.
 
-Validation remains staged: Linux tests and the Windows x64 release pipeline must pass on the latest development head, then the exact artifact must be tested on Windows. The native test matrix and independent read-only review remain release gates. No experiment selector or new system-mutating optimization is enabled by this milestone.
+CI run 50635600606 passed on exact head a8068d6f817684652f29921c2bf84f94a4b04c74: 206 Linux library tests; Windows x64 target check, release build, PE inspection and artifact upload passed. The exact artifact and SHA-256 are recorded in NEXT_SESSION.md. Native Windows smoke tests and independent read-only review remain release gates. No experiment selector or new system-mutating optimization is enabled by this milestone.
