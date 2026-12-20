@@ -951,7 +951,7 @@ pub unsafe fn draw_all(dc: HDC) {
     // Redline's compact, single-row application header.
     fillr(dc, 0, 0, l.client_w, HEADER_H, CARD);
     fillr(dc, 0, HEADER_H - 1, l.client_w, 1, BORDER_SUBTLE);
-    draw_mascot(dc, 20, 14, 48);
+    crescent(dc, 44, 38, 20, HAT, CARD);
     let narrow = l.client_w < 960;
     if l.client_w >= 620 {
         dt(dc, 80, 18, if narrow { 122 } else { 145 }, 25, "BOOSTOPIA", WHITE, F_TITLE, 4);
@@ -1011,7 +1011,7 @@ pub unsafe fn draw_all(dc: HDC) {
         &page_title.to_uppercase(), WHITE, F_TITLE, 4);
     dt(dc, head_x, 161, (l.content_w - 320).max(180), 25, description, MUTE, F_SMALL, 4);
     dt(dc, l.client_w - 286, 116, 250, 18, group, HAT, F_TINY, 2 | 4);
-    dt(dc, l.client_w - 286, 140, 250, 18, "LOCAL SYSTEM / REDLINE 07.4", MUTE, F_TINY, 2 | 4);
+    dt(dc, l.client_w - 286, 140, 250, 18, "LOCAL SYSTEM / NATIVE RENDERER", MUTE, F_TINY, 2 | 4);
     fillr(dc, l.content_x + 10, 198, (l.content_w - 20).max(1), 1, BORDER_SUBTLE);
     accent_strip(dc, l.content_x + 10, 197, 64, 3, 8, HAT);
 
