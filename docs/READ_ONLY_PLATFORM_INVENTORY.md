@@ -44,7 +44,7 @@ The page reads BIOS manufacturer, SMBIOS BIOS version and release date, plus sys
 
 ## Execution and privacy
 
-- PowerShell is invoked without a visible console from the serialized worker, not the UI thread. The inventory process has a bounded timeout; timeout or provider failure leaves inventory facts unavailable and the worker continues.
+- PowerShell is invoked without a visible console from the serialized worker, not the UI thread. The inventory process has a 15-second hard timeout; timeout or provider failure leaves inventory facts unavailable and the worker continues. The inventory process has a bounded timeout; timeout or provider failure leaves inventory facts unavailable and the worker continues.
 - The script is a fixed, read-only inventory query; it does not execute user input.
 - No serial numbers, disk unique IDs or TPM ownership secrets are collected.
 - No network request or telemetry upload is performed.
