@@ -15,6 +15,43 @@ fn local(t: i64) -> String {
     format!("{:04}-{:02}-{:02} {:02}:{:02}", y, mo, d, h, mi)
 }
 
+fn memory_type_name(value: Option<u32>) -> &'static str {
+    match value {
+        Some(20) => "DDR",
+        Some(21) => "DDR2",
+        Some(22) => "DDR2 FB-DIMM",
+        Some(24) => "DDR3",
+        Some(26) => "DDR4",
+        Some(27) => "LPDDR",
+        Some(28) => "LPDDR2",
+        Some(29) => "LPDDR3",
+        Some(30) => "LPDDR4",
+        Some(32) => "HBM",
+        Some(33) => "HBM2",
+        Some(34) => "DDR5",
+        Some(35) => "LPDDR5",
+        Some(36) => "LPDDR5X",
+        Some(0) | None => "Type not reported",
+        Some(_) => "Other / firmware code",
+    }
+}
+fn memory_form_name(value: Option<u32>) -> &'static str {
+    match value {
+        Some(8) => "DIMM",
+        Some(12) => "SO-DIMM",
+        Some(13) => "SRIMM",
+        Some(14) => "FB-DIMM",
+        Some(0) | None => "Form factor not reported",
+        Some(_) => "Other form factor",
+    }
+}
+fn yes_no_unknown(value: Option<bool>) -> &'static str {
+    match value { Some(true) => "Yes", Some(false) => "No", None => "Unknown / unavailable" }
+}
+fn vbs_state(value: Option<u32>) -> &'static str {
+    match value { Some(0) => "Disabled", Some(1) => "Configured, not running", Some(2) => "Running", _ => "Unknown / unavailable" }
+}
+
 pub unsafe fn crashes(dc: HDC, y0: i32) -> i32 {
     let s = st();
     let mut y = y0;
@@ -178,11 +215,80 @@ pub unsafe fn system(dc: HDC, y0: i32) -> i32 {
         );
     }
     y += 22 + lines.len() as i32 * 22;
-    y = section(
-        dc,
-        y,
-        "Gaming settings (read-only - open Windows to change)",
-    );
+
+    // SMBIOS/WMI memory inventory is supplementary to the Windows RAM total above.
+    y = section(dc, y + 4, "Physical memory modules (firmware-reported)");
+    let module_total: u64 = i.memory_modules.iter().filter_map(|m| m.capacity_bytes).sum();
+    if i.memory_modules.is_empty() {
+        card(dc, CX, y, CW, 48);
+        dt(dc, CX + 14, y + 4, CW - 28, 38,
+            "Module details are unavailable from firmware. Windows' physical RAM total above remains the authoritative capacity reading.",
+            MUTE, F_SMALL, 4);
+        y += 54;
+    } else {
+        card(dc, CX, y, CW, 42);
+        dt(dc, CX + 14, y + 4, CW - 28, 32,
+            &format!("{} module(s) reported · total module capacity {:.1} GB. Memory channel topology is not inferred from slot names.",
+                i.memory_modules.len(), module_total as f64 / 1073741824.0),
+            PLUM, F_SMALL, 4);
+        y += 48;
+        for (index, module) in i.memory_modules.iter().enumerate() {
+            let capacity = module.capacity_bytes.map(|v| format!("{:.1} GB", v as f64 / 1073741824.0)).unwrap_or_else(|| "capacity unavailable".into());
+            let speed = module.configured_mhz.map(|v| format!("{} MT/s reported", v)).unwrap_or_else(|| "speed unavailable".into());
+            let maker = [module.manufacturer.as_str(), module.part_number.as_str()].into_iter().filter(|v| !v.trim().is_empty()).collect::<Vec<_>>().join(" · ");
+            let identity = if maker.is_empty() { String::new() } else { format!(" · {}", maker) };
+            let detail = format!("{} · {} · {}{}", memory_type_name(module.smbios_type), memory_form_name(module.form_factor), speed, identity);
+            card(dc, CX, y, CW, 42);
+            dt(dc, CX + 14, y + 3, 250, 20,
+                &format!("{} / {}", if module.locator.is_empty() { "Memory device" } else { &module.locator }, capacity),
+                PLUM, F_BOLD, 4);
+            dt(dc, CX + 270, y + 3, CW - 284, 34, &detail, MUTE, F_TINY, 2 | 4);
+            y += 48;
+        }
+    }
+
+    y = section(dc, y + 4, "Firmware & platform");
+    let firmware_lines: Vec<String> = [
+        if i.firmware.system_manufacturer.is_empty() && i.firmware.system_model.is_empty() { "System model: unavailable".into() }
+        else { format!("System: {} {}", i.firmware.system_manufacturer, i.firmware.system_model).trim().to_string() },
+        if i.firmware.bios_vendor.is_empty() && i.firmware.bios_version.is_empty() { "BIOS/UEFI version: unavailable".into() }
+        else { format!("BIOS: {} · {} · {}", i.firmware.bios_vendor, i.firmware.bios_version, if i.firmware.bios_date.is_empty() { "date unavailable" } else { &i.firmware.bios_date }) },
+    ].into_iter().collect();
+    card(dc, CX, y, CW, 12 + firmware_lines.len() as i32 * 22);
+    for (index, line) in firmware_lines.iter().enumerate() {
+        dt(dc, CX + 14, y + 6 + index as i32 * 22, CW - 28, 22, line, PLUM, F_SMALL, 4);
+    }
+    y += 22 + firmware_lines.len() as i32 * 22;
+
+    y = section(dc, y + 4, "Platform security (read-only; game requirements vary)");
+    let sec = &i.security;
+    let memory_integrity = if sec.security_services_running.contains(&2) { "Running" }
+        else if sec.security_services_configured.contains(&2) { "Configured, not running" }
+        else if sec.vbs_status == Some(0) { "Not configured / off" }
+        else { "Not reported" };
+    let tpm_state = if sec.tpm_present == Some(true) {
+        format!("Present · enabled {} · activated {} · spec {} · firmware {}",
+            yes_no_unknown(sec.tpm_enabled), yes_no_unknown(sec.tpm_activated),
+            if sec.tpm_version.is_empty() { "unknown" } else { &sec.tpm_version },
+            if sec.tpm_manufacturer_version.is_empty() { "unknown" } else { &sec.tpm_manufacturer_version })
+    } else if sec.tpm_present == Some(false) { "Not present".to_string() }
+    else { "Unknown / unavailable".to_string() };
+    let security_lines = [
+        format!("Secure Boot: {}", yes_no_unknown(sec.secure_boot)),
+        format!("TPM: {}", tpm_state),
+        format!("Virtualization-based security: {}", vbs_state(sec.vbs_status)),
+        format!("Memory Integrity (HVCI): {}", memory_integrity),
+    ];
+    card(dc, CX, y, CW, 12 + security_lines.len() as i32 * 22 + 26);
+    for (index, line) in security_lines.iter().enumerate() {
+        dt(dc, CX + 14, y + 6 + index as i32 * 22, CW - 28, 22, line, PLUM, F_SMALL, 4);
+    }
+    dt(dc, CX + 14, y + 6 + security_lines.len() as i32 * 22, CW - 28, 22,
+        "These are platform facts, not an anti-cheat compatibility verdict. Requirements differ by game and provider; Boostopia never disables security protections.",
+        MUTE, F_TINY, 4);
+    y += 18 + security_lines.len() as i32 * 22 + 26;
+
+    y = section(dc, y + 4, "Gaming settings (read-only - open Windows to change)");
     for (k, c) in i.checks.iter().enumerate() {
         card(dc, CX, y, CW, 44);
         dt(dc, CX + 14, y + 2, 260, 22, &c.label, PLUM, F_BOLD, 4);
@@ -265,7 +371,30 @@ pub unsafe fn system(dc: HDC, y0: i32) -> i32 {
         dt(dc, CX + 330, y + 24, 374, 18, &holds, MUTE, F_TINY, 2 | 4);
         y += 52;
     }
-    y = section(dc, y + 4, "Commit & pagefile");
+    y = section(dc, y + 4, "Physical disk health (Windows storage provider)");
+    if i.physical_disks.is_empty() {
+        card(dc, CX, y, CW, 42);
+        dt(dc, CX + 14, y + 5, CW - 28, 32,
+            "Physical-disk health is not reported by the Windows storage provider on this system. No health status is inferred.",
+            MUTE, F_SMALL, 4);
+        y += 48;
+    } else {
+        for (index, disk) in i.physical_disks.iter().enumerate() {
+            let size = disk.size_bytes.map(|v| format!("{:.1} GB", v as f64 / 1073741824.0)).unwrap_or_else(|| "size unavailable".into());
+            let health = if disk.health.is_empty() { "Health unknown" } else { &disk.health };
+            let operation = if disk.operational.is_empty() { "Operational state unavailable" } else { &disk.operational };
+            let media = if disk.media_type.is_empty() { "Media type unavailable" } else { &disk.media_type };
+            let healthy = disk.health.eq_ignore_ascii_case("healthy");
+            card(dc, CX, y, CW, 42);
+            dt(dc, CX + 14, y + 4, 230, 32,
+                &format!("Disk {} · {}", index + 1, size), PLUM, F_BOLD, 4);
+            dt(dc, CX + 250, y + 4, 170, 32, health, if healthy { PLUM } else { AMBER }, F_SMALL, 4);
+            dt(dc, CX + 430, y + 4, CW - 444, 32,
+                &format!("{} · {}", media, operation), MUTE, F_TINY, 2 | 4);
+            y += 48;
+        }
+    }
+        y = section(dc, y + 4, "Commit & pagefile");
     y += para(dc, CX + 4, y, CW - 8, &format!("{}\nPagefile: {}\nKeep Windows' system-managed pagefile. Never disable it: it backs the commit limit and crash dumps.", i.commit, i.pagefile), PLUM, F_SMALL) + 6;
     for a in &i.advice {
         y += para(dc, CX + 4, y, CW - 8, &format!("• {}", a), AMBER, F_SMALL) + 4;
