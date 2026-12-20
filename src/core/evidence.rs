@@ -88,7 +88,8 @@ impl SessionContext {
 }
 
 /// Stable, length-delimited FNV-1a 128-bit grouping key. Sorted GPU names make the
-/// result independent of DXGI enumeration order. No timestamps or usernames are included.
+/// result independent of DXGI enumeration order. Session times and usernames are excluded;
+/// executable size and modification time are included as non-cryptographic build hints.
 #[allow(clippy::too_many_arguments)]
 pub fn run_fingerprint(
     game_name: &str,
@@ -224,6 +225,8 @@ pub fn to_json(
             "  \"capture\":{{\"sample_schema_version\":{},\"sample_count\":{},\"summary\":{{\"minutes\":{:.4},\"cpu_average_pct\":{},\"game_cpu_p95_pct\":{},\"available_ram_p5_mb\":{},\"commit_peak_pct\":{},\"game_private_peak_mb\":{},\"game_working_set_peak_mb\":{},\"page_reads_p95\":{},\"volume_read_latency_p95_ms\":{},\"gpu_3d_average_pct\":{}}},\n",
         assert!(doc.contains("\\\"file_size_bytes\\\":123456"));
         assert!(doc.contains("\\\"file_modified_unix\\\":1700000000"));
+        assert!(doc.contains("\\\"file_size_bytes\\\":123456"));
+        assert!(doc.contains("\\\"file_modified_unix\\\":1700000000"));
             "    \"samples\":[{}]}},\n",
             "  \"findings\":[{}],\n",
             "  \"related_events\":{}\n",
@@ -288,7 +291,6 @@ mod tests {
         assert_eq!(a.run_fingerprint.len(), "fnv1a-128-v1:".len() + 32);
     }
 
-    #[test]
     #[test]
     fn run_fingerprint_changes_when_profile_hardware_or_game_build_metadata_changes() {
         let baseline = context(SessionProfile::default());
