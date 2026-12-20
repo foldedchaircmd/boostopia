@@ -168,6 +168,12 @@ jobs:
 
           echo "BOOSTOPIA_LIBUNWIND_DLL=$RUNNER_TEMP/llvm-mingw/x86_64-w64-mingw32/bin/libunwind.dll" >> "$GITHUB_ENV"
 
+          curl -fsSL https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40 -o "$RUNNER_TEMP/webview2.nupkg"
+          mkdir -p "$RUNNER_TEMP/webview2"
+          unzip -q "$RUNNER_TEMP/webview2.nupkg" -d "$RUNNER_TEMP/webview2"
+          cp "$RUNNER_TEMP/webview2/build/native/x64/WebView2Loader.dll" "$RUNNER_TEMP/llvm-mingw/x86_64-w64-mingw32/bin/WebView2Loader.dll"
+          echo "BOOSTOPIA_WEBVIEW2_LOADER_DLL=$RUNNER_TEMP/webview2/build/native/x64/WebView2Loader.dll" >> "$GITHUB_ENV"
+
       - name: Check Windows compilation
         run: |
           set -euo pipefail
