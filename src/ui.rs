@@ -791,10 +791,10 @@ pub unsafe fn draw_all(dc: HDC) {
     button(dc, l.client_w - 122, 10, quick_w, 34, "QUICK ACCESS", K::Soft, Act::QuickAccess);
 
     let tabs = [("OVERVIEW", 0usize), ("PROFILES", 1), ("TWEAKS", 4), ("BENCHMARKS", 2), ("SETTINGS", 9)];
-    let nav_x = 14;
     let nav_y = 55;
     let nav_gap = 6;
-    let nav_w = ((l.client_w - nav_x * 2 - nav_gap * 4) / 5).max(48);
+    let nav_w = (((l.client_w - 28 - nav_gap * 4) / 5).min(152)).max(48);
+    let nav_x = (l.client_w - (nav_w * 5 + nav_gap * 4)) / 2;
     for (index, (label, page)) in tabs.iter().enumerate() {
         let x = nav_x + index as i32 * (nav_w + nav_gap);
         let active = !s.welcome && s.page == *page;
@@ -915,7 +915,8 @@ pub unsafe fn draw_all(dc: HDC) {
     let action_x = l.client_w - action_w - 16;
     let hint_area_x = 16 + state_w + 18;
     let hint_area_w = (action_x - hint_area_x - 12).max(20);
-    let hint_step = (hint_area_w / 4).max(1);
+    let hint_step = (hint_area_w / 4).clamp(70, 112);
+    let hint_group_x = hint_area_x + (hint_area_w - hint_step * 4).max(0) / 2;
     let hints = [
         ("A", "SELECT", Act::ActivateFocused),
         ("B", "BACK", Act::Back),
@@ -923,16 +924,27 @@ pub unsafe fn draw_all(dc: HDC) {
         ("Y", y_label, y_action),
     ];
     for (i, (key, label, action)) in hints.iter().enumerate() {
-        let x = hint_area_x + i as i32 * hint_step;
+        let x = hint_group_x + i as i32 * hint_step;
         rrect(dc, x, dock_y + (dock_h - 21) / 2, 21, 21, 11,
             Some(if *key == "X" { HAIR_D } else { SURFACE_RAISED }),
             Some(BORDER_SUBTLE));
         dt(dc, x, dock_y + (dock_h - 21) / 2, 21, 21, key, WHITE, F_TINY, 5);
         dt(dc, x + 26, dock_y, (hint_step - 28).max(1), dock_h, label, MUTE, F_TINY, 4);
-        hit(x, dock_y, (hint_step - 3).max(20), dock_h, *action);
+        if *key != "A" { hit(x, dock_y, (hint_step - 3).max(20), dock_h, *action); }
     }
     button(dc, action_x, dock_y + (dock_h - 34) / 2, action_w, 34,
         x_label, if s.boosted && s.page == 0 { K::Hat } else { K::Fill }, x_action);
+
+    // Draw one focus ring around the topmost hit target selected by keyboard/controller.
+    if let Some((fx, fy)) = s.focus_point {
+        if let Some(index) = s.hits.iter().rposition(|h| fx >= h.0 && fx < h.0 + h.2 && fy >= h.1 && fy < h.1 + h.3) {
+            s.hot = index as i32;
+            let h = s.hits[index];
+            rrect(dc, h.0, h.1, h.2, h.3, 5, None, Some(BORDER_FOCUS));
+        } else {
+            s.hot = -1;
+        }
+    }
 
 }
 

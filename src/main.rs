@@ -909,8 +909,14 @@ fn move_focus(dx: i32, dy: i32) {
 
 fn activate_focused() {
     let point = st().focus_point.or_else(|| {
-        let r = st().hits.first().copied()?;
-        Some((r.0 + r.2 / 2, r.1 + r.3 / 2))
+        let s = st();
+        if s.hot >= 0 {
+            let r = s.hits.get(s.hot as usize).copied()?;
+            Some((r.0 + r.2 / 2, r.1 + r.3 / 2))
+        } else {
+            let r = s.hits.first().copied()?;
+            Some((r.0 + r.2 / 2, r.1 + r.3 / 2))
+        }
     });
     let Some((x, y)) = point else { return; };
     let index = hit_at(x, y);
