@@ -111,3 +111,15 @@ Next gates:
 2. Native Windows tests: recorded session produces matching CSV/JSON; marked incident produces CSV/TXT/JSON; unavailable values remain null; paths are absent from JSON; retention keeps 30 session bundles and 60 incident bundles.
 3. Validate Event 41 fixtures for bugcheck, power-button hold, zero/zero ambiguity, and missing data.
 4. Only after evidence persistence is trusted, proceed to baseline/run comparison and F01 experiment harness design. No automatic tuning selector or new mutating tweaks in this stage.
+
+
+## V12.2 follow-up — Read-only platform and reliability facts
+
+Source implementation added on `dev/evidence-foundation`; CI/native validation pending:
+- PC & Hardware queries firmware-reported memory module capacity, configured clock speed, SMBIOS type, form factor, rank, manufacturer and part number. No channel topology is inferred from slot names. The legacy WMI `Speed` field (nanoseconds) is not used as clock frequency.
+- Read-only security facts include Secure Boot state, TPM status/version, VBS status and Memory Integrity running/configured state. These are not a universal anti-cheat compatibility verdict and Boostopia never disables them.
+- Physical disk HealthStatus, OperationalStatus, media type and capacity are shown only where the Windows Storage provider exposes them. Missing provider data stays unknown. No disk temperatures/serials/unique IDs are collected.
+- BIOS vendor/version/date and system manufacturer/model are displayed as informational firmware facts.
+- All slow CIM/PowerShell queries run on the serialized worker, not the UI thread.
+
+Validation gate: confirm inventory behavior on UEFI/TPM-on, security-off, virtual/legacy and provider-unavailable Windows systems; confirm the UI remains responsive, all missing data remains unknown, and no state is modified. CI success is not a substitute for this Windows smoke test.
