@@ -352,7 +352,7 @@ pub unsafe fn system(dc: HDC, y0: i32) -> i32 {
             let healthy = disk.health.eq_ignore_ascii_case("healthy");
             card(dc, CX, y, CW, 42);
             dt(dc, CX + 14, y + 4, 230, 32,
-                &format!("Disk {} · {}", index + 1, size), PLUM, F_BOLD, 4);
+                &format!("{} · {}", if disk.friendly_name.is_empty() { format!("Disk {}", index + 1) } else { disk.friendly_name.clone() }, size), PLUM, F_BOLD, 4);
             let health_color = if disk.health.is_empty() || disk.health.eq_ignore_ascii_case("unknown") { MUTE } else if healthy { PLUM } else { AMBER };
             dt(dc, CX + 250, y + 4, 170, 32, health, health_color, F_SMALL, 4);
             dt(dc, CX + 430, y + 4, CW - 444, 32,
