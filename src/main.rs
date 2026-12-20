@@ -1439,6 +1439,7 @@ fn main() {
         apply_caption();
         worker::spawn();
         post(Job::Init);
+        post(Job::ScanGames);
         if let Err(e) = webui::initialize(hw, !tray_only) { log(&format!("Redline WebView2 unavailable; using native fallback UI: {}", e)); if !tray_only { ShowWindow(hw, SW_SHOW); } }
         let mut n: NOTIFYICONDATAW = mem::zeroed();
         n.cbSize = mem::size_of::<NOTIFYICONDATAW>() as u32; n.hWnd = hw; n.uID = 1; n.uFlags = 7; n.uCallbackMessage = WM_TRAY; n.hIcon = small;
