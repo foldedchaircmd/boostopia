@@ -880,31 +880,7 @@ fn on_result(r: Res) {
                 return;
             }
 
-            // An exact executable path was already confirmed by the user when it was manually
-            // added. Enrich that existing profile with its store/AppID provenance without
-            // replacing any optimization flags or custom display name.
             let s = st();
-            let mut linked = 0usize;
-            for game in &c {
-                let is_store_source = game.source.starts_with("steam:")
-                    || game.source.starts_with("epic:")
-                    || game.source.starts_with("gog:");
-                if !is_store_source { continue; }
-                for path in &game.paths {
-                    let candidate = Game::new(path, &game.name, &game.source);
-                    if let Some(saved) = s.games.iter_mut().find(|saved| saved.path == candidate.path) {
-                        if matches!(saved.source.as_str(), "manual" | "running") {
-                            saved.source = candidate.source.clone();
-                            if saved.name.trim().is_empty() {
-                                saved.name = candidate.name.clone();
-                            }
-                            linked += 1;
-                        }
-                    }
-                }
-            }
-            if linked > 0 { save_games(); }
-
             let mut added = 0usize;
             let mut linked = 0usize;
             for game in &c {
