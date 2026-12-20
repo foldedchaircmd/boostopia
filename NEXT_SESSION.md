@@ -13,13 +13,14 @@
 ## Current development head
 
 - Branch: `dev/evidence-foundation`
-- Evidence-foundation branch now also contains the V12.2.1 evidence-schema and persistence hardening changes. Fetch current branch HEAD and current CI before using any artifact; earlier V12.2.0 commit and artifact references below are historical.
+- Exact development head: `a8068d6f817684652f29921c2bf84f94a4b04c74`.
 - PR: https://github.com/foldedchaircmd/boostopia/pull/5 (draft, not merged; base `stable-version`).
-- CI on `bc72c0964933ebbc555a6b49b1cfefea4b655da4`: https://github.com/foldedchaircmd/boostopia/actions/runs/50632712512
-- Linux library tests: **205 passed**.
-- Windows x64 target check, release build, PE inspection and packaging: **passed**.
-- Artifact ID: `17368687394`
-- Artifact SHA-256: `c9617209fcdd14aab75dbc9c4775931f77376dc002910740993e1c11af8dad82`
+- CI run: https://github.com/foldedchaircmd/boostopia/actions/runs/50635600606 — **success** on the exact head above.
+- Linux library tests: **206 passed**.
+- Windows x64 target check, release build, PE inspection and package upload: **passed**.
+- Workflow artifact ID: `17369932342`.
+- Workflow artifact ZIP SHA-256: `fc7b04e9f6d172f6734f17c6207d2519cf0f85e7dc49fa2ebb24e3163b06ad54`.
+- Inner portable package ZIP SHA-256: `ecaf20210ca25d8b2ed7bbf188f6c2bea5f65a7fba0f182c349947ec5944bbdd`.
 - Native Windows runtime: **not yet tested**.
 
 ## Implemented in V12.2 source
