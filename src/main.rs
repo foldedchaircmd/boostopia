@@ -692,8 +692,10 @@ fn dispatch(a: Act) {
                 s.sel_game = gamegrid::after_remove(s.sel_game.take(), &k);
                 clear_artwork_cache_entry(id);
                 s.steam_artwork_paths.remove(&id);
-                let cover_path = format!("{}\\artwork\\{:016x}.bmp", win::data_dir(), id);
-                let _ = fs::remove_file(cover_path);
+                for ext in ["bmp", "png", "jpg", "jpeg"] {
+                    let cover_path = format!("{}\\artwork\\{:016x}.{}", win::data_dir(), id, ext);
+                    let _ = fs::remove_file(cover_path);
+                }
                 save_games();
             }
         }
