@@ -819,6 +819,17 @@ fn page_copy(page: usize) -> (&'static str, &'static str, &'static str) {
     }
 }
 
+/// Draw the original application mascot resource without allocating or downloading imagery.
+pub unsafe fn draw_mascot(dc: HDC, x: i32, y: i32, size: i32) {
+    let module = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null());
+    let icon = LoadIconW(module, 102 as *const u16);
+    if icon != 0 {
+        DrawIconEx(dc, d(rx(x)), d(y), icon, d(size), d(size), 0, 0, 3);
+    } else {
+        crescent(dc, x + size / 2, y + size / 2, size / 3, HAT, BG);
+    }
+}
+
 unsafe fn draw_halftone(dc: HDC, x: i32, y: i32, cols: i32, rows: i32, step: i32, color: u32) {
     for row in 0..rows {
         for column in 0..cols {
@@ -940,11 +951,7 @@ pub unsafe fn draw_all(dc: HDC) {
     // Redline's compact, single-row application header.
     fillr(dc, 0, 0, l.client_w, HEADER_H, CARD);
     fillr(dc, 0, HEADER_H - 1, l.client_w, 1, BORDER_SUBTLE);
-    if s.brand_icon != 0 {
-        DrawIconEx(dc, d(20), d(14), s.brand_icon, d(48), d(48), 0, 0, 3);
-    } else {
-        crescent(dc, 44, 38, 20, HAT, CARD);
-    }
+    draw_mascot(dc, 20, 14, 48);
     let narrow = l.client_w < 900;
     if l.client_w >= 620 {
         dt(dc, 80, 18, if narrow { 122 } else { 145 }, 25, "BOOSTOPIA", WHITE, F_TITLE, 4);
