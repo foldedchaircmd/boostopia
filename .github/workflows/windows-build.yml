@@ -6,7 +6,11 @@ name: windows-build
 on:
   workflow_dispatch:
   push:
-    branches: [main, session2-provenance]
+    branches:
+      - main
+      - session2-provenance
+      - stable-version
+      - 'dev/**'
   pull_request:
 
 permissions:
