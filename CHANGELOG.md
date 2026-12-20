@@ -1,13 +1,13 @@
-## V12.2.0-dev — Evidence foundation (implementation in progress, 2026-12-20)
+## V12.2.0-dev — Evidence foundation and read-only platform intelligence (2026-12-20)
 
-- Added conservative, unit-tested Kernel-Power Event 41 classification. A non-zero bugcheck is reported as a bugcheck; a non-zero PowerButtonTimestamp is reported as documented power-button-hold evidence; zero/zero and incomplete records remain unclassified. No claim that a zero timestamp proves the button was not held.
-- Added a local session fingerprint over game identity, launcher, OS, CPU, logical processor count, installed RAM, GPU/driver descriptions, display mode, active power plan, game volume and effective Boostopia per-game profile flags. The fingerprint is explicitly a grouping identifier, not a security signature.
-- Added versioned `org.boostopia.session-evidence` JSON exports (schema 1) alongside recorded session CSVs and marked incidents. Unavailable sample values stay JSON null. Full game executable paths are not included in the JSON export.
-- Session and incident retention now counts CSV/JSON/TXT files sharing a stem as one evidence bundle.
-- Added `docs/BOOSTOPIA_EVIDENCE_FORMAT.md` describing the interoperable format and privacy behavior.
-- Added a read-only PC & Hardware inventory for firmware-reported DIMM facts, Secure Boot/TPM/VBS/Memory Integrity state, BIOS/system model and physical-disk health where Windows providers expose it. It does not infer memory channels or anti-cheat compatibility, and does not change system settings.
-- Inventory runs through the serialized worker using fixed local CIM/PowerShell queries; serials, disk unique IDs and temperatures are not collected.
-- **Validation:** earlier evidence-only commits passed 200 Linux library tests and a Windows x64 release build. The later PC & Hardware inventory source is still awaiting its own CI run and native Windows smoke test. The evidence export itself has not yet been exercised on a real Windows game session.
+- Added conservative, unit-tested Kernel-Power Event 41 classification. A non-zero bugcheck is reported as a bugcheck; a non-zero PowerButtonTimestamp is described as evidence of a long button hold; zero/zero and incomplete records remain unclassified.
+- Added local, versioned `org.boostopia.session-evidence` JSON sidecars alongside recorded session CSVs and marked incident CSV/TXT files. Missing readings remain JSON null. Full executable paths and account names are omitted from JSON.
+- Added FNV-1a-128 run fingerprints using game name, executable basename, launcher/source, executable size/mtime hints, OS/CPU/RAM/GPU/driver/display/power-plan/volume and Boostopia profile. Full install paths are excluded. The fingerprint is a grouping identifier, not a cryptographic signature or content hash.
+- Session and incident retention counts CSV/JSON/TXT files sharing a stem as one evidence bundle.
+- Added read-only PC & Hardware inventory for SMBIOS-reported memory module capacity, configured MHz, memory type/form factor/rank; Secure Boot, TPM, VBS and Memory Integrity facts; BIOS/system model; and physical-disk health/model where Windows providers expose them.
+- Added cautious reliability findings for disk bad-block/controller/not-ready/paging events and NTFS file-system warnings. No automatic repair or security weakening is performed.
+- **CI passed on `cd3174104ac92d123ce630986a1138364de94014`: 205 Linux library tests; Windows x64 target check, release build, PE import inspection and package upload.** Package artifact SHA-256: `3dca2edfa4e17ecf58bd9ee9ea93ab409067ac9879bd109aa69570c80adf1c20`.
+- **Still pending:** native Windows smoke tests of session/incident JSON sidecars, rotation, Event 41 presentation, platform inventory availability and responsiveness. No Windows runtime validation is claimed.
 
 # Changelog
 
