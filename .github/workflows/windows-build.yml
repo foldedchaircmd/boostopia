@@ -91,7 +91,7 @@ jobs:
           . tools/toolchain.env
           set +a
 
-          cargo test --lib --locked \
+          cargo test --lib \
             --target x86_64-unknown-linux-gnu \
             2>&1 | tee test.log
 
@@ -174,7 +174,7 @@ jobs:
 
           export PATH="$SHIM_DIR:$LLVM_MINGW_DIR/bin:$PATH"
 
-          cargo check --locked \
+          cargo check \
             --bin boostopia \
             --target x86_64-pc-windows-gnullvm
 
