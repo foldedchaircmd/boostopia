@@ -1,7 +1,7 @@
 # Boostopia Session Evidence Format
 
 **Format ID:** `org.boostopia.session-evidence`  
-**Schema version:** `1`  
+**Schema version:** `2`  
 **Encoding:** UTF-8 JSON  
 **Availability:** local export only; Boostopia does not upload evidence.
 
@@ -16,7 +16,7 @@ The CSV session file remains the compact time-series format. The JSON document i
 - `format`: must equal `org.boostopia.session-evidence`.
 - `schema_version`: integer version of this JSON document.
 - `producer`: application name and version.
-- `session`: session identity, Unix start/end timestamps, game metadata (including executable basename, optional file size and modification time), run fingerprint, hardware facts and effective per-game profile switches.
+- `session`: session identity, Unix start/end timestamps, game metadata (including executable basename, optional file size and modification time), run fingerprint, hardware facts and configured per-game/global preference switches (not proof that a Windows operation was applied).
 - `capture`: source sample schema version, number of samples, summary statistics, and ordered samples.
 - `findings`: explainable diagnostic output; interpretations are not causal proof.
 - `related_events`: concise references to Windows events correlated by time with a marked incident.
@@ -25,7 +25,7 @@ The CSV session file remains the compact time-series format. The JSON document i
 
 Schema 1 uses `fnv1a-128-v1`, a deterministic FNV-1a 128-bit hash over length-delimited, normalized fields. GPU names are sorted before hashing so DXGI enumeration order does not change the result.
 
-The fingerprint includes the game name, executable basename (not its full path), launcher/source tag, executable file size and last-modified Unix timestamp (when Windows exposes them), OS, CPU, logical processor count, installed RAM, GPU and driver descriptions, display mode, active power plan at capture start, game volume and effective Boostopia profile switches.
+The fingerprint includes the game name, executable basename (not its full path), launcher/source tag, executable file size and last-modified Unix timestamp (when Windows exposes them), OS, CPU, logical processor count, installed RAM, GPU and driver descriptions, display mode, active power plan at capture start, game volume and saved Boostopia configuration flags at capture start.
 
 **The fingerprint is a grouping identifier, not a cryptographic signature, authenticity claim, or tamper-proof checksum.** It excludes full install paths, session start/end timestamps and user/account names, but includes executable size and modification time as low-cost build hints. Because the fingerprint is deliberately unsalted and non-cryptographic, it must not be treated as a privacy hash or integrity check. These hints are not a content hash: replacing a binary while preserving both values may not change the fingerprint. A stronger content hash may be considered later if its cost and file-access behavior are acceptable. The JSON export does not include the full executable path; it exports only the executable basename. The local CSV may retain its existing session path.
 
@@ -33,7 +33,7 @@ Two sessions with the same fingerprint were captured under the same recorded con
 
 ## Missing values and units
 
-Unavailable sensor readings are JSON `null`, never zero. A real measured zero remains zero. Units are in field names:
+Unavailable sensor readings are JSON `null`, never zero. A real measured zero remains zero. Non-finite floating-point values are also serialized as `null` because JSON does not support NaN or infinity. Units are in field names:
 
 - Percentages are in percent, from 0 to 100.
 - Memory quantities are MB in the sample stream and bytes in the hardware facts.
@@ -43,7 +43,7 @@ Unavailable sensor readings are JSON `null`, never zero. A real measured zero re
 - Sample timestamps are milliseconds elapsed from the session start.
 - Session timestamps are Unix seconds.
 
-The session sample schema version is independent from this JSON format version. Schema 1 JSON currently embeds Boostopia sample schema 2.
+The session sample schema version is independent from this JSON format version. Schema 2 JSON currently embeds Boostopia sample schema 2. Schema 1 used the ambiguous `profile` object; schema 2 renames it to `configured_profile` and names each boolean with an `_enabled` suffix. Readers must not interpret these flags as confirmation of successful Windows changes.
 
 ## Compatibility rules
 
@@ -65,4 +65,4 @@ The session sample schema version is independent from this JSON format version. 
 
 When session recording is enabled, Boostopia writes a `.csv` time series and a sibling `.json` evidence document in the local sessions folder. A manually marked Black Box incident writes its existing `.csv` and `.txt` files plus a sibling `.json` evidence document.
 
-Future format additions should be backward-compatible where possible and increment `schema_version` when the meaning or required structure changes.
+Future format additions should be backward-compatible where possible and increment `schema_version` when the meaning or required structure changes. A schema-1 reader can be supported separately, but schema-1 profile flags must be interpreted as configured preferences, not verified applied state.
