@@ -4,12 +4,12 @@
 pub const NAV_WIDTH: i32 = 224;
 pub const BASE_CONTENT_X: i32 = NAV_WIDTH + 16;
 pub const BASE_CONTENT_W: i32 = 900;
-pub const HEADER_H: i32 = 96;
-pub const CONTENT_TOP: i32 = 146;
+pub const HEADER_H: i32 = 78;
+pub const CONTENT_TOP: i32 = 220;
 pub const MIN_CLIENT_W: i32 = 780;
 pub const MIN_CLIENT_H: i32 = 500;
 pub const NAV_TOP: i32 = 88;
-pub const NAV_FOOTER_H: i32 = 72;
+pub const NAV_FOOTER_H: i32 = 62;
 pub const NAV_ITEM_H: i32 = 36;
 pub const NAV_GROUP_H: i32 = 18;
 pub const NAV_GAP_H: i32 = 4;
