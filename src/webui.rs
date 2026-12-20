@@ -30,7 +30,7 @@ pub fn initialize(hwnd: isize, show_when_ready: bool) -> Result<(), String> {
                 let web = host.webview();
                 if let Err(e) = web.set_virtual_host_name_to_folder_mapping(
                     "appassets.boostopia", &web_dir, HostResourceAccessKind::Deny,
-                ) { crate::log(&format!("WebView2 resource mapping failed: {e}")); return; }
+                ) { crate::log(&format!("WebView2 resource mapping failed: {e}")); if show_when_ready { unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW); } } return; }
                 let _ = web.settings().map(|s| {
                     let _ = s.set_dev_tools_enabled(false);
                     let _ = s.set_default_context_menus_enabled(false);
@@ -53,10 +53,10 @@ pub fn initialize(hwnd: isize, show_when_ready: bool) -> Result<(), String> {
                     }
                 }) {
                     Ok(registration) => host.retain(registration),
-                    Err(e) => crate::log(&format!("WebView2 navigation-ready event failed: {e}")),
+                    Err(e) => { crate::log(&format!("WebView2 navigation-ready event failed: {e}")); if show_when_ready { unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW); } } },
                 }
                 HOST.with(|slot| *slot.borrow_mut() = Some(host));
-                let _ = web.navigate("https://appassets.boostopia/index.html");
+                if let Err(e) = web.navigate("https://appassets.boostopia/index.html") { crate::log(&format!("Could not navigate to the bundled Redline UI: {e}")); if show_when_ready { unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW); } } }
                 resize(hwnd);
                 crate::log("Redline HTML UI loaded in WebView2.");
             }
