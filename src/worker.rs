@@ -565,7 +565,7 @@ if ($null -ne $tpm) {
 Get-PhysicalDisk | ForEach-Object {
   Emit-Row @('DISK', (Clean-Field $_.HealthStatus),
     (Clean-Field ([string]::Join(',', @($_.OperationalStatus)))),
-    (Clean-Field $_.MediaType), (Clean-Field $_.Size))
+    (Clean-Field $_.MediaType), (Clean-Field $_.Size), (Clean-Field $_.FriendlyName))
 }
 $bios = Get-CimInstance -ClassName Win32_BIOS
 if ($null -ne $bios) {
