@@ -61,11 +61,22 @@ class Resolve(unittest.TestCase):
             self.assertEqual(pw.resolve(write(d, "b.exe", make_pe()), d, fake_dump({"b.exe": ["mystery.dll"]}))[2], ["mystery.dll"])
 
 class Main(unittest.TestCase):
-    def run_main(self, exe_pe, dll_pe, imports=None):
+    def run_main(self, exe_pe, dll_pe, imports=None, webview_loader=None):
         d = tempfile.mkdtemp(); self.addCleanup(lambda: __import__("shutil").rmtree(d, ignore_errors=True))
         rt = os.path.join(d, "rt"); os.mkdir(rt)
         exe = write(d, "boostopia.exe", exe_pe); write(rt, "libunwind.dll", dll_pe)
+        os.makedirs(os.path.join(d, "web")); write(os.path.join(d, "web"), "index.html", b"<!doctype html><title>fixture</title>")
         pw.objdump = fake_dump(imports or {"boostopia.exe": ["KERNEL32.dll", "libunwind.dll"]})
+        old_loader = os.environ.get("BOOSTOPIA_WEBVIEW2_LOADER_DLL")
+        if webview_loader:
+            loader_path = write(rt, "WebView2Loader.dll", webview_loader)
+            os.environ["BOOSTOPIA_WEBVIEW2_LOADER_DLL"] = loader_path
+        else:
+            os.environ.pop("BOOSTOPIA_WEBVIEW2_LOADER_DLL", None)
+        def restore_loader():
+            if old_loader is None: os.environ.pop("BOOSTOPIA_WEBVIEW2_LOADER_DLL", None)
+            else: os.environ["BOOSTOPIA_WEBVIEW2_LOADER_DLL"] = old_loader
+        self.addCleanup(restore_loader)
         cwd = os.getcwd(); os.chdir(d); self.addCleanup(os.chdir, cwd)
         out = os.path.join(d, "dist")
         with contextlib.redirect_stdout(io.StringIO()):
@@ -78,10 +89,19 @@ class Main(unittest.TestCase):
         for text in (imports, info):
             self.assertIn("boostopia.exe: PE32+ AMD64", text); self.assertIn("libunwind.dll: PE32+ AMD64", text)
         self.assertIn("architecture: PE32+ AMD64", info)
-        self.assertEqual(sorted(os.listdir(pkg)), ["BUILD_INFO.txt", "IMPORTS.txt", "SHA256SUMS.txt", "boostopia.exe", "libunwind.dll"])
+        self.assertEqual(sorted(os.listdir(pkg)), ["BUILD_INFO.txt", "IMPORTS.txt", "SHA256SUMS.txt", "boostopia.exe", "libunwind.dll", "web"])
+        self.assertTrue(os.path.isfile(os.path.join(pkg, "web", "index.html")))
         with zipfile.ZipFile(pkg + ".zip") as z:
             roots = {n.split("/")[0] for n in z.namelist()}
         self.assertEqual(roots, {"Boostopia-test-windows-x64-gnullvm"})
+    def test_webview2_loader_is_explicitly_shipped(self):
+        pkg = self.run_main(make_pe(), make_pe(dll=True), imports={"boostopia.exe": ["KERNEL32.dll", "libunwind.dll", "webview2loader.dll"]}, webview_loader=make_pe(dll=True))
+        imports = open(os.path.join(pkg, "IMPORTS.txt")).read()
+        self.assertIn("webview2loader.dll: pe32+ amd64", imports.lower())
+        self.assertTrue(os.path.isfile(os.path.join(pkg, "webview2loader.dll")))
+        with zipfile.ZipFile(pkg + ".zip") as z:
+            loader_entries = [n for n in z.namelist() if n.rsplit("/", 1)[-1].lower() == "webview2loader.dll"]
+            self.assertEqual(len(loader_entries), 1)
     def test_wrong_arch_dll_aborts_before_any_package(self):
         with self.assertRaises(SystemExit) as c: self.run_main(make_pe(), make_pe(0x014C, 0x10B, dll=True))
         self.assertIn("libunwind.dll", str(c.exception)); self.assertIn("i386", str(c.exception))
