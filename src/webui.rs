@@ -70,6 +70,7 @@ pub fn initialize(hwnd: isize, show_when_ready: bool) -> Result<(), String> {
 }
 
 pub fn sync_games() {
+    if !active() { return; }
     let payload = crate::web_games_json();
     let changed = LAST_GAMES.with(|last| {
         let mut last = last.borrow_mut();
