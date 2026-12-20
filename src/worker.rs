@@ -641,6 +641,19 @@ fn sysinfo(game_paths: &[String]) -> SysInfo {
         if p.peak as f64 > p.limit as f64 * 0.9 { s.advice.push("Commit peaked above 90% of the limit: a bigger (system-managed) pagefile on the SSD prevents out-of-memory crashes.".into()); }
     }
     if pfs.contains(&parse::PageFile::None) { s.advice.push("No pagefile: Windows can run out of commit and cannot write crash dumps. Use 'System managed size' on C:.".into()); }
+    for disk in &s.physical_disks {
+        let health = disk.health.trim();
+        let operational = disk.operational.trim();
+        let health_warning = !health.is_empty() && !health.eq_ignore_ascii_case("healthy") && !health.eq_ignore_ascii_case("unknown");
+        let operational_warning = !operational.is_empty() && !operational.eq_ignore_ascii_case("ok") && !operational.eq_ignore_ascii_case("online");
+        if health_warning || operational_warning {
+            s.advice.push(format!(
+                "Windows Storage provider reports physical-disk status '{}' / '{}'. Back up important data and review the device vendor's diagnostics; this is a warning signal, not a Boostopia diagnosis of hardware failure.",
+                if health.is_empty() { "unknown" } else { health },
+                if operational.is_empty() { "unknown" } else { operational }
+            ));
+        }
+    }
     for d in &s.drives {
         if d.seek == Some(true) && !d.holds.is_empty() { s.advice.push(format!("{}: reports a seek penalty (HDD) and holds {}. If Black Box shows read latency during stutters, move it to the SSD with Steam's Move install folder.", d.letter, d.holds.join(", "))); }
         if d.total > 0 && d.free * 100 / d.total < 10 { s.advice.push(format!("{}: has under 10% free space.", d.letter)); }
