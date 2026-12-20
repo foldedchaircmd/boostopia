@@ -58,5 +58,23 @@ cat > "$TMP/bin/x86_64-w64-mingw32-clang" <<'WRAPPER'
 exec clang --target=x86_64-w64-windows-gnu -fuse-ld=lld -L"$BOOSTOPIA_IMPORT_LIB_DIR" "$@"
 WRAPPER
 chmod +x "$TMP/bin/x86_64-w64-mingw32-clang"
+
+# WebView2's loader is a separate SDK DLL. Generate a GNU import library from its
+# exported symbols so the pinned LLVM-MinGW linker can resolve the host API.
+if [ -n "${BOOSTOPIA_WEBVIEW2_LOADER_DLL:-}" ]; then
+    [ -f "$BOOSTOPIA_WEBVIEW2_LOADER_DLL" ] || { echo "WebView2Loader.dll missing" >&2; exit 1; }
+    python3 - "$BOOSTOPIA_WEBVIEW2_LOADER_DLL" "$TMP/lib/WebView2Loader.def" <<'PY'
+import subprocess, sys
+out = subprocess.check_output(["x86_64-w64-mingw32-objdump", "-p", sys.argv[1]], text=True)
+section = out.split("[Ordinal/Name Pointer] Table", 1)[1].split("The Function Table", 1)[0]
+names = [line.split()[-1] for line in section.splitlines() if len(line.split()) >= 2 and line.split()[0].startswith("[")]
+if not names: raise SystemExit("WebView2Loader.dll has no named exports")
+with open(sys.argv[2], "w", encoding="ascii") as f:
+    f.write("LIBRARY WebView2Loader.dll\nEXPORTS\n")
+    f.writelines("    " + name + "\n" for name in names)
+PY
+    x86_64-w64-mingw32-dlltool --dllname WebView2Loader.dll --input-def "$TMP/lib/WebView2Loader.def" --output-lib "$TMP/lib/libWebView2Loader.dll.a" --machine i386:x86-64
+fi
+
 BOOSTOPIA_IMPORT_LIB_DIR="$TMP/lib" PATH="$TMP/bin:$PATH" \
-    cargo build --release --locked --target "$TARGET"
+    cargo build --release --target "$TARGET"

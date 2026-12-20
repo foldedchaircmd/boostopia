@@ -68,6 +68,11 @@ def main(exe, runtime_dir, out, label):
     except PEError as e: sys.exit("ERROR: %s" % e)
     system, shipped, unresolved, = resolve(exe, runtime_dir, objdump)
     if unresolved: sys.exit("ERROR: non-system imports not found in the pinned runtime (extend SYSTEM list if they are Windows DLLs): %s" % ", ".join(unresolved))
+    webview_loader = os.environ.get("BOOSTOPIA_WEBVIEW2_LOADER_DLL")
+    if webview_loader:
+        if not os.path.isfile(webview_loader): sys.exit("ERROR: BOOSTOPIA_WEBVIEW2_LOADER_DLL does not exist: %s" % webview_loader)
+        existing_loader = next((name for name in shipped if name.lower() == "webview2loader.dll"), None)
+        shipped[existing_loader or "WebView2Loader.dll"] = webview_loader
     lib = os.environ.get("BOOSTOPIA_LIBUNWIND_DLL")
     for n, p in shipped.items():
         if n.lower() == "libunwind.dll" and lib and sha(p) != sha(lib): sys.exit("ERROR: shipped libunwind.dll differs from BOOSTOPIA_LIBUNWIND_DLL used for linking")
@@ -79,6 +84,9 @@ def main(exe, runtime_dir, out, label):
     if not any(n.lower() == "libunwind.dll" for n in shipped): print("NOTE: exe does not import libunwind.dll; none shipped")
     pkg = os.path.join(out, "Boostopia-%s-windows-x64-gnullvm" % label); shutil.rmtree(pkg, ignore_errors=True); os.makedirs(pkg)
     shutil.copy(exe, os.path.join(pkg, "boostopia.exe"))
+    web_source = os.path.join(os.getcwd(), "web")
+    if not os.path.isfile(os.path.join(web_source, "index.html")): sys.exit("ERROR: supplied Redline UI web/index.html is missing")
+    shutil.copytree(web_source, os.path.join(pkg, "web"))
     for n, p in shipped.items(): shutil.copy(p, os.path.join(pkg, n))
     with open(os.path.join(pkg, "IMPORTS.txt"), "w") as f:
         f.write("Architecture (all shipped files verified PE32+ AMD64):\n" + "".join("  %s: %s\n" % (n, arch[n]) for n in sorted(arch, key=str.lower)) + "Shipped (non-system):\n" + "".join("  %s\n" % n for n in sorted(shipped)) + "System (not shipped):\n" + "".join("  %s\n" % n for n in system))
@@ -94,11 +102,11 @@ def main(exe, runtime_dir, out, label):
         f.write("--- llvm-mingw ---\n" + "".join("%s: %s\n" % kv for kv in info.items()))
         f.write("clang: %s\nobjdump: %s\n--- pe headers ---\n%s\n" % (run(["clang", "--version"]).split("\n")[0], run(["x86_64-w64-mingw32-objdump", "--version"]).split("\n")[0], "\n".join(hdr)))
         f.write("\nVERIFICATION STATUS: cross-built on a GitHub-hosted Linux runner. Native Windows runtime: UNVERIFIED.\n")
-    files = sorted(x for x in os.listdir(pkg) if x != "SHA256SUMS.txt")
+    files = sorted(os.path.relpath(os.path.join(root, name), pkg) for root, _, names in os.walk(pkg) for name in names if os.path.relpath(os.path.join(root, name), pkg) != "SHA256SUMS.txt")
     with open(os.path.join(pkg, "SHA256SUMS.txt"), "w") as f: f.writelines("%s  %s\n" % (sha(os.path.join(pkg, x)), x) for x in files)
     zp = pkg + ".zip"
     with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as z:
-        for x in sorted(os.listdir(pkg)): z.write(os.path.join(pkg, x), os.path.join(os.path.basename(pkg), x))
+        for x in sorted(files + ["SHA256SUMS.txt"]): z.write(os.path.join(pkg, x), os.path.join(os.path.basename(pkg), x))
     with open(zp + ".sha256", "w") as f: f.write("%s  %s\n" % (sha(zp), os.path.basename(zp)))
     print(open(os.path.join(pkg, "IMPORTS.txt")).read()); print(open(os.path.join(pkg, "SHA256SUMS.txt")).read()); print("zip:", zp, sha(zp))
 

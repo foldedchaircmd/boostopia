@@ -13,7 +13,11 @@ path = "src/main.rs"
 
 [target.'cfg(windows)'.dependencies.windows-sys]
 version = "0.52"
-features = ["Win32_Foundation","Win32_UI_WindowsAndMessaging","Win32_Graphics_Gdi","Win32_System_LibraryLoader","Win32_System_Threading","Win32_System_ProcessStatus","Win32_System_SystemInformation","Win32_System_Registry","Win32_UI_Shell","Win32_System_Diagnostics_ToolHelp","Win32_Security","Win32_Storage_FileSystem","Win32_Graphics_Dwm","Win32_UI_Input_KeyboardAndMouse","Win32_System_IO","Win32_System_Time"]
+features = ["Win32_Foundation","Win32_UI_WindowsAndMessaging","Win32_Graphics_Gdi","Win32_System_LibraryLoader","Win32_System_Threading","Win32_System_ProcessStatus","Win32_System_SystemInformation","Win32_System_Registry","Win32_UI_Shell","Win32_System_Diagnostics_ToolHelp","Win32_Security","Win32_Storage_FileSystem","Win32_Graphics_Dwm","Win32_UI_Input_KeyboardAndMouse","Win32_System_IO","Win32_System_Time","Win32_System_Com"]
+
+
+[target.'cfg(windows)'.dependencies.base64]
+version = "0.22"
 
 [profile.release]
 opt-level = "z"
@@ -21,3 +25,7 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+[target.'cfg(windows)'.dependencies.windows-webview]
+version = "0.101"
+default-features = false
