@@ -556,7 +556,575 @@ fn dispatch(a: Act) {
             redraw();
         }
         Act::DrawerClose => { s.drawer = 0; s.focus_point = None; redraw(); }
-        Act::DrawerPage(page) => { s.drawer = 0; show_page(page); }
+#![windows_subsystem = "windows"]
+//! Boostopia v1.0 - UI thread: window, tray, tick loop, actions. Heavy/slow work runs in worker.rs.
+#[allow(dead_code)]
+mod app;
+mod exec;
+mod pages_a;
+mod pages_b;
+mod pages_c;
+mod ui;
+mod wic;
+#[allow(dead_code)]
+mod win;
+#[allow(dead_code)]
+mod worker;
+
+use app::*;
+use boostopia::core::autoclean::{self, Cfg, GameMode, Plan, Standby, Trigger};
+use boostopia::core::diag::{self, Sample};
+use boostopia::core::gamegrid;
+use boostopia::core::instance::{classify_mutex, MutexOutcome};
+use boostopia::core::kv::Kv;
+use boostopia::core::parse;
+use boostopia::core::pulse::{Extras, HardwareFacts, Provenance, VolumeFacts};
+use boostopia::core::collect::ReadStatus;
+use boostopia::core::metric::MetricId;
+use boostopia::core::profiles::{self, Game};
+use boostopia::core::restore::{self, ProcessLiveness, RestoreHold};
+use boostopia::core::shell;
+use exec::{Cmd, TWEAKS};
+use std::{fs, mem, ptr};
+use ui::*;
+use win::*;
+use windows_sys::Win32::Foundation::*;
+use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::SystemInformation::GetTickCount64;
+use windows_sys::Win32::System::Threading::*;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+use windows_sys::Win32::UI::Shell::*;
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+use worker::{post, Job, Res};
+
+pub const BG_LOWER: &[&str] = &["chrome.exe", "msedge.exe", "msedgewebview2.exe", "zephium.exe", "helium.exe", "firefox.exe", "brave.exe", "opera.exe", "steamwebhelper.exe", "onedrive.exe", "searchhost.exe", "widgets.exe", "epicwebhelper.exe"];
+const BROWSERS: &[&str] = &["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "zephium.exe", "helium.exe"];
+const WM_TRAY: u32 = 0x400 + 1;
+const HEX_EDIT: usize = 1001;
+const HEX_ERROR: usize = 1002;
+const HEX_OK: usize = 1003;
+const HEX_CANCEL: usize = 1004;
+
+struct HexDialogState { done: bool, accepted: bool, value: u32 }
+
+unsafe extern "system" fn hex_dialog_proc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match m {
+        0x0001 => {
+            let cs = &*(lp as *const CREATESTRUCTW);
+            SetWindowLongPtrW(hw, -21, cs.lpCreateParams as isize);
+            let state = &mut *(cs.lpCreateParams as *mut HexDialogState);
+            let edit = CreateWindowExW(0x00000200, w("EDIT").as_ptr(), w(&boostopia::core::theme::hex_rgb(state.value)).as_ptr(), 0x50010080, 24, 52, 252, 28, hw, HEX_EDIT as isize, GetModuleHandleW(ptr::null()), ptr::null());
+            CreateWindowExW(0, w("STATIC").as_ptr(), w("Accent color (CSS format)").as_ptr(), 0x50000000, 24, 20, 252, 24, hw, 0, GetModuleHandleW(ptr::null()), ptr::null());
+            CreateWindowExW(0, w("STATIC").as_ptr(), w("").as_ptr(), 0x50000000, 24, 86, 300, 24, hw, HEX_ERROR as isize, GetModuleHandleW(ptr::null()), ptr::null());
+            CreateWindowExW(0, w("BUTTON").as_ptr(), w("OK").as_ptr(), 0x50010001, 118, 124, 76, 30, hw, HEX_OK as isize, GetModuleHandleW(ptr::null()), ptr::null());
+            CreateWindowExW(0, w("BUTTON").as_ptr(), w("Cancel").as_ptr(), 0x50010000, 202, 124, 76, 30, hw, HEX_CANCEL as isize, GetModuleHandleW(ptr::null()), ptr::null());
+            SetFocus(edit);
+            SendMessageW(edit, 0x00B1, 0, -1);
+            0
+        }
+        0x0111 => {
+            let id = (wp & 0xFFFF) as usize;
+            let state = &mut *((GetWindowLongPtrW(hw, -21)) as *mut HexDialogState);
+            if id == HEX_CANCEL { state.done = true; DestroyWindow(hw); }
+            else if id == HEX_OK {
+                let edit = GetDlgItem(hw, HEX_EDIT as i32);
+                let mut buf = [0u16; 64];
+                let n = GetWindowTextW(edit, buf.as_mut_ptr(), buf.len() as i32);
+                let input = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+                if let Some(value) = boostopia::core::theme::parse_hex(&input) { state.value = value; state.accepted = true; state.done = true; DestroyWindow(hw); }
+                else { SetWindowTextW(GetDlgItem(hw, HEX_ERROR as i32), w("Invalid color. Use #RRGGBB.").as_ptr()); }
+            }
+            0
+        }
+        0x0010 => { let state = &mut *((GetWindowLongPtrW(hw, -21)) as *mut HexDialogState); state.done = true; DestroyWindow(hw); 0 }
+        _ => DefWindowProcW(hw, m, wp, lp),
+    }
+}
+
+unsafe fn custom_hex_dialog(initial: u32) -> Option<u32> {
+    let class = w("BoostopiaHexDialog");
+    let wc = WNDCLASSW { style: 0, lpfnWndProc: Some(hex_dialog_proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: GetModuleHandleW(ptr::null()), hIcon: 0, hCursor: LoadCursorW(0, 32512 as *const u16), hbrBackground: (COLOR_WINDOW + 1) as isize, lpszMenuName: ptr::null(), lpszClassName: class.as_ptr() };
+    RegisterClassW(&wc);
+    let mut state = HexDialogState { done: false, accepted: false, value: initial };
+    let parent = st().hwnd;
+    EnableWindow(parent, 0);
+    let x = (GetSystemMetrics(0) - 320) / 2; let y = (GetSystemMetrics(1) - 210) / 2;
+    let hw = CreateWindowExW(0x00000001, class.as_ptr(), w("Boostopia · Custom accent").as_ptr(), 0x00C80000, x, y, 320, 210, parent, 0, GetModuleHandleW(ptr::null()), &mut state as *mut _ as *const core::ffi::c_void);
+    if hw == 0 { EnableWindow(parent, 1); return None; }
+    ShowWindow(hw, 1); UpdateWindow(hw);
+    let mut msg: MSG = mem::zeroed();
+    while !state.done && GetMessageW(&mut msg, 0, 0, 0) > 0 { TranslateMessage(&msg); DispatchMessageW(&msg); }
+    EnableWindow(parent, 1); SetForegroundWindow(parent);
+    state.accepted.then_some(state.value)
+}
+
+#[repr(C)]
+struct OfnW { l_struct_size: u32, hwnd_owner: isize, h_instance: isize, filter: *const u16, custom_filter: *mut u16, max_cust_filter: u32, filter_index: u32, file: *mut u16, max_file: u32, file_title: *mut u16, max_file_title: u32, initial_dir: *const u16, title: *const u16, flags: u32, file_offset: u16, file_extension: u16, def_ext: *const u16, cust_data: isize, hook: isize, template_name: *const u16, reserved_ptr: *mut core::ffi::c_void, reserved_dw: u32, flags_ex: u32 }
+#[link(name = "comdlg32")]
+extern "system" { fn GetOpenFileNameW(o: *mut OfnW) -> i32; }
+#[link(name = "winmm")]
+extern "system" { fn PlaySoundW(p: *const u8, h: isize, flags: u32) -> i32; }
+const _: () = assert!(mem::size_of::<OfnW>() == 152);
+static mut WAV: Vec<u8> = Vec::new();
+
+// ---------------- small helpers ----------------
+fn now_ms() -> u64 { unsafe { GetTickCount64() } }
+fn say(m: impl Into<String>) { let s = st(); s.msg = m.into(); s.msg_until = now_ms() + 6000; redraw(); }
+fn redraw() { unsafe { InvalidateRect(st().hwnd, ptr::null(), 0); } }
+fn msgbox(m: &str) { unsafe { MessageBoxW(st().hwnd, w(m).as_ptr(), w("Boostopia").as_ptr(), 0x40); } }
+fn confirm(m: &str) -> bool { unsafe { MessageBoxW(st().hwnd, w(m).as_ptr(), w("Boostopia").as_ptr(), 0x24) == 6 } }
+fn settings_path() -> String { format!("{}\\settings.ini", data_dir()) }
+fn games_path() -> String { format!("{}\\games.txt", data_dir()) }
+fn save_kv() { let _ = fs::create_dir_all(data_dir()); let _ = atomic_write(&settings_path(), st().kv.text().as_bytes()); }
+fn set(k: &str, v: &str) { st().kv.set(k, v); save_kv(); }
+fn save_games() { let _ = fs::create_dir_all(data_dir()); let _ = atomic_write(&games_path(), profiles::text(&st().games).as_bytes()); }
+fn save_ac() { let pairs = st().ac.to_pairs(); for (k, v) in pairs { st().kv.set(k, &v); } st().kv.set("ac_excl", &st().excl.join("|")); save_kv(); }
+fn balloon(title: &str, msg: &str) {
+    if !opt(O_NOTIFY) { return; }
+    unsafe {
+        let mut n: NOTIFYICONDATAW = mem::zeroed();
+        n.cbSize = mem::size_of::<NOTIFYICONDATAW>() as u32; n.hWnd = st().hwnd; n.uID = 1; n.uFlags = 0x10; n.dwInfoFlags = 0x10;
+        for (d, s) in [(&mut n.szInfoTitle[..], title), (&mut n.szInfo[..], msg)] { for (i, c) in s.encode_utf16().take(d.len() - 1).enumerate() { d[i] = c; } }
+        Shell_NotifyIconW(1, &n);
+    }
+}
+fn sfx(kind: usize) {
+    let pack = cfg(1);
+    if pack == 0 { return; }
+    let notes: &[(f32, f32, f32)] = match kind { 0 => &[(620.0, 900.0, 45.0)], 1 => &[(520.0, 700.0, 45.0), (780.0, 1100.0, 65.0)], 2 => &[(800.0, 640.0, 45.0), (520.0, 380.0, 65.0)], _ => &[(523.0, 523.0, 70.0), (659.0, 659.0, 70.0), (784.0, 784.0, 70.0), (1046.0, 1046.0, 170.0)] };
+    let (pitch, len) = match pack { 1 => (1.0, 1.0), 2 => (2.3, 0.35), _ => (1.5, 2.4) };
+    let mut pcm: Vec<u8> = Vec::new();
+    for &(a, b, ms) in notes {
+        let n = (22.05 * ms * len) as usize;
+        let mut ph = 0.0f32;
+        for i in 0..n {
+            let t = i as f32 / n as f32;
+            ph += (a + (b - a) * t) * pitch * 6.2832 / 22050.0;
+            let v = if pack == 3 { 0.7 * ph.sin() + 0.3 * (ph * 2.0).sin() } else { ph.sin() };
+            pcm.extend_from_slice(&((v * (t * 25.0).min(1.0) * (1.0 - t) * (1.0 - t) * 8000.0) as i16).to_le_bytes());
+        }
+    }
+    let n = pcm.len() as u32;
+    let mut f = b"RIFF".to_vec();
+    f.extend_from_slice(&(36 + n).to_le_bytes()); f.extend_from_slice(b"WAVEfmt ");
+    for x in [16u32, 0x0001_0001, 22050, 44100, 0x0010_0002] { f.extend_from_slice(&x.to_le_bytes()); }
+    f.extend_from_slice(b"data"); f.extend_from_slice(&n.to_le_bytes()); f.append(&mut pcm);
+    #[allow(static_mut_refs)]
+    unsafe { PlaySoundW(ptr::null(), 0, 0); WAV = f; PlaySoundW(WAV.as_ptr(), 0, 7); }
+}
+unsafe fn pick_file_in(title: &str, filter: &str, initial_dir: Option<&str>) -> Option<String> {
+    let mut f = [0u16; 520];
+    let filt: Vec<u16> = filter.encode_utf16().collect();
+    let t = w(title);
+    let initial = initial_dir.map(w);
+    let mut o: OfnW = mem::zeroed();
+    o.l_struct_size = 152;
+    o.hwnd_owner = st().hwnd;
+    o.filter = filt.as_ptr();
+    o.filter_index = 1;
+    o.file = f.as_mut_ptr();
+    o.max_file = 520;
+    o.title = t.as_ptr();
+    o.initial_dir = initial.as_ref().map(|path| path.as_ptr()).unwrap_or(ptr::null());
+    o.flags = 0x81808;
+    if GetOpenFileNameW(&mut o) != 0 { Some(from_w(&f)) } else { None }
+}
+unsafe fn pick_file(title: &str, filter: &str) -> Option<String> {
+    pick_file_in(title, filter, None)
+}
+/// Popup menu at the cursor; returns the chosen index.
+unsafe fn menu(items: &[String]) -> Option<usize> {
+    if items.is_empty() { return None; }
+    let m = CreatePopupMenu();
+    for (i, it) in items.iter().enumerate().take(40) { AppendMenuW(m, 0, 100 + i, w(it).as_ptr()); }
+    let mut pt = POINT { x: 0, y: 0 };
+    GetCursorPos(&mut pt);
+    let r = TrackPopupMenu(m, 0x100 | 0x80, pt.x, pt.y, 0, st().hwnd, ptr::null());
+    DestroyMenu(m);
+    if r >= 100 { Some(r as usize - 100) } else { None }
+}
+fn fg_pid() -> u32 { unsafe { let mut p = 0u32; GetWindowThreadProcessId(GetForegroundWindow(), &mut p); p } }
+fn running_apps() -> Vec<(u32, String, String)> {
+    let mut v: Vec<(u32, String, String)> = procs().into_iter().filter_map(|p| {
+        let m = proc_mem(p.pid)?; if m.ws < 80 * 1048576 { return None; }
+        let path = proc_path(p.pid)?; if path.to_lowercase().contains("\\windows\\") { return None; }
+        Some((p.pid, p.name, path))
+    }).collect();
+    v.sort_by(|a, b| a.1.cmp(&b.1)); v.dedup_by(|a, b| a.1 == b.1); v
+}
+
+// ---------------- game sessions ----------------
+fn find_game(ps: &[Proc]) -> Option<(u32, String, usize, u64)> {
+    let s = st();
+    let fg = if opt(O_FOCUS) { Some(fg_pid()) } else { None };
+    for p in ps {
+        if fg.is_some_and(|f| f != p.pid) { continue; }
+        let lname = p.name.to_lowercase();
+        if !s.games.iter().any(|g| g.auto && g.exe() == lname) { continue; }
+        // Capture process creation time during detection; boost_start rechecks it before applying.
+        let Some((created, _)) = proc_times(p.pid) else { continue; };
+        if restore::blocks_pid(&s.restore_holds, p.pid, Some(created)) { continue; }
+        let path = proc_path(p.pid);
+        if let Some(i) = s.games.iter().position(|g| g.auto && g.matches(path.as_deref(), &lname)) {
+            return Some((p.pid, path.unwrap_or(lname), i, created));
+        }
+    }
+    None
+}
+fn persist_restore_holds() {
+    let encoded = restore::encode_holds(&st().restore_holds);
+    st().kv.set("restore_holds", &encoded);
+    save_kv();
+}
+/// Remove a hold only after an explicit boost successfully starts for that process identity.
+fn clear_restore_hold_for(hold: RestoreHold) {
+    if restore::remove_hold(&mut st().restore_holds, hold) {
+        persist_restore_holds();
+    }
+}
+/// Prune holds only after confirmed exit or PID reuse. Unknown process state remains held.
+fn refresh_restore_hold() {
+    let holds = st().restore_holds.clone();
+    if holds.is_empty() { return; }
+    let mut kept = Vec::with_capacity(holds.len());
+    for hold in holds {
+        let (liveness, created) = match proc_alive(hold.pid) {
+            Alive::No => (ProcessLiveness::Exited, None),
+            Alive::Yes => (ProcessLiveness::Running, proc_times(hold.pid).map(|t| t.0)),
+            Alive::Unknown => (ProcessLiveness::Unknown, proc_times(hold.pid).map(|t| t.0)),
+        };
+        let observed = restore::observe(hold.created, liveness, created);
+        if let Some(hold) = hold.after_observation(observed) { kept.push(hold); }
+    }
+    if kept != st().restore_holds {
+        st().restore_holds = kept;
+        persist_restore_holds();
+    }
+}
+fn boost_start(pid: u32, path: &str, gi: Option<usize>, expected_created: Option<u64>) -> Option<RestoreHold> {
+    let s = st();
+    if s.boosted { return None; }
+    let Some((created, _)) = proc_times(pid) else { say("Could not open that process."); return None; };
+    if expected_created.is_some_and(|expected| expected != created) {
+        say("The game process changed during detection. Try Boost now again.");
+        return None;
+    }
+    let g = gi.and_then(|i| s.games.get(i).cloned());
+    s.boosted = true; s.gpid = pid; s.gcreated = created; s.gpath = path.to_string();
+    s.gname = g.as_ref().map(|g| g.display()).unwrap_or_else(|| path.rsplit('\\').next().unwrap_or(path).trim_end_matches(".exe").to_string());
+    s.started_ms = now_ms(); s.started_unix = unix_now(); s.ring.clear(); s.pulse.clear(); s.pulse_logged = 0; s.sess.clear(); s.sess_n = 0; s.incident = None; s.prev_gcpu = None; s.prev_io = None; s.warned = false;
+    let pairs: Vec<(u32, u32)> = procs().iter().map(|p| (p.pid, p.ppid)).collect();
+    s.game_tree = autoclean::descendants(pid, &pairs);
+    // Volume identity (V12.1.2): the game file's final volume GUID must match exactly one drive letter's volume GUID; otherwise UNKNOWN.
+    let drive: Option<char> = game_volume_letter(path);
+    s.gdrive = drive;
+    s.pdh = Pdh::open(drive);
+    s.pulse_hw = std::sync::Arc::new(pulse_hw(drive));
+    let g2 = g.clone().unwrap_or_else(|| Game::new(path, "", "manual"));
+    post(Job::BoostStart(worker::BoostReq { pid, created, path: path.to_string(), above_normal: g2.above_normal || opt(O_PRIO), high_perf: g2.high_perf || opt(O_POWER), lower_bg: g2.lower_bg || opt(O_BG), pause_search: opt(O_SEARCH), game_tree: s.game_tree.clone() }));
+    if opt(O_RECORD) {
+        let dir = format!("{}\\sessions", data_dir());
+        let _ = fs::create_dir_all(&dir);
+        s.sess_path = format!("{}\\{}-{}.csv", dir, file_stamp(), profiles::normalize(&s.gname).replace(|c: char| !c.is_ascii_alphanumeric(), "_"));
+        s.sess_buf = format!("{}\n", Sample::HEADER);
+    }
+    sfx(3);
+    balloon("Game session started", &format!("{} - Black Box recording. Ctrl+Alt+B marks a lag.", s.gname));
+    log(&format!("session start {}", path));
+    Some(RestoreHold::new(pid, created))
+}
+fn boost_stop(reason: &str) {
+    let s = st();
+    if !s.boosted { return; }
+    s.boosted = false;
+    post(Job::BoostStop);
+    flush_session();
+    let sm = diag::summarize(&s.sess);
+    let mins = (now_ms() - s.started_ms) as f64 / 60000.0;
+    if opt(O_RECORD) && sm.samples > 10 {
+        let o = |v: Option<f64>| v.map(|x| format!("{:.1}", x)).unwrap_or_default();
+        let o0 = |v: Option<f64>| v.map(|x| format!("{:.0}", x)).unwrap_or_default();
+        post(Job::SessionEnd { row: vec![file_stamp(), s.started_unix.to_string(), unix_now().to_string(), s.gname.clone(), format!("{:.1}", mins), sm.samples.to_string(), o(sm.cpu_avg), o(sm.game_cpu_p95), o0(sm.avail_p5), o0(sm.commit_peak), sm.priv_peak_mb.map(|x| x.to_string()).unwrap_or_default(), sm.ws_peak_mb.map(|x| x.to_string()).unwrap_or_default(), o(sm.page_reads_p95), o(sm.disk_ms_p95), o(sm.gpu_avg), s.sess_path.clone()] });
+    }
+    let na = |v: Option<f64>, u: &str| v.map(|x| format!("{:.0}{}", x, u)).unwrap_or_else(|| "n/a".into());
+    s.last_session = format!("Last session: {} · {:.0} min · lowest available RAM {} · peak commit {}", s.gname, mins, na(sm.avail_p5, " MB"), na(sm.commit_peak, "%"));
+    if let Some((r, m)) = boostopia::core::trend::private_mem_slope(&s.sess) { s.last_session += &format!(" · game private memory {:+.0} MB/h over {} min", r, m); }
+    s.pdh = None; s.gpid = 0; s.game_tree.clear(); s.mark_at = None; s.pulse.clear(); s.gdrive = None;
+    if s.closing == 0 && s.ac.enabled && s.ac.on_game_exit { if let Some(p) = autoclean::evaluate(&s.ac, &mut s.acs, &ac_sample(false, true)) { run_ac(p, false); } }
+    log(&format!("session end ({}). {}", reason, s.last_session));
+    say(format!("Session ended ({}). Changes are being restored.", reason));
+}
+fn flush_session() {
+    let s = st();
+    if s.sess_buf.is_empty() || s.sess_path.is_empty() { return; }
+    post(Job::SessionAppend { path: s.sess_path.clone(), text: mem::take(&mut s.sess_buf) });
+}
+fn load_sessions() {
+    let s = st();
+    s.sessions_txt.clear();
+    let t = fs::read_to_string(format!("{}\\sessions.csv", data_dir())).unwrap_or_default();
+    for l in t.lines().skip(1).collect::<Vec<_>>().into_iter().rev().take(8) {
+        let f = parse::csv_split(l);
+        if f.len() < 15 { continue; }
+        s.sessions_txt.push(format!("{}  {}  {} min · CPU avg {}% · game CPU p95 {}% · min avail {} MB · hard faults p95 {}/s · disk p95 {} ms", f[0].get(..13).unwrap_or(&f[0]), f[3], f[4], f[6], f[7], f[8], f[12], f[13]));
+    }
+}
+fn session_windows() -> Vec<(i64, i64, String)> {
+    let t = fs::read_to_string(format!("{}\\sessions.csv", data_dir())).unwrap_or_default();
+    t.lines().skip(1).filter_map(|l| { let f = parse::csv_split(l); Some((f.get(1)?.parse().ok()?, f.get(2)?.parse().ok()?, f.get(3)?.clone())) }).collect()
+}
+
+// ---------------- sampling ----------------
+fn ac_sample(gaming: bool, exited: bool) -> autoclean::Sample {
+    let s = st();
+    let _ = exited;
+    autoclean::Sample { now_ms: now_ms(), avail_mb: s.avail_mb, commit_pct: s.commit.map(|c| (c.0 * 100.0 / c.1.max(0.1)) as u32), standby_mb: s.lists.map(|l| l.standby_mb), free_mb: s.lists.map(|l| l.free_mb), page_reads: s.pdh_idle.as_ref().or(s.pdh.as_ref()).and_then(|p| p.value(p.page_reads)), gaming }
+}
+fn run_ac(plan: Plan, manual: bool) {
+    let s = st();
+    if s.ac_running { return; }
+    s.ac_running = true;
+    post(Job::AutoClean { plan, game_tree: s.game_tree.clone(), fg: fg_pid(), excl: s.excl.clone(), manual });
+}
+fn manual_plan(standby: Standby, trim: bool, temp: bool) -> Plan {
+    Plan { trigger: Trigger::Manual, standby, trim, temp, bin: false, dns: false, reason: "you asked".into(), in_game: st().boosted }
+}
+/// None when GetSystemTimes fails: the caller must treat CPU as unavailable, not as 0 %.
+fn sys_times() -> Option<(u64, u64, u64)> { unsafe { let (mut i, mut k, mut u) = (mem::zeroed(), mem::zeroed(), mem::zeroed()); if GetSystemTimes(&mut i, &mut k, &mut u) == 0 { return None; } Some((ft(i), ft(k), ft(u))) } }
+
+fn on_tick() {
+    let s = st();
+    s.tick += 1;
+    let visible = unsafe { IsWindowVisible(s.hwnd) != 0 && IsIconic(s.hwnd) == 0 };
+    if s.theme_mode == 2 {
+        let dark = system_dark();
+        if dark != s.system_dark {
+            s.system_dark = dark;
+            unsafe { apply_caption(); }
+            redraw();
+        }
+    }
+    // CPU needs a successful read AND a baseline; otherwise it is unavailable this tick (never a made-up 0 %, never last tick's value).
+    s.cpu = None;
+    if let Some(t) = sys_times() {
+        if let Some(p) = s.last_sys {
+            let (di, dk, du) = (t.0.wrapping_sub(p.0), t.1.wrapping_sub(p.1), t.2.wrapping_sub(p.2));
+            if dk + du > 0 { s.cpu = Some((((dk + du).saturating_sub(di)) as f32 * 100.0 / (dk + du) as f32).clamp(0.0, 100.0)); }
+        }
+        s.last_sys = Some(t);
+    }
+    // Memory / commit: a failed read invalidates the previous value instead of leaving it to look current.
+    match mem_status() {
+        Some(m) => { s.ram_total = m.total as f64 / 1073741824.0; s.avail_mb = Some(m.avail / 1048576); s.ram_used = m.total.saturating_sub(m.avail) as f64 / 1073741824.0; s.ram_pct = m.load; s.mem_raw = Some((m.total, m.load)); }
+        None => { s.avail_mb = None; s.mem_raw = None; }
+    }
+    match perf_info() {
+        Some(p) => { s.commit = Some((p.commit as f64 / 1073741824.0, p.limit as f64 / 1073741824.0)); s.commit_raw = Some((p.commit, p.limit)); s.page_size = p.page; }
+        None => { s.commit = None; s.commit_raw = None; }
+    }
+    if visible || s.ac.enabled { s.lists = mem_lists(s.page_size); s.lists_ms = s.lists.map(|_| now_ms()); }
+    let ps = if !s.boosted && (s.auto || opt(O_HEUR)) || (visible && s.tick % 3 == 1) { procs() } else { vec![] };
+    // memory hogs, grouped by name (only when someone looks)
+    if visible && s.tick % 3 == 1 && (s.page == 0 || s.page == 5) {
+        let mut m: std::collections::HashMap<String, (u64, u64, u32)> = std::collections::HashMap::new();
+        for p in &ps { if let Some(pm) = proc_mem(p.pid) { let e = m.entry(p.name.clone()).or_default(); e.0 += pm.ws; e.1 += pm.private; e.2 += 1; } }
+        let mut v: Vec<(String, u64, u64, u32)> = m.into_iter().filter(|x| x.0 != "System" && x.0 != "Memory Compression" && x.0 != "Registry").map(|(k, x)| (k.to_lowercase(), x.0, x.1, x.2)).collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1)); v.truncate(8); s.hogs = v;
+    }
+    // A user-restored process stays unboosted until it exits. Unknown identity is kept held.
+    refresh_restore_hold();
+    // game detection
+    if !s.boosted && s.auto {
+        if let Some((pid, path, i, created)) = find_game(&ps) { let _ = boost_start(pid, &path, Some(i), Some(created)); }
+        else if opt(O_HEUR) && s.heur.is_none() && s.tick % 5 == 0 { heuristic(); }
+    }
+    // in-session
+    if s.boosted {
+        match proc_alive(s.gpid) { Alive::No => { boost_stop("game closed"); } _ => { if !same_process(s.gpid, s.gcreated, &s.gpath) && matches!(proc_alive(s.gpid), Alive::No) { boost_stop("game closed"); } } }
+    }
+    if s.boosted { sample_game(); }
+    // auto-clean policy (idle pdh for hard faults when needed)
+    if s.ac.enabled {
+        if s.ac.need_hardfaults && s.pdh_idle.is_none() && !s.boosted { s.pdh_idle = Pdh::open(None); }
+        if let Some(p) = s.pdh_idle.as_ref() { p.collect(); }
+        let smp = ac_sample(s.boosted, false);
+        if let Some(plan) = autoclean::evaluate(&s.ac, &mut s.acs, &smp) { if !s.ac_running { run_ac(plan, false); } }
+    } else if s.pdh_idle.is_some() { s.pdh_idle = None; }
+    // adaptive timer: 1 s while gaming, 2 s visible, 5 s hidden (near-zero idle)
+    let want: u32 = if s.boosted { 1000 } else if visible { 2000 } else { 5000 };
+    unsafe { SetTimer(s.hwnd, 1, want, None); }
+    if visible { redraw(); }
+}
+fn heuristic() {
+    let s = st();
+    unsafe {
+        let hw = GetForegroundWindow();
+        if hw == 0 || hw == s.hwnd { return; }
+        let mut r: RECT = mem::zeroed();
+        GetWindowRect(hw, &mut r);
+        if r.right - r.left < GetSystemMetrics(0) || r.bottom - r.top < GetSystemMetrics(1) { return; }
+        let pid = fg_pid();
+        let Some(path) = proc_path(pid) else { return };
+        let l = path.to_lowercase();
+        if l.contains("\\windows\\") || BROWSERS.iter().any(|b| l.ends_with(b)) || s.ignore.contains(&l) || l.ends_with("explorer.exe") { return; }
+        let exe = l.rsplit('\\').next().unwrap_or(&l);
+        // Do not suggest a game that is already in the library, even if its Auto-Boost toggle is off.
+        if s.games.iter().any(|g| g.matches(Some(&path), exe)) { return; }
+        // A held process must not bypass Restore through the fullscreen-app heuristic.
+        if s.restore_holds.iter().any(|h| h.pid == pid)
+            && restore::blocks_pid(&s.restore_holds, pid, proc_times(pid).map(|t| t.0)) { return; }
+        s.heur = Some((pid, path));
+    }
+}
+fn sample_game() {
+    let s = st();
+    let now = now_ms();
+    if let Some(p) = s.pdh.as_ref() { p.collect(); }
+    let gt = proc_times(s.gpid);
+    let game_cpu = match (gt, s.prev_gcpu) { (Some((_, c)), Some((pc, pt))) if now > pt => Some(((c.saturating_sub(pc)) as f64 / 10_000.0 / (now - pt) as f64 * 100.0 / s.ncpu as f64) as f32), _ => None };
+    if let Some((_, c)) = gt { s.prev_gcpu = Some((c, now)); }
+    let io = proc_io(s.gpid);
+    let io_kbs = match (io, s.prev_io) { (Some((r, w2)), Some((pr, pt))) if now > pt => Some(((r + w2).saturating_sub(pr) as f64 / 1024.0 / ((now - pt) as f64 / 1000.0)) as f32), _ => None };
+    if let Some((r, w2)) = io { s.prev_io = Some((r + w2, now)); }
+    let pm = proc_mem(s.gpid);
+    let pdh = s.pdh.as_ref();
+    let fg = s.game_tree.contains(&fg_pid());
+    // Busiest process outside the game (% of total CPU, delta since last sample). Only runs while a game session records.
+    let top_other = {
+        let dt = if s.prev_cpu_ms > 0 && now > s.prev_cpu_ms && now - s.prev_cpu_ms < 5000 { (now - s.prev_cpu_ms) as f64 } else { 0.0 };
+        let me = std::process::id();
+        let mut cur: std::collections::HashMap<u32, u64> = std::collections::HashMap::new();
+        let mut best = 0f64;
+        for p in procs() {
+            if p.pid <= 4 || p.pid == me || s.game_tree.contains(&p.pid) { continue; }
+            if let Some((_, c)) = proc_times(p.pid) {
+                if dt > 0.0 { if let Some(&pc) = s.prev_cpu_map.get(&p.pid) { let pct = c.saturating_sub(pc) as f64 / 10_000.0 / dt * 100.0 / s.ncpu.max(1) as f64; if pct > best { best = pct; } } }
+                cur.insert(p.pid, c);
+            }
+        }
+        s.prev_cpu_map = cur; s.prev_cpu_ms = now;
+        if dt > 0.0 { Some(best as f32) } else { None }
+    };
+    // V12.1.5 provenance: read each PDH metric ONCE as Result<value, ReadStatus>; the Sample keeps the value, `why` keeps the cause.
+    let gpid = s.gpid;
+    let rd = |f: &dyn Fn(&Pdh) -> Result<f64, ReadStatus>| -> Result<f64, ReadStatus> { match pdh { Some(p) => f(p), None => Err(ReadStatus::NotOpened) } };
+    let (r_core, r_pr, r_dl, r_dq, r_dw) = (rd(&|p| p.max_core_st()), rd(&|p| p.value_st(p.page_reads)), rd(&|p| p.dvalue_st(p.disk_lat)), rd(&|p| p.dvalue_st(p.disk_q)), rd(&|p| p.dvalue_st(p.disk_wlat)));
+    let (r_gpu, r_dpc, r_int) = (rd(&|p| p.gpu_3d_st(gpid)), rd(&|p| p.value_st(p.dpc)), rd(&|p| p.value_st(p.intr)));
+    let mut why = Provenance::default();
+    for (id, r) in [(MetricId::CpuMaxCorePct, &r_core), (MetricId::PageReadsPerSec, &r_pr), (MetricId::VolReadLatencyMs, &r_dl), (MetricId::VolQueueLength, &r_dq), (MetricId::VolWriteLatencyMs, &r_dw),
+                    (MetricId::ProcGpu3dPct, &r_gpu), (MetricId::DpcTimePct, &r_dpc), (MetricId::InterruptTimePct, &r_int)] { why.note(id, r); }
+    let mark = s.mark_next; s.mark_next = false;
+    let smp = Sample {
+        t_ms: now - s.started_ms, cpu: s.cpu, max_core: r_core.ok().map(|v| v as f32), game_cpu, avail_mb: s.avail_mb,
+        commit_pct: s.commit.map(|c| (c.0 * 100.0 / c.1.max(0.1)) as f32), game_ws_mb: pm.map(|m| m.ws / 1048576), game_priv_mb: pm.map(|m| m.private / 1048576),
+        page_reads: r_pr.ok().map(|v| v as f32), disk_lat_ms: r_dl.ok().map(|v| (v * 1000.0) as f32), disk_queue: r_dq.ok().map(|v| v as f32),
+        gpu_util: r_gpu.ok().map(|v| v as f32), game_io_kbs: io_kbs, top_other_cpu: top_other, fg, mark,
+        // V12.1: DPC/interrupt are system-wide PDH percentages; write latency is seconds -> ms like read latency; vol None = unknown drive.
+        dpc_pct: r_dpc.ok().map(|v| v as f32), int_pct: r_int.ok().map(|v| v as f32),
+        disk_write_ms: r_dw.ok().map(|v| (v * 1000.0) as f32), vol: if pdh.map_or(false, |p| p.drive_verified() == Some(true)) { s.gdrive } else { None },
+    };
+    s.ring.push(smp);
+    pulse_snapshot(&smp, &why);
+    s.sess_n += 1;
+    if s.sess_n % s.sess_stride == 0 { s.sess.push(smp); if s.sess.len() > 7200 { s.sess = s.sess.iter().step_by(2).copied().collect(); s.sess_stride *= 2; } }
+    if opt(O_RECORD) && !s.sess_path.is_empty() { s.sess_buf.push_str(&smp.csv()); s.sess_buf.push('\n'); if s.sess_n % 30 == 0 { flush_session(); } }
+    if let Some((t, unix)) = s.mark_at { if s.tick >= t + 6 { s.mark_at = None; post(Job::Incident(worker::IncidentReq { samples: s.ring.last_n(66), game: s.gname.clone(), mark_unix: unix })); } }
+    if s.tick % 5 == 0 { s.browsers_open = procs().iter().any(|p| BROWSERS.contains(&p.name.to_lowercase().as_str())); }
+    if let (false, Some(a)) = (s.warned, s.avail_mb) { if a < 700 { s.warned = true; balloon("Memory is very low", &format!("Only {} MB available while playing. Close a browser or check Black Box.", a)); } }
+}
+/// V12.1 Pulse hardware facts (slow-changing). Unknown stays None; OS/CPU strings are not read here (registry work on the UI thread).
+fn pulse_hw(drive: Option<char>) -> HardwareFacts {
+    let s = st();
+    let volumes = drive.map(|l| { let d = disk_free(&format!("{}:\\", l)); VolumeFacts { letter: l, total_bytes: d.map(|x| x.1), free_bytes: d.map(|x| x.0), rotational: None, hosts_pagefile: None } }).into_iter().collect();
+    HardwareFacts { logical_cores: if s.ncpu > 0 { Some(s.ncpu) } else { None }, ram_total_bytes: s.mem_raw.map(|m| m.0), elevated: Some(s.elevated), volumes, ..Default::default() }
+}
+const PULSE_HIST: usize = 30;
+/// Builds the canonical context for this tick from the live readers (Sample + same-tick Mem/Perf + Lists) and keeps a bounded history.
+/// Observation only: nothing here decides or changes anything. Contradictions are logged (max 5 lines per session) for field verification.
+fn pulse_snapshot(smp: &Sample, why: &Provenance) {
+    let s = st();
+    let lists = match (s.lists, s.lists_ms.and_then(|t| t.checked_sub(s.started_ms))) {
+        (Some(l), Some(t)) => Some((t, l.free_mb << 20, l.standby_mb << 20, l.modified_mb << 20)),
+        _ => None,
+    };
+    let x = Extras { mem_total: s.mem_raw.map(|m| m.0), mem_load_pct: s.mem_raw.map(|m| m.1), commit_used: s.commit_raw.map(|c| c.0), commit_limit: s.commit_raw.map(|c| c.1), lists };
+    let ctx = boostopia::core::pulse::from_live_with(smp, Some((s.gpid, s.gcreated)), &x, why, s.pulse_hw.clone());
+    let c = ctx.contradictions();
+    if !c.is_empty() && s.pulse_logged < 5 { s.pulse_logged += 1; log(&format!("pulse: data-quality contradiction at {} s: {:?}", smp.t_ms / 1000, c)); }
+    if s.pulse.len() >= PULSE_HIST { s.pulse.pop_front(); }
+    s.pulse.push_back(ctx);
+}
+fn mark_lag() {
+    let s = st();
+    if !s.boosted { say("Black Box only records during a game session."); return; }
+    if s.mark_at.is_some() { return; }
+    s.mark_next = true;
+    s.mark_at = Some((s.tick, unix_now()));
+    sfx(0);
+    say("Lag marked - analysing the last 60 s (+6 s after)…");
+}
+fn close_browsers() -> u32 {
+    unsafe extern "system" fn cb(h: HWND, lp: LPARAM) -> BOOL {
+        let mut pid = 0u32; GetWindowThreadProcessId(h, &mut pid);
+        let v = &mut *(lp as *mut (Vec<u32>, u32));
+        if IsWindowVisible(h) != 0 && GetWindow(h, 4) == 0 && v.0.contains(&pid) { PostMessageW(h, 0x0010, 0, 0); v.1 += 1; }
+        1
+    }
+    let pids: Vec<u32> = procs().into_iter().filter(|p| BROWSERS.contains(&p.name.to_lowercase().as_str())).map(|p| p.pid).collect();
+    let mut data = (pids, 0u32);
+    unsafe { EnumWindows(Some(cb), &mut data as *mut _ as isize); }
+    data.1
+}
+
+// ---------------- Project Zomboid ----------------
+fn pz_find() {
+    let s = st();
+    s.pz_checked = true;
+    let mut libs = vec![];
+    if let Some(sp) = reg_text(false, "Software\\Valve\\Steam", "SteamPath") {
+        let sp = sp.replace('/', "\\");
+        libs.push(sp.clone());
+        if let Ok(v) = fs::read_to_string(format!("{}\\steamapps\\libraryfolders.vdf", sp)) { libs.extend(parse::steam_library_paths(&v)); }
+    }
+    for l in libs {
+        let p = format!("{}\\steamapps\\common\\ProjectZomboid\\ProjectZomboid64.json", l.trim_end_matches('\\'));
+        if let Ok(t) = fs::read_to_string(&p) {
+            s.pz_path = p;
+            if let Ok((a, b)) = parse::xmx_span(&t) { s.pz_cur = t[a..b].to_string(); if let Some(mb) = parse::xmx_mb(&s.pz_cur) { s.pz_gb = ((mb / 1024) as u32).clamp(1, 16); } }
+            return;
+        }
+    }
+}
+
+// ---------------- actions ----------------
+fn dispatch(a: Act) {
+    if st().closing != 0 { return; } // shutting down: accept no new actions
+    let s = st();
+    match a {
+        Act::Tab(i) => show_page(i),
+        Act::Utilities => {
+            s.drawer = if s.drawer == 1 { 0 } else { 1 };
+            s.focus_point = None;
+            redraw();
+        }
+        Act::QuickAccess => {
+            s.drawer = if s.drawer == 2 { 0 } else { 2 };
+            s.focus_point = None;
+            redraw();
+        }
+        Act::DrawerClose => { s.drawer = 0; s.focus_point = None; redraw(); }
+        Act::SettingsTab(tab) => { s.settings_tab = tab.min(5); set("settings_tab", &s.settings_tab.to_string()); }
+        Act::GreetingNext => {
+            let previous = s.kv.u32_or("last_intro_index", u32::MAX) as usize;
+            let seed = now_ms().wrapping_add(unix_now() as u64).wrapping_add(std::process::id() as u64);
+            let copy = boostopia::core::presentation::launch_copy(seed, previous);
+            s.welcome_greeting = copy.greeting.to_string();
+            s.welcome_detail = copy.support.to_string();
+            s.sidebar_tagline = copy.sidebar.to_string();
+            set("last_intro_index", &copy.index.to_string());
+            say("A new local greeting has been selected.");
+        }
         Act::ActivateFocused => activate_focused(),
         Act::Back => {
             if s.drawer != 0 {
@@ -3017,6 +3585,7 @@ fn load_settings() {
     };
     s.accent = s.kv.u32_or("accent", 6).min(7) as usize;
     s.season_region = s.kv.u32_or("season_region", 0).min(1) as u8;
+    s.settings_tab = s.kv.u32_or("settings_tab", 0).min(5) as usize;
     s.season_override = s.kv.u32_or("season_override", 0).min(4) as u8;
     s.custom_accent = s.kv.get("custom_accent").and_then(|v| boostopia::core::theme::parse_hex(v)).unwrap_or(0x00CC66CC);
     s.density = s.kv.u32_or("density", 0).min(1) as usize;
