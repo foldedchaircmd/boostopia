@@ -655,9 +655,10 @@ fn dispatch(a: Act) {
             if gamegrid::find_by_id(&s.games, id).is_none() {
                 return;
             }
-            if let Some(source) = pick_file("Choose a game cover (BMP)", "Bitmap images (*.bmp)\0*.bmp\0\0") {
-                if !source.to_ascii_lowercase().ends_with(".bmp") {
-                    say("Please choose a BMP image. PNG/JPEG artwork is not supported by this first local-cover importer.");
+            if let Some(source) = pick_file("Choose a game cover", "Image files (*.bmp;*.png;*.jpg;*.jpeg)\0*.bmp;*.png;*.jpg;*.jpeg\0\0") {
+                let extension = source.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+                if !["bmp", "png", "jpg", "jpeg"].contains(&extension.as_str()) {
+                    say("Choose a BMP, PNG or JPEG image.");
                     return;
                 }
                 match fs::metadata(&source) {
@@ -672,8 +673,9 @@ fn dispatch(a: Act) {
                     }
                 }
                 let folder = format!("{}\\artwork", win::data_dir());
-                let target = format!("{}\\{:016x}.bmp", folder, id);
+                let target = format!("{}\\{:016x}.{}", folder, id, extension);
                 clear_artwork_cache_entry(id);
+                for ext in ["bmp", "png", "jpg", "jpeg"] { let _ = fs::remove_file(format!("{}\\{:016x}.{}", folder, id, ext)); }
                 if let Err(e) = fs::create_dir_all(&folder).and_then(|_| fs::copy(&source, &target).map(|_| ())) {
                     say(format!("Could not save cover art: {}", e));
                 } else {
