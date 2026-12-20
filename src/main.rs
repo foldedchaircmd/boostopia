@@ -1196,7 +1196,6 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 redraw();
             } else if st().closing == 0 {
                 on_tick();
-                webui::sync_games();
             }
             0
         }
