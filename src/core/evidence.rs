@@ -222,6 +222,8 @@ pub fn to_json(
             "    \"hardware\":{{\"os\":{},\"cpu\":{},\"logical_cores\":{},\"ram_total_bytes\":{},\"gpus\":{},\"display\":{},\"power_plan\":{}}},\n",
             "    \"profile\":{{\"auto_boost\":{},\"high_performance_plan\":{},\"above_normal_priority\":{},\"lower_background_priority\":{},\"pause_windows_search\":{}}}}},\n",
             "  \"capture\":{{\"sample_schema_version\":{},\"sample_count\":{},\"summary\":{{\"minutes\":{:.4},\"cpu_average_pct\":{},\"game_cpu_p95_pct\":{},\"available_ram_p5_mb\":{},\"commit_peak_pct\":{},\"game_private_peak_mb\":{},\"game_working_set_peak_mb\":{},\"page_reads_p95\":{},\"volume_read_latency_p95_ms\":{},\"gpu_3d_average_pct\":{}}},\n",
+        assert!(doc.contains("\\\"file_size_bytes\\\":123456"));
+        assert!(doc.contains("\\\"file_modified_unix\\\":1700000000"));
             "    \"samples\":[{}]}},\n",
             "  \"findings\":[{}],\n",
             "  \"related_events\":{}\n",
@@ -287,11 +289,37 @@ mod tests {
     }
 
     #[test]
-    fn run_fingerprint_changes_when_profile_or_hardware_changes() {
+    #[test]
+    fn run_fingerprint_changes_when_profile_hardware_or_game_build_metadata_changes() {
         let baseline = context(SessionProfile::default());
-        let mut changed = SessionProfile::default();
-        changed.above_normal_priority = true;
-        assert_ne!(baseline.run_fingerprint, context(changed).run_fingerprint);
+        let mut changed_profile = SessionProfile::default();
+        changed_profile.above_normal_priority = true;
+        assert_ne!(baseline.run_fingerprint, context(changed_profile).run_fingerprint);
+
+        let profile = SessionProfile::default();
+        let base = run_fingerprint(
+            "Example Game", "C:\\Games\\Example\\game.exe", "steam:123",
+            Some(123456), Some(1_700_000_000),
+            "Windows 11 build 26100", "Example CPU", Some(16),
+            Some(32 * 1024 * 1024 * 1024), &["GPU A".into()], Some("1920x1080 @ 144 Hz"),
+            Some("Balanced"), Some('D'), &profile,
+        );
+        let size_changed = run_fingerprint(
+            "Example Game", "C:\\Games\\Example\\game.exe", "steam:123",
+            Some(123457), Some(1_700_000_000),
+            "Windows 11 build 26100", "Example CPU", Some(16),
+            Some(32 * 1024 * 1024 * 1024), &["GPU A".into()], Some("1920x1080 @ 144 Hz"),
+            Some("Balanced"), Some('D'), &profile,
+        );
+        let modified_changed = run_fingerprint(
+            "Example Game", "C:\\Games\\Example\\game.exe", "steam:123",
+            Some(123456), Some(1_700_000_001),
+            "Windows 11 build 26100", "Example CPU", Some(16),
+            Some(32 * 1024 * 1024 * 1024), &["GPU A".into()], Some("1920x1080 @ 144 Hz"),
+            Some("Balanced"), Some('D'), &profile,
+        );
+        assert_ne!(base, size_changed);
+        assert_ne!(base, modified_changed);
     }
 
     #[test]
