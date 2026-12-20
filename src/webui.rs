@@ -39,7 +39,11 @@ pub fn initialize(hwnd: isize, show_when_ready: bool) -> Result<(), String> {
                 let web = host.webview();
                 if let Err(e) = web.set_virtual_host_name_to_folder_mapping(
                     "appassets.boostopia", &web_dir, HostResourceAccessKind::Allow,
-                ) { crate::log(&format!("WebView2 resource mapping failed: {e}")); if show_when_ready { unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW); } } return; }
+                ) {
+                    crate::log(&format!("WebView2 resource mapping failed: {e}"));
+                    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(0, crate::w(&format!("Could not map Boostopia's bundled UI assets: {e}")).as_ptr(), crate::w("Boostopia UI error").as_ptr(), 0x10); }
+                    return;
+                }
                 let _ = web.settings().map(|s| {
                     let _ = s.set_dev_tools_enabled(false);
                     let _ = s.set_default_context_menus_enabled(false);
@@ -88,7 +92,9 @@ pub fn initialize(hwnd: isize, show_when_ready: bool) -> Result<(), String> {
             }
             Err(e) => {
                 crate::log(&format!("WebView2 initialization failed: {e}"));
-                if show_when_ready { unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(hwnd as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW); } }
+                if show_when_ready {
+                    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(0, crate::w(&format!("WebView2 could not initialize: {e}")).as_ptr(), crate::w("Boostopia UI error").as_ptr(), 0x10); }
+                }
             },
         }
     }).map_err(|e| e.to_string())
