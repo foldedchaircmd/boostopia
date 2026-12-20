@@ -100,7 +100,10 @@ pub fn initialize(hwnd: isize, show_when_ready: bool) -> Result<(), String> {
                         if action == "__boostopia_ui_ready__" {
                             UI_READY.store(true, Ordering::SeqCst);
                             reveal_if_ready();
-                            crate::log("Redline UI signaled that initialization and first paint completed.");
+                            // A worker may have delivered the library before the WebView page
+                            // registered receiveGames. Replay the latest snapshot after first paint.
+                            sync_games_force();
+                            crate::log("Redline UI signaled that initialization and first paint completed; latest game library snapshot replayed.");
                         } else if let Some(detail) = action.strip_prefix("__boostopia_ui_error__:") {
                             crate::log(&format!("Redline UI JavaScript error: {detail}"));
                             unsafe { windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(0, crate::w(&format!("Boostopia's Redline interface failed to initialize:\n\n{detail}")).as_ptr(), crate::w("Boostopia UI error").as_ptr(), 0x10); }
@@ -163,7 +166,7 @@ pub fn sync_games() {
 
 pub fn sync_metrics(payload: &str) {
     if !active() { return; }
-    let script = format!("window.boostopiaNative&&window.boostopiaNative.receiveMetrics({});", payload);
+    let script = format!("window.boostopiaNative&&typeof window.boostopiaNative.receiveMetrics==='function'&&window.boostopiaNative.receiveMetrics({});", payload);
     HOST.with(|slot| {
         if let Some(host) = slot.borrow().as_ref() {
             if let Err(e) = host.webview().execute_script(&script, |_| {}) {
@@ -173,8 +176,13 @@ pub fn sync_metrics(payload: &str) {
     });
 }
 
+pub fn sync_games_force() {
+    LAST_GAMES.with(|last| last.borrow_mut().clear());
+    sync_games();
+}
+
 pub fn sync_status(message: &str) {
-    let script = format!("window.boostopiaNative&&window.boostopiaNative.receiveStatus({});", crate::json_string(message));
+    let script = format!("window.boostopiaNative&&typeof window.boostopiaNative.receiveStatus==='function'&&window.boostopiaNative.receiveStatus({});", crate::json_string(message));
     HOST.with(|slot| {
         if let Some(host) = slot.borrow().as_ref() {
             if let Err(e) = host.webview().execute_script(&script, |_| {}) {
