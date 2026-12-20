@@ -868,7 +868,7 @@ fn on_result(r: Res) {
     match r {
         Res::Status(m) => {
             s.busy = s.busy.saturating_sub(1); s.clean_busy = false;
-            if m.contains("Crash dumps on for ") || m.contains("Crash dumps off:") {
+            if m.contains("Crash dumps on for ") || m.contains("Crash dumps off:") || m.contains("Crash dumps were not enabled by Boostopia.") {
                 if let Some(pending)=s.kv.get("pending_dump").map(String::from) {
                     if let Some((exe,on))=pending.rsplit_once('|') {
                         if let Some(game)=s.games.iter_mut().find(|g|g.exe().eq_ignore_ascii_case(exe)) { game.dumps=on=="1"; save_games(); }
@@ -876,9 +876,9 @@ fn on_result(r: Res) {
                     set("pending_dump","");
                 }
             }
-            say(m);
+            webui::sync_status(&m); say(m);
         }
-        Res::Popup(m) => { s.busy = s.busy.saturating_sub(1); if s.kv.get("pending_dump").is_some() { set("pending_dump",""); say("Crash-dump setting was not applied. Check the Windows permission/result message."); } msgbox(&m); }
+        Res::Popup(m) => { s.busy = s.busy.saturating_sub(1); if s.kv.get("pending_dump").is_some() { set("pending_dump",""); say("Crash-dump setting was not applied. Check the Windows permission/result message."); } webui::sync_status(&m); msgbox(&m); }
         Res::Journal(j) => s.jv = j,
         Res::Tweaks(t) => s.tw = t,
         Res::Task(t) => s.task_mode = t,
