@@ -7,6 +7,7 @@ mod pages_a;
 mod pages_b;
 mod pages_c;
 mod ui;
+mod webui;
 mod wic;
 #[allow(dead_code)]
 mod win;
@@ -1139,6 +1140,7 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
     match m {
         0x0005 => {
             refresh_layout(hw);
+            webui::resize(hw);
             if wp as u32 == SIZE_MAXIMIZED as u32 && st().fullscreen.is_none() { save_window_placement(hw); }
             redraw();
             0
@@ -1176,7 +1178,9 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             0
         }
         0x0232 => { save_window_placement(hw); refresh_layout(hw); 0 }
-        0x000F => { paint(hw); 0 }
+        0x000F => { if webui::active() { DefWindowProcW(hw, m, wp, lp) } else { paint(hw); 0 } }
+        0x0003 => { webui::notify_move(); DefWindowProcW(hw, m, wp, lp) }
+        0x0007 => { webui::focus(); DefWindowProcW(hw, m, wp, lp) }
         0x0014 => 1,
         0x0113 => {
             if wp == 2 {
@@ -1267,10 +1271,34 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         0x0010 => { if st().closing == 0 { save_window_placement(hw); if opt(O_TRAYMIN) { ShowWindow(hw, SW_HIDE); } else { begin_shutdown(); } } 0 }
         0x0002 => {
             if st().closing == 0 { log("window destroyed without the shutdown handshake"); }
+            webui::close();
             let mut n: NOTIFYICONDATAW = mem::zeroed(); n.cbSize = mem::size_of::<NOTIFYICONDATAW>() as u32; n.hWnd = hw; n.uID = 1; Shell_NotifyIconW(2, &n);
             PostQuitMessage(0); 0
         }
         _ => DefWindowProcW(hw, m, wp, lp),
+    }
+}
+
+
+/// Dispatch only explicitly supported actions from the trusted, bundled Redline UI.
+fn handle_web_action(action: &str) {
+    if st().closing != 0 { return; }
+    match action {
+        "Boost Now" | "Boost Now preview" | "boost" => dispatch(Act::Boost),
+        "Mark lag" | "Mark Lag preview" | "mark-lag" => dispatch(Act::MarkLag),
+        "Scan game libraries" | "scan-games" => dispatch(Act::ScanGames),
+        "Add game executable" | "add-game" => dispatch(Act::AddGame),
+        "Pick a running game" | "pick-running-game" => dispatch(Act::PickRunning),
+        "Load startup inventory" | "load-startup" => dispatch(Act::StartupLoad),
+        "Open Windows startup settings" | "startup-settings" => dispatch(Act::StartupSettings),
+        "Load crash records" | "load-crashes" => dispatch(Act::EventsLoad),
+        "Open dumps folder" | "open-dumps" => dispatch(Act::OpenDumps),
+        "Refresh hardware inventory" | "refresh-hardware" => dispatch(Act::SysLoad),
+        "Disk cleanup scan" | "disk-cleanup-scan" => dispatch(Act::CleanScan),
+        "Project Zomboid heap assistant" | "pz-heap-assistant" => dispatch(Act::PzFind),
+        "close-browsers" => dispatch(Act::CloseBrowsers),
+        "restore" => dispatch(Act::Restore),
+        _ => log(&format!("Ignored unsupported Redline UI action: {}", action)),
     }
 }
 
@@ -1388,6 +1416,7 @@ fn main() {
         apply_caption();
         worker::spawn();
         post(Job::Init);
+        if let Err(e) = webui::initialize(hw) { log(&format!("Redline WebView2 unavailable; using native fallback UI: {}", e)); }
         let mut n: NOTIFYICONDATAW = mem::zeroed();
         n.cbSize = mem::size_of::<NOTIFYICONDATAW>() as u32; n.hWnd = hw; n.uID = 1; n.uFlags = 7; n.uCallbackMessage = WM_TRAY; n.hIcon = small;
         for (i, c) in "Boostopia".encode_utf16().enumerate() { n.szTip[i] = c; }
