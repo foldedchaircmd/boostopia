@@ -545,30 +545,58 @@ fn dispatch(a: Act) {
     let s = st();
     match a {
         Act::Tab(i) => show_page(i),
-        Act::Utilities => unsafe {
-            let pages = [(3usize, "Maintenance"), (5, "Startup Manager"), (7, "Hardware Overview"),
-                (8, "Journal & Safety"), (6, "Crash Center"), (10, "Appearance & Mascot")];
-            let labels: Vec<String> = pages.iter().map(|(_, label)| (*label).to_string()).collect();
-            if let Some(i) = menu(&labels) { show_page(pages[i].0); }
-        },
-        Act::QuickAccess => unsafe {
-            let mut actions: Vec<(&str, Act)> = vec![
-                (if s.boosted { "Restore normal" } else { "Boost now" },
-                    if s.boosted { Act::Restore } else { Act::Boost }),
-                ("Mark lag", Act::MarkLag),
-                ("Open Benchmarks", Act::Tab(2)),
-                ("View Journal & Safety", Act::Tab(8)),
-                ("Open Utilities", Act::Utilities),
-            ];
-            if s.boosted && opt(O_CLOSEB) { actions.insert(2, ("Close browsers politely", Act::CloseBrowsers)); }
-            let labels: Vec<String> = actions.iter().map(|(label, _)| (*label).to_string()).collect();
-            if let Some(i) = menu(&labels) { dispatch(actions[i].1); }
-        },
+        Act::Utilities => {
+            s.drawer = if s.drawer == 1 { 0 } else { 1 };
+            s.focus_point = None;
+            redraw();
+        }
+        Act::QuickAccess => {
+            s.drawer = if s.drawer == 2 { 0 } else { 2 };
+            s.focus_point = None;
+            redraw();
+        }
+        Act::DrawerClose => { s.drawer = 0; s.focus_point = None; redraw(); }
+        Act::DrawerPage(page) => { s.drawer = 0; show_page(page); }
         Act::ActivateFocused => activate_focused(),
         Act::Back => {
-            let current = s.page;
-            let target = if s.previous_page != current && s.previous_page < shell::NAV_ITEMS.len() { s.previous_page } else { 0 };
-            show_page(target);
+            if s.drawer != 0 {
+                s.drawer = 0;
+                s.focus_point = None;
+                redraw();
+            } else {
+                let current = s.page;
+                let target = if s.previous_page != current && s.previous_page < shell::NAV_ITEMS.len() { s.previous_page } else { 0 };
+                show_page(target);
+            }
+        }
+        Act::Season(i) => {
+            s.accent = 7;
+            s.season_override = i.min(4) as u8;
+            set("accent", "7");
+            set("season_override", &s.season_override.to_string());
+            unsafe { apply_caption(); }
+            say(match s.season_override {
+                1 => "Redline edition selected.",
+                2 => "Christmas edition selected.",
+                3 => "Halloween edition selected.",
+                _ => "Harvest edition selected.",
+            });
+        }
+        Act::FollowCalendar => {
+            s.accent = 7;
+            s.season_override = 0;
+            set("accent", "7");
+            set("season_override", "0");
+            unsafe { apply_caption(); }
+            say("Seasonal appearance now follows the local Windows calendar.");
+        }
+        Act::SeasonCycle => {
+            s.accent = 7;
+            s.season_override = (s.season_override % 4) + 1;
+            set("accent", "7");
+            set("season_override", &s.season_override.to_string());
+            unsafe { apply_caption(); }
+            say("Seasonal appearance changed.");
         }
         Act::FontStyle(i) => {
             s.font_style = i.min(3);
@@ -821,7 +849,7 @@ fn dispatch(a: Act) {
         }
         Act::Theme(i) => { s.cfg[0] = i; set("theme", &i.to_string()); unsafe { apply_caption(); } }
         Act::ThemeMode(i) => { s.theme_mode = i.min(2); set("theme_mode", &s.theme_mode.to_string()); unsafe { apply_caption(); } }
-        Act::Accent(i) => { s.accent = i.min(6); set("accent", &s.accent.to_string()); unsafe { apply_caption(); } }
+        Act::Accent(i) => { s.accent = i.min(7); set("accent", &s.accent.to_string()); unsafe { apply_caption(); } }
         Act::CustomAccent => unsafe {
             if let Some(value) = custom_hex_dialog(s.custom_accent) {
                 s.custom_accent = value;
@@ -982,6 +1010,7 @@ fn self_test() {
 fn hotkey() { unsafe { UnregisterHotKey(st().hwnd, 1); if opt(O_HOTKEY) && RegisterHotKey(st().hwnd, 1, 0x4003, 0x42) == 0 { log("hotkey Ctrl+Alt+B is taken by another app"); } } }
 fn show_page(i: usize) {
     let s = st();
+    s.drawer = 0;
     let next = i.min(shell::NAV_ITEMS.len() - 1);
     if next != s.page {
         s.previous_page = s.page;
@@ -1467,7 +1496,8 @@ fn load_settings() {
         None if s.kv.get("theme").is_some() => if s.kv.u32_or("theme", 0) == 1 { 1 } else { 0 },
         None => 2,
     };
-    s.accent = s.kv.u32_or("accent", 6).min(6) as usize;
+    s.accent = s.kv.u32_or("accent", 6).min(7) as usize;
+    s.season_override = s.kv.u32_or("season_override", 0).min(4) as u8;
     s.custom_accent = s.kv.get("custom_accent").and_then(|v| boostopia::core::theme::parse_hex(v)).unwrap_or(0x00CC66CC);
     s.density = s.kv.u32_or("density", 0).min(1) as usize;
     s.reduced_motion = s.kv.bool_or("reduced_motion", false);
