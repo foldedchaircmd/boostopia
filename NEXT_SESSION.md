@@ -13,7 +13,7 @@
 ## Current development head
 
 - Branch: `dev/evidence-foundation`
-- Verified application source head: `cd3174104ac92d123ce630986a1138364de94014` (later commits through `bc72c0964933ebbc555a6b49b1cfefea4b655da4` update documentation only).
+- Evidence-foundation branch now also contains the V12.2.1 evidence-schema and persistence hardening changes. Fetch current branch HEAD and current CI before using any artifact; earlier V12.2.0 commit and artifact references below are historical.
 - PR: https://github.com/foldedchaircmd/boostopia/pull/5 (draft, not merged; base `stable-version`).
 - CI on `bc72c0964933ebbc555a6b49b1cfefea4b655da4`: https://github.com/foldedchaircmd/boostopia/actions/runs/50632712512
 - Linux library tests: **205 passed**.
@@ -25,7 +25,9 @@
 ## Implemented in V12.2 source
 
 - Event 41 classification is conservative: non-zero bugcheck, non-zero PowerButtonTimestamp evidence, zero/zero ambiguity and incomplete data are distinct.
-- `src/core/evidence.rs`: local session evidence schema v1; FNV-1a-128 run grouping key; game basename/source, executable file size and modified-time hints, hardware and profile context; JSON omits the full path and account names. The fingerprint is not a content hash.
+- `src/core/evidence.rs`: local session evidence schema v2; FNV-1a-128 run grouping key; game basename/source, executable file size and modified-time hints, hardware and configured-profile context. JSON omits the full path and account names. Configured preference flags do not assert the corresponding Windows operation succeeded. Non-finite readings serialize as JSON null; the fingerprint is not a content hash.
+- `schemas/session-evidence-v2.schema.json`: published JSON Schema 2020-12 contract; CI checks that the schema file is valid JSON.
+- Evidence sidecars use atomic replacement. Read-only platform inventory and manual Event Log fallback have bounded process timeouts (15 s / 12 s). Session append, index append and retention failures are logged.
 - Recorded sessions write CSV + JSON; marked incidents write CSV + TXT + JSON. Retention counts bundles, not sidecar files.
 - `src/core/inventory.rs`: tested parser/status mapping for memory modules, Secure Boot/TPM/VBS/Memory Integrity, BIOS/system details and physical disk provider data.
 - PC & Hardware page displays provider-reported facts. No guessed memory-channel count, generic anti-cheat verdict, serial, disk temperature or automatic security-setting change.
@@ -34,18 +36,18 @@
 
 ## Required native Windows acceptance
 
-1. Run the downloaded V12.2 package on Windows and verify normal startup, tray behavior and PC & Hardware scrolling/responsiveness.
+1. Run the latest dev/evidence-foundation Windows package on Windows and verify normal startup, tray behavior and PC & Hardware scrolling/responsiveness.
 2. Enable session recording, run a game for a few minutes, stop it, and confirm matching CSV + JSON sidecars are present in `%LOCALAPPDATA%\\Boostopia\\sessions`.
-3. Inspect JSON: basename only, no full install path/account name; file size/mtime present where available; missing metrics remain null; fingerprint label is `fnv1a-128-v1`.
+3. Inspect JSON: basename only, no full install path/account name; file size/mtime present where available; missing and non-finite metrics remain null; schema version is 2; the configured-profile object describes settings, not confirmed applied operations; fingerprint label is fnv1a-128-v1. Validate it against schemas/session-evidence-v2.schema.json.
 4. Mark a lag event and confirm the incident folder contains CSV + TXT + JSON.
 5. Confirm rotation retains up to 30 session bundles and 60 incident bundles.
 6. Verify Event 41 wording against fixture cases; do not induce a real power loss as a test.
 7. Check memory module clock/type/form-factor/rank, Secure Boot/TPM/VBS/HVCI, BIOS/system model and physical disk provider behavior. Test on another system/VM where providers are absent and ensure missing data stays unknown.
-8. Confirm the inventory query does not freeze the UI and does not alter any Windows setting.
+8. Confirm the 15-second inventory timeout and 12-second manual Event Log fallback do not freeze the UI, and no Windows setting is changed.
 
 ## Independent review requested
 
-Before starting baseline comparison / experiment execution, ask Claude to review the exact PR #5 head read-only. Focus on JSON schema correctness, fingerprint privacy/stability, CIM units/status mappings, Event 41 and storage-event wording, serialized-worker responsiveness, retention ordering and failure handling. Request file/line-specific findings and severity; do not let the review merge or push changes.
+Before starting baseline comparison / experiment execution, ask Claude to review the exact PR #5 head read-only. Focus on JSON Schema v2 correctness versus actual emitted documents, fingerprint privacy/stability, configured-versus-applied profile semantics, CIM units/current TPM method result mapping, Event 41 and storage-event wording, subprocess timeout/output handling, atomic persistence, serialized-worker responsiveness, retention ordering and failure handling. Request file/line-specific findings and severity; do not let the review merge or push changes.
 
 ## Next implementation milestone
 
