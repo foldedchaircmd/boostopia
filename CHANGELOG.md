@@ -1,3 +1,12 @@
+## V12.2.0-dev — Evidence foundation (implementation in progress, 2026-12-20)
+
+- Added conservative, unit-tested Kernel-Power Event 41 classification. A non-zero bugcheck is reported as a bugcheck; a non-zero PowerButtonTimestamp is reported as documented power-button-hold evidence; zero/zero and incomplete records remain unclassified. No claim that a zero timestamp proves the button was not held.
+- Added a local session fingerprint over game identity, launcher, OS, CPU, logical processor count, installed RAM, GPU/driver descriptions, display mode, active power plan, game volume and effective Boostopia per-game profile flags. The fingerprint is explicitly a grouping identifier, not a security signature.
+- Added versioned `org.boostopia.session-evidence` JSON exports (schema 1) alongside recorded session CSVs and marked incidents. Unavailable sample values stay JSON null. Full game executable paths are not included in the JSON export.
+- Session and incident retention now counts CSV/JSON/TXT files sharing a stem as one evidence bundle.
+- Added `docs/BOOSTOPIA_EVIDENCE_FORMAT.md` describing the interoperable format and privacy behavior.
+- **Validation pending:** run Linux tests and Windows x64 build on this development branch, then perform native Windows session/incident smoke tests. This entry does not claim runtime validation.
+
 # Changelog
 
 ## V12.1.4.1 - Build pipeline fixes (2026-12-18) - NO APP SOURCE CHANGES; PIPELINE STILL NOT RUN IN GITHUB ACTIONS
