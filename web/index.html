@@ -5,6 +5,24 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#111113">
 <title>Boostopia | Redline Phantom v7.4</title>
+<script>
+/* Establish the native bridge before any Redline startup code executes. */
+window.boostopiaNative = window.boostopiaNative || {
+  invoke: function(action) {
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage(String(action));
+      return true;
+    }
+    return false;
+  }
+};
+window.addEventListener('error', function(event) {
+  try { window.boostopiaNative.invoke('__boostopia_ui_error__:' + String(event.message || 'Script load error')); } catch (_) {}
+});
+window.addEventListener('unhandledrejection', function(event) {
+  try { window.boostopiaNative.invoke('__boostopia_ui_error__:' + String(event.reason && (event.reason.stack || event.reason) || 'Unhandled promise rejection')); } catch (_) {}
+});
+</script>
 <style>
 :root{
   color-scheme:dark;
