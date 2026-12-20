@@ -220,13 +220,13 @@ pub const NAV_ITEMS: [NavItem; 11] = [
     },
     NavItem {
         page_id: 1,
-        label: "Game Library",
+        label: "Profiles",
         group: NavGroup::Play,
         icon: "GL",
     },
     NavItem {
         page_id: 2,
-        label: "Live Session",
+        label: "Benchmarks",
         group: NavGroup::Observe,
         icon: "LS",
     },
