@@ -111,7 +111,7 @@ pub fn run_fingerprint(
     gpu_keys.sort();
     let fields = vec![
         normalize(game_name),
-        normalize(game_executable),
+        normalize(basename(game_executable)),
         normalize(game_source),
         game_file_size_bytes.map(|v| v.to_string()).unwrap_or_default(),
         game_file_modified_unix.map(|v| v.to_string()).unwrap_or_default(),
@@ -285,6 +285,22 @@ mod tests {
         assert_eq!(fingerprint(&forward), fingerprint(&reverse));
         assert!(a.run_fingerprint.starts_with("fnv1a-128-v1:"));
         assert_eq!(a.run_fingerprint.len(), "fnv1a-128-v1:".len() + 32);
+    }
+
+    #[test]
+    fn run_fingerprint_does_not_encode_full_user_or_install_path() {
+        let profile = SessionProfile::default();
+        let make = |path: &str| run_fingerprint(
+            "Example Game", path, "steam:123",
+            Some(123456), Some(1_700_000_000),
+            "Windows 11 build 26100", "Example CPU", Some(16),
+            Some(32 * 1024 * 1024 * 1024), &["GPU A".into()], Some("1920x1080 @ 144 Hz"),
+            Some("Balanced"), Some('D'), &profile,
+        );
+        assert_eq!(
+            make("C:\\Users\\Alice\\Games\\Example\\game.exe"),
+            make("D:\\SteamLibrary\\Example\\game.exe")
+        );
     }
 
     #[test]
