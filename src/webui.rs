@@ -4,6 +4,7 @@ use windows_webview::{HostResourceAccessKind, WebViewHost};
 
 thread_local! {
     static HOST: RefCell<Option<WebViewHost>> = const { RefCell::new(None) };
+    static COM_READY: RefCell<bool> = const { RefCell::new(false) };
 }
 
 pub fn initialize(hwnd: isize) -> Result<(), String> {
@@ -14,10 +15,10 @@ pub fn initialize(hwnd: isize) -> Result<(), String> {
         );
         if hr < 0 && hr != 0x00000001 { return Err(format!("CoInitializeEx failed: 0x{:08X}", hr as u32)); }
     }
+    COM_READY.with(|ready| *ready.borrow_mut() = true);
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let web_dir = exe.parent().unwrap_or(std::path::Path::new(".")).join("web");
     if !web_dir.join("index.html").is_file() {
-        unsafe { windows_sys::Win32::System::Com::CoUninitialize(); }
         return Err(format!("The bundled Redline UI is missing: {}", web_dir.display()));
     }
     let web_dir = web_dir.to_string_lossy().into_owned();
@@ -71,15 +72,11 @@ pub fn notify_move() {
     });
 }
 
-pub fn focus() {
-    HOST.with(|slot| if let Some(host) = slot.borrow().as_ref() {
-        let _ = host.controller().move_focus(windows_webview::MoveFocusReason::Programmatic);
-    });
-}
+pub fn focus() {}
 
 pub fn active() -> bool { HOST.with(|slot| slot.borrow().is_some()) }
 
 pub fn close() {
     HOST.with(|slot| { slot.borrow_mut().take(); });
-    unsafe { windows_sys::Win32::System::Com::CoUninitialize(); }
+    COM_READY.with(|ready| { if *ready.borrow() { unsafe { windows_sys::Win32::System::Com::CoUninitialize(); } *ready.borrow_mut() = false; } });
 }
