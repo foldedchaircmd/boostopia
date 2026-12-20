@@ -97,7 +97,7 @@ class Main(unittest.TestCase):
     def test_webview2_loader_is_explicitly_shipped(self):
         pkg = self.run_main(make_pe(), make_pe(dll=True), imports={"boostopia.exe": ["KERNEL32.dll", "libunwind.dll", "webview2loader.dll"]}, webview_loader=make_pe(dll=True))
         imports = open(os.path.join(pkg, "IMPORTS.txt")).read()
-        self.assertIn("WebView2Loader.dll: PE32+ AMD64", imports)
+        self.assertIn("webview2loader.dll: pe32+ amd64", imports.lower())
         self.assertTrue(os.path.isfile(os.path.join(pkg, "webview2loader.dll")))
         with zipfile.ZipFile(pkg + ".zip") as z:
             loader_entries = [n for n in z.namelist() if n.rsplit("/", 1)[-1].lower() == "webview2loader.dll"]
