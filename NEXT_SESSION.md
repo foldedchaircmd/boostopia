@@ -1,42 +1,56 @@
 # Current development handoff — 2026-12-20
 
-> This section is authoritative for the current evidence-foundation branch. Older V12.1 handoff notes below are historical and must not be treated as the current branch state.
+> This section is authoritative for the current evidence-foundation branch. Older V12.1 notes below are historical.
 
 ## Branch protection layout
 
-- `session2-provenance` remains untouched as the original baseline.
-- `stable-version` is an exact branch clone of `session2-provenance`.
-- `dev/evidence-foundation` is the isolated feature branch for V12.2 work.
-- `ui/redline-v74-exact-webview-merge` remains a separate preserved UI-integration branch; do not merge or rewrite it as part of this stage.
-- The GitHub integration available to this session can create branches but does not expose a safe rename/delete operation. Therefore the original `session2-provenance` ref is retained as an additional recovery point instead of being deleted.
+- `session2-provenance` is preserved untouched as the original baseline.
+- `stable-version` is an exact clone of `session2-provenance` at `734b0b574f6a27ca78919fb9cf50a53fd0e0e483`.
+- `dev/evidence-foundation` is the isolated feature branch. Draft PR #5 targets `stable-version`.
+- `ui/redline-v74-exact-webview-merge` remains separate and untouched.
+- The available GitHub integration can create branches but does not expose a branch-rename/delete operation. The old `session2-provenance` name therefore remains as an extra recovery point; `stable-version` is the exact working stable clone.
 
-## V12.2 source changes currently on this branch
+## Current development head
 
-- `src/core/reliability.rs`: unit-tested Kernel-Power Event 41 classification.
-- `src/core/evidence.rs`: stable FNV-1a 128-bit run fingerprint and versioned JSON evidence serialization.
-- `src/main.rs`: captures machine/game/profile context at session start; emits JSON next to a recorded session CSV and attaches context to marked incidents.
-- `src/worker.rs`: writes incident JSON and preserves evidence bundle retention; Event 41 now leaves ambiguous values unclassified.
-- `src/app.rs`: holds the active session evidence context.
-- `docs/BOOSTOPIA_EVIDENCE_FORMAT.md`: documents schema `org.boostopia.session-evidence` version 1.
-- `CHANGELOG.md` and `BOOSTOPIA_MASTER_PLAN.md`: record this stage and its validation gates.
+- Branch: `dev/evidence-foundation`
+- Verified code head: `cd3174104ac92d123ce630986a1138364de94014`
+- PR: https://github.com/foldedchaircmd/boostopia/pull/5 (draft, not merged)
+- CI: https://github.com/foldedchaircmd/boostopia/actions/runs/50632418127
+- Linux library tests: **205 passed**.
+- Windows x64 target check, release build, PE inspection and packaging: **passed**.
+- Artifact ID: `17367983975`
+- Artifact SHA-256: `3dca2edfa4e17ecf58bd9ee9ea93ab409067ac9879bd109aa69570c80adf1c20`
+- Native Windows runtime: **not yet tested**.
 
-## Current validation status
+## Implemented in V12.2 source
 
-- Source edits are committed to `dev/evidence-foundation`.
-- Linux tests: pending for this branch.
-- Windows x64 cross-build/package: pending for this branch.
-- Native Windows smoke test: pending.
-- Do not call this stage complete until CI succeeds and the user verifies the packaged app.
+- Event 41 classification is conservative: non-zero bugcheck, non-zero PowerButtonTimestamp evidence, zero/zero ambiguity and incomplete data are distinct.
+- `src/core/evidence.rs`: local session evidence schema v1; FNV-1a-128 run grouping key; game basename/source, executable file size and modified-time hints, hardware and profile context; JSON omits the full path and account names. The fingerprint is not a content hash.
+- Recorded sessions write CSV + JSON; marked incidents write CSV + TXT + JSON. Retention counts bundles, not sidecar files.
+- `src/core/inventory.rs`: tested parser/status mapping for memory modules, Secure Boot/TPM/VBS/Memory Integrity, BIOS/system details and physical disk provider data.
+- PC & Hardware page displays provider-reported facts. No guessed memory-channel count, generic anti-cheat verdict, serial, disk temperature or automatic security-setting change.
+- Crash/freeze collection includes additional storage/controller/paging/NTFS event evidence with cautious interpretation.
+- Docs: `docs/BOOSTOPIA_EVIDENCE_FORMAT.md` and `docs/READ_ONLY_PLATFORM_INVENTORY.md`.
 
-## Required next checks
+## Required native Windows acceptance
 
-1. Run the branch CI: `cargo test --lib --locked --target x86_64-unknown-linux-gnu`, Windows target check, release build, PE inspection and package checksum tests.
-2. Confirm the JSON serializer emits structurally valid JSON and all tests pass.
-3. On Windows, record a game session with recording enabled and confirm the sessions folder contains matching CSV and JSON files.
-4. Mark a lag event and confirm the incidents folder contains CSV, TXT and JSON sidecars; check that the exported JSON omits the full executable path.
-5. Confirm session/incident rotation retains whole bundles (30 sessions, 60 incidents).
-6. Test Event 41 fixture outputs: bugcheck code, non-zero power-button timestamp, zero/zero ambiguity, and absent data.
-7. Ask for an independent review of the evidence schema/fingerprint design before beginning baseline comparison and experiment execution.
+1. Run the downloaded V12.2 package on Windows and verify normal startup, tray behavior and PC & Hardware scrolling/responsiveness.
+2. Enable session recording, run a game for a few minutes, stop it, and confirm matching CSV + JSON sidecars are present in `%LOCALAPPDATA%\\Boostopia\\sessions`.
+3. Inspect JSON: basename only, no full install path/account name; file size/mtime present where available; missing metrics remain null; fingerprint label is `fnv1a-128-v1`.
+4. Mark a lag event and confirm the incident folder contains CSV + TXT + JSON.
+5. Confirm rotation retains up to 30 session bundles and 60 incident bundles.
+6. Verify Event 41 wording against fixture cases; do not induce a real power loss as a test.
+7. Check memory module clock/type/form-factor/rank, Secure Boot/TPM/VBS/HVCI, BIOS/system model and physical disk provider behavior. Test on another system/VM where providers are absent and ensure missing data stays unknown.
+8. Confirm the inventory query does not freeze the UI and does not alter any Windows setting.
+
+## Independent review requested
+
+Before starting baseline comparison / experiment execution, ask Claude to review the exact PR #5 head read-only. Focus on JSON schema correctness, fingerprint privacy/stability, CIM units/status mappings, Event 41 and storage-event wording, serialized-worker responsiveness, retention ordering and failure handling. Request file/line-specific findings and severity; do not let the review merge or push changes.
+
+## Next implementation milestone
+
+After native Windows acceptance and the independent review: V12.3 baseline comparison and evidence importer, then the F01 controlled experiment harness. Do not add automatic optimization selection or new system-mutating tweaks until the measurement pipeline is trustworthy.
+
 
 ---
 
