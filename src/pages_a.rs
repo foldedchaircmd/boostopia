@@ -236,9 +236,9 @@ pub unsafe fn home(dc: HDC, y0: i32) -> i32 {
 /// Name + path block at the top of the selected game's panel.
 /// Height of the selected game's panel: header, five toggles, optional "Open folder" row.
 fn library_art_path(game: &Game, id: u64) -> Option<String> {
-    let custom = format!("{}\\artwork\\{:016x}.bmp", crate::win::data_dir(), id);
-    if std::fs::metadata(&custom).map(|m| m.is_file() && m.len() > 0).unwrap_or(false) {
-        return Some(custom);
+    for ext in ["bmp", "png", "jpg", "jpeg"] {
+        let custom = format!("{}\\artwork\\{:016x}.{}", crate::win::data_dir(), id, ext);
+        if std::fs::metadata(&custom).map(|m| m.is_file() && m.len() > 0).unwrap_or(false) { return Some(custom); }
     }
 
     if let Some(cached) = st().steam_artwork_paths.get(&id) {
