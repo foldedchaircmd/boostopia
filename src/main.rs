@@ -1311,7 +1311,7 @@ fn set_launch_at_login(enabled: bool) {
     let exe = match std::env::current_exe() { Ok(p) => p.display().to_string(), Err(e) => { say(format!("Could not locate Boostopia executable: {}",e)); return; } };
     let value = if enabled { RegVal::sz(&format!("\"{}\" --tray",exe)) } else { RegVal::Absent };
     match reg_write(false,path,"Boostopia",&value) {
-        Ok(()) => { set("launch_at_login",if enabled {"1"} else {"0"}); say(if enabled {"Boostopia will start with Windows, minimized to the tray."} else {"Boostopia was removed from Windows startup."}); }
+        Ok(()) => { set("launch_at_login",if enabled {"1"} else {"0"}); webui::sync_startup(enabled); say(if enabled {"Boostopia will start with Windows, minimized to the tray."} else {"Boostopia was removed from Windows startup."}); }
         Err(e) => say(format!("Windows startup setting was not changed: {}",e)),
     }
 }
@@ -1337,6 +1337,7 @@ fn handle_web_action(action: &str) {
         "close-browsers" => dispatch(Act::CloseBrowsers),
         "restore" => dispatch(Act::Restore),
         "get-games" => webui::sync_games(),
+        "get-startup" => webui::sync_startup(st().kv.bool_or("launch_at_login", false)),
         _ if action.starts_with("launch-startup:") => set_launch_at_login(&action[15..] == "on"),
         _ if action.starts_with("hotkey-set:") => { let p:Vec<&str>=action[11..].split(':').collect(); if p.len()==3 { if let (Ok(mods),Ok(vk))=(p[1].parse::<u32>(),p[2].parse::<u32>()) { let prefix=if p[0]=="mark" { "hotkey_mark" } else if p[0]=="open" { "hotkey_open" } else { "" }; if !prefix.is_empty() && (1..=255).contains(&vk) && mods & 0x0f != 0 { set(&format!("{}_mod",prefix),&mods.to_string()); set(&format!("{}_vk",prefix),&vk.to_string()); hotkey(); say(format!("{} shortcut updated.",if p[0]=="mark" {"Mark lag"} else {"Open Boostopia"})); } } } },
         _ if action.starts_with("select:") => { if let Ok(id)=u64::from_str_radix(&action[7..],16) { dispatch(Act::SelGame(id)); webui::sync_games(); } },
