@@ -1588,7 +1588,7 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
     }
 
     match request.command.as_str() {
-        "app.connect" | "app.getSnapshot" => {
+        "app.connect" | "app.get-snapshot" => {
             webui::sync_games_force();
             webui::sync_metrics(&web_metrics_json());
             webui::sync_startup(st().kv.bool_or("launch_at_login", false));
@@ -1603,14 +1603,14 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
             webui::sync_status("Connected to Boostopia's Windows services.");
             Ok("Native connection established.".into())
         }
-        "session.boostNow" => { handle_web_action("Boost Now"); Ok("Boost request sent.".into()) }
+        "session.boost-now" => { handle_web_action("Boost Now"); Ok("Boost request sent.".into()) }
         "session.restore" => { handle_web_action("restore"); Ok("Restore request sent.".into()) }
-        "session.markLag" => { handle_web_action("Mark lag"); Ok("Lag marker request sent.".into()) }
-        "session.closeBrowsers" => { handle_web_action("close-browsers"); Ok("Browser close request sent.".into()) }
+        "session.mark-lag" => { handle_web_action("Mark lag"); Ok("Lag marker request sent.".into()) }
+        "session.close-browsers" => { handle_web_action("close-browsers"); Ok("Browser close request sent.".into()) }
 
         "games.scan" => { handle_web_action("scan-games"); Ok("Game library scan started.".into()) }
-        "games.addExecutable" => { handle_web_action("add-game"); Ok("Game executable picker opened.".into()) }
-        "games.pickRunning" => { handle_web_action("pick-running-game"); Ok("Running-game picker opened.".into()) }
+        "games.add-executable" => { handle_web_action("add-game"); Ok("Game executable picker opened.".into()) }
+        "games.pick-running" => { handle_web_action("pick-running-game"); Ok("Running-game picker opened.".into()) }
         "games.select" => {
             let id = game_id(&request)?;
             if gamegrid::find_by_id(&st().games, id).is_none() { return Err("That game is no longer in the library.".into()); }
@@ -1629,18 +1629,18 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
             remove_game(index, false)?;
             Ok("Game removed from the local library.".into())
         }
-        "games.setCover" => {
+        "games.set-cover" => {
             let id = game_id(&request)?;
             if gamegrid::find_by_id(&st().games, id).is_none() { return Err("That game is no longer in the library.".into()); }
             handle_web_action(&format!("game-cover:{id:016x}"));
             Ok("Local cover picker opened.".into())
         }
-        "games.openFolder" => {
+        "games.open-folder" => {
             let id = game_id(&request)?;
             handle_web_action(&format!("game-folder:{id:016x}"));
             Ok("Game folder request sent.".into())
         }
-        "games.setFlag" => {
+        "games.set-flag" => {
             let id = game_id(&request)?;
             let flag_name = param(&request, "flag")?;
             let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
@@ -1671,7 +1671,7 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
         }
 
         "startup.load" => { handle_web_action("load-startup"); Ok("Startup inventory requested.".into()) }
-        "startup.openSettings" => { handle_web_action("startup-settings"); Ok("Windows Startup Settings requested.".into()) }
+        "startup.open-settings" => { handle_web_action("startup-settings"); Ok("Windows Startup Settings requested.".into()) }
         "startup.toggle" => {
             let key = param(&request, "key")?;
             let index = st().startup.iter().position(|item| item.key == key)
@@ -1679,12 +1679,12 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
             dispatch(Act::StartupToggle(index));
             Ok("Startup item change requested.".into())
         }
-        "startup.setEnabled" => {
+        "startup.set-enabled" => {
             let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
             set_launch_at_login(enabled);
             Ok("Windows startup preference request processed.".into())
         }
-        "settings.setOption" => {
+        "settings.set-option" => {
             let key = param(&request, "key")?;
             let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
             let index = OPTS.iter().position(|option| option.0 == key)
@@ -1695,7 +1695,7 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
             webui::sync_options(&web_options_json());
             Ok("Preference saved in Boostopia.".into())
         }
-        "settings.setHotkey" => {
+        "settings.set-hotkey" => {
             let kind = param(&request, "kind")?;
             let mods = param(&request, "modifiers")?.parse::<u32>().map_err(|_| "Invalid shortcut modifiers.")?;
             let key = param(&request, "virtualKey")?.parse::<u32>().map_err(|_| "Invalid shortcut key.")?;
@@ -1706,24 +1706,24 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
             Ok("Shortcut update requested.".into())
         }
 
-        "diagnostics.loadCrashes" => { handle_web_action("load-crashes"); Ok("Crash records requested.".into()) }
-        "diagnostics.openDumps" => { handle_web_action("open-dumps"); Ok("Crash dump folder requested.".into()) }
-        "diagnostics.openIncidents" => { handle_web_action("open-incident-folder"); Ok("Incident folder requested.".into()) }
-        "diagnostics.openLatestIncident" => {
+        "diagnostics.load-crashes" => { handle_web_action("load-crashes"); Ok("Crash records requested.".into()) }
+        "diagnostics.open-dumps" => { handle_web_action("open-dumps"); Ok("Crash dump folder requested.".into()) }
+        "diagnostics.open-incidents" => { handle_web_action("open-incident-folder"); Ok("Incident folder requested.".into()) }
+        "diagnostics.open-latest-incident" => {
             if st().incident.is_none() { return Err("No analysed incident report is available yet.".into()); }
             dispatch(Act::BbReport);
             Ok("Latest incident report opened.".into())
         }
-        "diagnostics.exportReport" => { dispatch(Act::Export); Ok("Diagnostic report requested.".into()) }
+        "diagnostics.export-report" => { dispatch(Act::Export); Ok("Diagnostic report requested.".into()) }
         "hardware.refresh" => { handle_web_action("refresh-hardware"); Ok("Hardware inventory refresh requested.".into()) }
-        "hardware.openCheck" => {
+        "hardware.open-check" => {
             let index = param(&request, "index")?.parse::<usize>().map_err(|_| "Invalid hardware setting index.")?;
             if st().sys.as_ref().and_then(|info| info.checks.get(index)).is_none() { return Err("That Windows setting is no longer available.".into()); }
             dispatch(Act::OpenCheck(index));
             Ok("Windows settings page requested.".into())
         }
         "journal.refresh" | "tweaks.refresh" => { post(Job::Refresh); Ok("Native state refresh requested.".into()) }
-        "tweaks.applyRecommended" => {
+        "tweaks.apply-recommended" => {
             let cmds: Vec<Cmd> = exec::TWEAKS.iter().enumerate()
                 .filter(|(index, tweak)| {
                     let status = st().tw.get(*index).copied().unwrap_or_default();
@@ -1758,7 +1758,7 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
                 Ok("This setting is already off.".into())
             }
         }
-        "journal.forgetConflicts" => {
+        "journal.forget-conflicts" => {
             if st().jv.conflicts == 0 { return Ok("There are no conflicts to forget.".into()); }
             st().busy = st().busy.saturating_add(1);
             post(Job::Cmds(vec![Cmd::ForgetConflicts]));
@@ -1771,7 +1771,7 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
             Ok("Journal restoration submitted.".into())
         }
         "maintenance.scan" => { handle_web_action("disk-cleanup-scan"); Ok("Cleanup preview requested.".into()) }
-        "maintenance.setCategory" => {
+        "maintenance.set-category" => {
             let id = param(&request, "id")?;
             let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
             let index = boostopia::core::cleanup::CATS.iter().position(|category| category.id == id)
@@ -1781,7 +1781,7 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
             webui::sync_native_event("clean", &web_clean_json());
             Ok("Cleanup category selection saved.".into())
         }
-        "maintenance.runCleanup" => {
+        "maintenance.run-cleanup" => {
             let state = st();
             if state.clean_sel.is_empty() { return Err("Select at least one cleanup category.".into()); }
             if state.clean.is_empty() { return Err("Scan cleanup sizes before deleting files.".into()); }
@@ -1795,19 +1795,19 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
             post(Job::Cmds(vec![Cmd::Clean { cats: categories }]));
             Ok(format!("Cleanup submitted for {}.", boostopia::core::cleanup::fmt_bytes(total)))
         }
-        "maintenance.setAutoClean" => {
+        "maintenance.set-auto-clean" => {
             let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
             if st().ac.enabled != enabled { dispatch(Act::AcToggle(0)); }
             webui::sync_native_event("clean", &web_clean_json());
             Ok("Auto-Clean preference saved.".into())
         }
-        "maintenance.purgeStandby" => { handle_web_action("standby-list-cleanup"); Ok("Standby cleanup requested.".into()) }
-        "tools.projectZomboid" => {
+        "maintenance.purge-standby" => { handle_web_action("standby-list-cleanup"); Ok("Standby cleanup requested.".into()) }
+        "tools.project-zomboid" => {
             dispatch(Act::PzFind);
             webui::sync_native_event("pz", &web_pz_json());
             Ok("Project Zomboid configuration scan requested.".into())
         }
-        "tools.setPzHeap" => {
+        "tools.set-pz-heap" => {
             let gb = param(&request, "gb")?.parse::<u32>().map_err(|_| "Invalid heap size.")?;
             if st().pz_path.is_empty() { return Err("Find the Project Zomboid configuration file first.".into()); }
             let max_gb = boostopia::core::parse::pz_heap_max_gb(st().ram_total);
@@ -1816,13 +1816,13 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
             webui::sync_native_event("pz", &web_pz_json());
             Ok("Heap target updated.".into())
         }
-        "tools.applyPzHeap" => {
+        "tools.apply-pz-heap" => {
             if st().pz_path.is_empty() { return Err("Find the Project Zomboid configuration file first.".into()); }
             dispatch(Act::PzApply);
             webui::sync_native_event("pz", &web_pz_json());
             Ok("Heap change submitted with backup and journal.".into())
         }
-        "tools.restorePzHeap" => {
+        "tools.restore-pz-heap" => {
             if st().pz_path.is_empty() { return Err("Find the Project Zomboid configuration file first.".into()); }
             dispatch(Act::PzRestore);
             webui::sync_native_event("pz", &web_pz_json());
