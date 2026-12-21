@@ -96,19 +96,33 @@ pub fn initialize(hwnd: isize, show_when_ready: bool) -> Result<(), String> {
                     |_| {},
                 );
                 match web.on_web_message_received(|args| {
-                    if let Ok(action) = args.try_web_message_as_string() {
-                        if action == "__boostopia_ui_ready__" {
-                            UI_READY.store(true, Ordering::SeqCst);
-                            reveal_if_ready();
-                            // A worker may have delivered the library before the WebView page
-                            // registered receiveGames. Replay the latest snapshot after first paint.
-                            sync_games_force();
-                            crate::log("Redline UI signaled that initialization and first paint completed; latest game library snapshot replayed.");
-                        } else if let Some(detail) = action.strip_prefix("__boostopia_ui_error__:") {
-                            crate::log(&format!("Redline UI JavaScript error: {detail}"));
-                            unsafe { windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(0, crate::w(&format!("Boostopia's Redline interface failed to initialize:\n\n{detail}")).as_ptr(), crate::w("Boostopia UI error").as_ptr(), 0x10); }
-                        } else {
-                            crate::handle_web_action(&action);
+                    if let Ok(raw) = args.try_web_message_as_string() {
+                        match boostopia::core::web_protocol::parse_message(&raw) {
+                            Ok(boostopia::core::web_protocol::Message::LegacyAction(action)) => {
+                                if action == "__boostopia_ui_ready__" {
+                                    UI_READY.store(true, Ordering::SeqCst);
+                                    reveal_if_ready();
+                                    // A worker may have delivered the library before the WebView page
+                                    // registered receiveGames. Replay the latest snapshot after first paint.
+                                    sync_games_force();
+                                    crate::log("Redline UI signaled that initialization and first paint completed; latest game library snapshot replayed.");
+                                } else if let Some(detail) = action.strip_prefix("__boostopia_ui_error__:") {
+                                    crate::log(&format!("Redline UI JavaScript error: {detail}"));
+                                    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(0, crate::w(&format!("Boostopia's Redline interface failed to initialize:\n\n{detail}")).as_ptr(), crate::w("Boostopia UI error").as_ptr(), 0x10); }
+                                } else {
+                                    crate::handle_web_action(&action);
+                                }
+                            }
+                            Ok(boostopia::core::web_protocol::Message::Request(request)) => {
+                                let request_id = request.id.clone();
+                                match crate::handle_web_request(request) {
+                                    Ok(message) => send_response(&request_id, true, &message),
+                                    Err(message) => send_response(&request_id, false, &message),
+                                }
+                            }
+                            Err(error) => {
+                                crate::log(&format!("Rejected WebView bridge message ({}).", error.code()));
+                            }
                         }
                     }
                 }) {
@@ -197,6 +211,22 @@ pub fn sync_startup(enabled: bool) {
     HOST.with(|slot| if let Some(host) = slot.borrow().as_ref() {
         if let Err(e) = host.webview().execute_script(&script, |_| {}) {
             crate::log(&format!("Could not synchronize Windows startup preference: {e}"));
+        }
+    });
+}
+
+pub fn send_response(id: &str, ok: bool, message: &str) {
+    let script = format!(
+        "window.boostopiaNative&&typeof window.boostopiaNative.receiveResponse==='function'&&window.boostopiaNative.receiveResponse({{id:{},ok:{},message:{}}});",
+        crate::json_string(id),
+        if ok { "true" } else { "false" },
+        crate::json_string(message),
+    );
+    HOST.with(|slot| {
+        if let Some(host) = slot.borrow().as_ref() {
+            if let Err(error) = host.webview().execute_script(&script, |_| {}) {
+                crate::log(&format!("Could not return Web UI request {}: {error}", id));
+            }
         }
     });
 }
