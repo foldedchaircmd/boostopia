@@ -231,6 +231,15 @@ pub fn send_response(id: &str, ok: bool, message: &str) {
     });
 }
 
+pub fn sync_options(payload: &str) {
+    let script = format!("window.boostopiaNative&&typeof window.boostopiaNative.receiveOptions==='function'&&window.boostopiaNative.receiveOptions({});", payload);
+    HOST.with(|slot| if let Some(host) = slot.borrow().as_ref() {
+        if let Err(error) = host.webview().execute_script(&script, |_| {}) {
+            crate::log(&format!("Could not synchronize Windows-hosted options: {error}"));
+        }
+    });
+}
+
 pub fn resize(hwnd: isize) {
     let mut rect = windows_sys::Win32::Foundation::RECT { left:0, top:0, right:0, bottom:0 };
     unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd, &mut rect); }
