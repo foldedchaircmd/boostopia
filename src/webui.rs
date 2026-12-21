@@ -92,7 +92,7 @@ pub fn initialize(hwnd: isize, show_when_ready: bool) -> Result<(), String> {
                     let _ = s.set_default_context_menus_enabled(false);
                 });
                 let _ = web.add_script_to_execute_on_document_created(
-                    "window.boostopiaNative={invoke:function(action){window.chrome.webview.postMessage(String(action));}};window.addEventListener('error',function(e){window.chrome.webview.postMessage('__boostopia_ui_error__:'+String(e.message||'script error'))});window.addEventListener('unhandledrejection',function(e){window.chrome.webview.postMessage('__boostopia_ui_error__:'+String(e.reason||'unhandled rejection'))});",
+                    "window.boostopiaNative={invoke:function(action){try{window.chrome.webview.postMessage(String(action));return true;}catch(error){return false;}}};window.addEventListener('error',function(e){window.chrome.webview.postMessage('__boostopia_ui_error__:'+String(e.message||'script error'))});window.addEventListener('unhandledrejection',function(e){window.chrome.webview.postMessage('__boostopia_ui_error__:'+String(e.reason||'unhandled rejection'))});",
                     |_| {},
                 );
                 match web.on_web_message_received(|args| {
