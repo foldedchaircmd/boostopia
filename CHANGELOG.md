@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-21 — Milestone 0 partial: incident/session persistence results
+- Incident report creation now checks folder creation and both CSV/TXT writes. The correlated operation fails with a concrete error rather than reporting a saved report when persistence failed.
+- Session sample appends and session summary history writes now report open/write failures through the request tracker and the existing status channel.
+- Shutdown restore is treated as incomplete when journal entries remain after restore.
+- **CI verified:** run [#50817171374](https://github.com/foldedchaircmd/boostopia/actions/runs/50817171374) passed for `e1876dce4610d8cfd258edce5569e5e41b5f9235`: 203 Linux tests passed; Windows check, optimized release build, PE inspection and package upload all passed.
+- **Artifact verified:** `Boostopia-e1876dce-windows-x64-gnullvm.zip`, SHA-256 `069e6769d7a1de92af44f66c09d93e96396b6759f7d5f294c55b1152458cb3c9`; all five payload files passed the internal `SHA256SUMS.txt` manifest. Native Windows runtime is still unverified.
+- **Still open:** structured outcomes for other diagnostic/read-only jobs, cancellation/timeouts, per-feature capability/provenance, preview/demo audit and native Windows acceptance.
+
 ## 2026-12-21 — Milestone 0 partial: request-level worker aggregation
 - Added a per-request tracker for successfully queued jobs, in-flight work, result messages and failures. Dispatch remains open until the native action handler finishes enqueueing, preventing a fast first worker result from completing a multi-job action prematurely.
 - Nested follow-up jobs inherit the originating request ID and increment the same pending count. Redline receives one running event and one terminal completed/failed event only after the pending count drains to zero.
