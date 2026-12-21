@@ -79,8 +79,8 @@ def main() -> int:
         "receiveResponse",
         "receiveNativeEvent",
         "app.connect",
-        "settings.setOption",
-        "games.setFlag",
+        "settings.set-option",
+        "games.set-flag",
     ]
     missing = [marker for marker in required if marker not in source]
     if missing:
