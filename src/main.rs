@@ -1468,7 +1468,7 @@ fn web_hardware_json() -> String {
 fn web_pz_json() -> String {
     let state = st();
     let found = !state.pz_path.is_empty();
-    let file = state.pz_path.rsplit(['\\\\', '/']).next().unwrap_or(&state.pz_path);
+    let file = state.pz_path.rsplit(['\\', '/']).next().unwrap_or(&state.pz_path);
     let max_gb = boostopia::core::parse::pz_heap_max_gb(state.ram_total);
     format!(
         "{{\"checked\":{},\"found\":{},\"file\":{},\"current\":{},\"targetGb\":{},\"maxGb\":{},\"note\":{}}}",
