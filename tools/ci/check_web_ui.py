@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from html.parser import HTMLParser
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -86,7 +87,40 @@ def main() -> int:
     if missing:
         raise SystemExit("Web UI/native bridge markers missing: " + ", ".join(missing))
 
-    print(f"Web UI syntax passed: {len(parser.scripts)} inline JavaScript block(s).")
+    main_file = ROOT / "src" / "main.rs"
+    if not main_file.is_file():
+        raise SystemExit(f"Missing native command router: {main_file}")
+    native_source = main_file.read_text(encoding="utf-8")
+    route_start = native_source.find("match request.command.as_str()")
+    if route_start < 0:
+        raise SystemExit("Could not find the native Web UI command router.")
+    route_body = native_source[route_start:]
+    route_end = route_body.find("\\n    }\\n}")
+    if route_end < 0:
+        raise SystemExit("Could not find the end of the native Web UI command router.")
+    route_body = route_body[:route_end]
+    native_commands = set(re.findall(r'"([a-z][a-z0-9.-]*)"\\s*(?:\\||=>)', route_body))
+
+    ui_commands = set(re.findall(
+        r"""nativeRequest\\(\\s*['"]([a-z][a-z0-9.-]*)['"]""", source
+    ))
+    ui_commands.update(re.findall(
+        r"""['"][^'"]+['"]\\s*:\\s*['"]([a-z][a-z0-9.-]*)['"]""", source
+    ))
+    ui_commands.update(re.findall(
+        r"""data-native-command=['"]([a-z][a-z0-9.-]*)['"]""", source
+    ))
+    missing_routes = sorted(ui_commands - native_commands)
+    if missing_routes:
+        raise SystemExit(
+            "Web UI commands missing native allowlist handlers: "
+            + ", ".join(missing_routes)
+        )
+
+    print(
+        f"Web UI validation passed: {len(parser.scripts)} inline JavaScript block(s), "
+        f"{len(ui_commands)} UI command(s) matched to native handlers."
+    )
     return 0
 
 
