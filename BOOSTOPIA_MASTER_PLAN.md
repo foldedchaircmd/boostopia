@@ -1,75 +1,105 @@
 # Boostopia master plan
 
-**Current release line:** V11.4 responsive shell and navigation rebuild  
-**Product:** a small native Windows gaming diagnostics and reversible-tuning tool
+**Current development line:** Redline Phantom v7.4 Web UI integration  
+**Canonical interface:** bundled `web/index.html`, hosted by WebView2  
+**Current integration branch:** `dev/webui-integrated-foundation`  
+**Stable recovery point:** `stable-version` (exact clone of `session2-provenance`)
 
 ## Product direction
 
-Boostopia should help a player understand what happened during a game session and test safe, reversible changes. It should favor measured evidence over universal FPS promises or “free RAM” claims. The app remains a lightweight Rust and Win32/GDI desktop program. Detailed monitoring runs only when it is useful; ordinary idle cost stays low.
+Boostopia is a Windows gaming diagnostics and controlled-optimization tool. The bundled Redline HTML/CSS/JavaScript interface is the actual product UI. The Rust/Win32 executable is the host, tray/window manager and operating-system integration layer; it is not a second feature UI.
 
-The existing product includes game profiles and detection, session diagnostics and the Black Box recorder, maintenance tools, reversible tweaks and journal, startup management, system diagnostics, appearance settings, tray behavior, and recovery paths. New shell work must preserve those features and the worker architecture.
+Every feature must be integrated end-to-end:
+- A real Web UI page/control with loading, success, error and empty states.
+- A versioned WebView2 request/response/event route.
+- A validated native command handler and the existing Windows worker/service.
+- Native-authoritative state, persistence and outcome synchronization back into the Web UI.
+- Change Journal/rollback for system mutations, with permissions and identity checks.
+- Automated core, bridge, UI syntax and Windows cross-build checks, followed by native Windows acceptance.
 
-## Non-negotiable product constraints
+A control is not complete merely because it appears in the Web UI or updates browser localStorage. Browser preferences may control presentation; Windows state and operation outcomes must come from the native host.
 
-- Keep changes opt-in, transparent, journaled before mutation, and reversible where the operation changes system state.
-- Preserve process identity checks, serialized worker actions, crash recovery, and the existing page/action IDs.
-- Do not add temperatures, fan control, voltage control, overclocking, telemetry uploads, or automatic closure of user applications.
-- Do not start GameLink or its workspace during this work.
-- Never claim a native Windows behavior was verified from a cross-compile or host-side unit test.
+## Branch and source-of-truth layout
 
-## Architecture and stable interfaces
+- `session2-provenance` is retained as the original stable reference.
+- `stable-version` is an exact clone of `session2-provenance`.
+- The supplied Redline/WebView package is based on merge commit `fb96edb25ae9d67c6f381ea560614c5d2f4a685b`, combining the stable source with the Redline UI branch.
+- `dev/webui-integrated-foundation` starts from that exact supplied Web UI build. PR #6 targets `stable-version` and remains draft.
+- The earlier `dev/evidence-foundation` branch is preserved only as a reference for selectively porting evidence/platform work. It is not the active foundation and must not be merged wholesale.
+- The old native-UI-only PR #5 is closed as superseded. Its branch is retained for recovery/reference.
+- The separate Redline/WebView integration branch is not overwritten.
 
-The application is Rust 2021 with a native Win32 owner-drawn/GDI UI. `src/core` contains the platform-independent logic. The Win32 executable uses `src/main.rs`, `src/app.rs`, `src/ui.rs`, the page modules, and the serialized worker modules.
+The bundled `web/index.html` owns page layout and presentation. Native code owns authoritative settings, Windows operations, persistence, permissions and results. No new feature should be implemented only in the owner-drawn pages.
 
-Existing page IDs remain stable: 0 Overview, 1 Game Library, 2 Live Session, 3 Maintenance, 4 Tweaks, 5 Startup & Apps, 6 Diagnostics, 7 PC & Hardware, 8 Change Journal, 9 Settings, and 10 Appearance. Sidebar order is separately defined in `src/core/shell.rs` and maps back to these IDs.
+## Architecture map
 
-The responsive layout is calculated in 96-DPI logical client units. It defines a minimum client size of 780×500, a compact-navigation breakpoint at 860 logical pixels, and a maximum content width of 1280. Page drawing and hit regions apply the same content transform. Sidebar navigation has its own viewport, scroll range, collapsible groups, and compact mode; its viewport ends above the pinned footer.
+| Layer | Responsibility |
+|---|---|
+| `web/index.html` | Canonical Redline UI, routes, controls, presentation state and confirmations |
+| `src/webui.rs` | WebView2 lifecycle, transport, controller visibility/bounds and native-to-web execution |
+| `src/core/web_protocol.rs` | Pure parser/validation for versioned bridge messages |
+| `src/main.rs` | Allowlisted native request routing, host events and state serialization |
+| `src/worker.rs` | Serialized Windows operations and async result delivery |
+| `src/exec.rs`, `src/win.rs` | Journaled mutations and Win32/Windows service operations |
+| `src/core/*` | Platform-independent parsing, policy, evidence, diagnostics and tests |
 
-## V11.4 status
+The v1 bridge uses `boostopia:v1:req|<id>|<command>|<query>`. Request IDs correlate native responses with Web UI Promises. Native snapshots are sent through `receiveNativeEvent`, `receiveMetrics`, `receiveGames`, `receiveOptions`, `receiveStartup` and `receiveStatus`. The parser caps request size, field count and parameter sizes, rejects malformed UTF-8/percent encoding and unknown protocol versions, and temporarily supports existing legacy action strings while migration continues. See `docs/WEB_UI_NATIVE_INTEGRATION.md`.
 
-The responsive shell and stable grouped navigation are implemented. Standard resizing, maximize/restore, F11 borderless fullscreen, Escape restore, window-placement persistence, `WM_SIZE`, `WM_GETMINMAXINFO`, and `WM_DPICHANGED` handling are present. Holding F11 no longer repeats the fullscreen toggle. The package executable links to the included `libunwind.dll`.
+## Current implementation state
 
-Verified in the sandbox on 2026-12-18:
+- **Bridge foundation:** versioned request parser, response correlation and allowlisted native handlers are in place. Legacy message compatibility remains temporarily enabled.
+- **Game Library:** native game scan, add/pick, select, launch, remove, covers and per-game flags are connected.
+- **Overview / Live Session:** live CPU, memory, commit and detected-game state are synchronized from the native host. Mark Lag and boost/restore actions use native handlers.
+- **Tweaks:** saved game-session preferences now use native persisted options. The separate native Windows tweak catalogue reports actual ownership/target/conflict state and can submit journaled actions.
+- **Startup:** native inventory and enable/disable requests are connected; the page loads the inventory when opened.
+- **Hardware:** the page loads and displays available native system, graphics, display, power-plan, Windows-check and logical-volume data. Unsupported readings remain unavailable.
+- **Crash Center:** Windows event records, incident/dump folder actions and report export are connected.
+- **Change Journal:** native ownership, entry groups and conflicts are displayed; undo and forget-conflict requests remain native-authoritative.
+- **Maintenance:** Auto-Clean preference, cleanup-category selection, size preview, confirmation and standby-list action are connected.
+- **Remaining gates:** full UI polish, Windows runtime smoke tests, additional page functionality, extended event/evidence rendering and selective evidence-foundation port. CI success is not native Windows validation.
 
-- `cargo test --lib --target aarch64-unknown-linux-gnu`: 73 passed, 0 failed.
-- `cargo check --bin boostopia --target x86_64-pc-windows-gnullvm`: succeeded.
-- `cargo build --release --locked --target x86_64-pc-windows-gnullvm`: succeeded using the installed target and linker wrapper configured for the matching packaged `libunwind.dll`.
-- PE inspection reports a 64-bit Windows GUI executable with `.rsrc` and `.reloc` sections. Its import table includes `libunwind.dll`.
+## Delivery roadmap
 
-Native Windows launch and interaction have not been performed in this environment. Mixed-DPI behavior, fullscreen restoration, persistence across monitors, and existing Windows-only features still need the release acceptance pass below.
+### P0 — WebView host and bridge reliability
+- Validate startup reveal, WebView2 controller visibility, first paint, resize/DPI, minimize/restore, tray and orderly shutdown.
+- Complete bridge error/timeout tests, WebView restart behavior and JavaScript syntax CI.
+- Run the exact package on Windows before declaring the host stable.
 
-## Release acceptance gates
+### P1 — Complete existing feature integration
+- Finish every page's native state, actions, loading/empty/error behavior and UI feedback.
+- Move any remaining slow/privileged registry, process or filesystem work out of WebView callbacks and into the serialized worker.
+- Remove preview/demo-only behavior only after a real native route and result display exist.
+- Add bridge and UI-state tests; preserve rollback and conflict protections.
 
-Before calling a release fully verified, test the exact packaged executable on supported Windows:
+### P2 — Port the evidence foundation into this Web UI branch
+- Selectively port the local evidence schema/fingerprint, conservative Event 41 classification and read-only hardware inventory from `dev/evidence-foundation`.
+- Preserve this branch's Redline UI and WebView host. Do not merge the native-only branch wholesale.
+- Expose evidence export, session history and incident packets through Black Box and Crash Center.
+- Verify local-only privacy, JSON schema, redaction, retention and UI rendering.
 
-1. Resize continuously, use maximize/restore, minimize/restore, and close/reopen at minimum, default, and large sizes. Confirm the window remains usable and placement is restored.
-2. Enter and leave F11 fullscreen from normal and maximized states. Escape must restore the exact prior window style, size, position, and show state. Check more than one monitor and a monitor with a different DPI.
-3. Move between 100%, 125%, and 150% DPI displays. Confirm text, fonts, hitboxes, scrolling, and buttons track the same geometry after `WM_DPICHANGED`.
-4. Collapse each navigation group, use compact mode, scroll the sidebar independently of page content, and confirm the pinned footer never covers a navigation item.
-5. Click and use keyboard shortcuts for all original page IDs. Test game detection, live session/Black Box, journal and recovery, startup, system diagnostics, appearance settings, tray actions, and worker shutdown without removing existing capabilities.
-6. Verify the exact ZIP members and `SHA256SUMS.txt`. Confirm the packaged DLL matches the binary import name and architecture.
+### P3 — V12.3 baselines and evidence importer
+- Import local session/incident evidence without executing imported content.
+- Compare only sufficiently compatible runs; show sample coverage, missing metrics, capture quality and uncertainty.
+- Keep comparisons read-only and local.
 
-## Priorities after V11.4
+### P4 — F01 controlled experiment harness
+- Design and run one-variable-at-a-time baseline/test experiments from the Web UI.
+- Record exact configuration, confirmed native application state, session identity and restoration outcomes.
+- Report improvement, regression or inconclusive results with measurement uncertainty.
+- Require explicit start/stop/restore actions; no automatic selector.
 
-### P0 — release verification and correctness
+### P5 — Explainable recommendations
+- Derive per-game recommendations only from repeated comparable captures and documented applicability.
+- Show rationale, expected scope, privilege/reboot needs, measured results and rollback behavior.
+- Keep automatic application disabled until the data and safety case are independently validated.
 
-Complete the native Windows acceptance pass. Fix defects found there before extending the feature set. Preserve the page-ID contract and add regression tests for every shell/layout defect found. Keep the package's executable and dependency hashes tied to the exact release files.
+### Later optional work
+PresentMon/ETW capture, timeline/regression radar and deeper diagnostics can follow after the evidence and experiment pipeline are trusted. Do not add temperatures, fan/voltage control, overclocking, game injection, security weakening, telemetry uploads or blanket FPS promises.
 
-### P1 — diagnostic quality
+## Change-control and release rule
 
-Continue improving the game-session black box with clearly labeled system commit, target-process memory, page-read activity, disk latency, and available GPU counters. Use sustained evidence and correlate readings with user-marked stutters. Label unavailable counters as unavailable rather than zero. Keep detailed sampling bounded and off the UI thread.
+Implement one bounded slice at a time on `dev/webui-integrated-foundation`. The stable branch is a recovery point, not a feature-development target. A feature is complete only when Web UI, versioned bridge, native operation, result event, persistence, safety/rollback and tests are all connected. A successful cross-build never proves physical Windows runtime behavior.
 
-### P2 — user-directed optimization
-
-Prefer read-only Windows settings advice and isolated per-game experiments. Do not expand a “recommended tweaks” catalog without documented applicability, measurable benefit, and rollback testing. Preserve conflict-aware journal behavior and least-privilege operation.
-
-### P3 — optional frame capture
-
-Investigate an optional PresentMon/ETW workflow only after the core sampler is stable. Keep it opt-in, bounded, privacy-aware, and absent from idle monitoring.
-
-## Change-control rule
-
-Implement one bounded slice at a time. Inspect the current source and handoff before changing architecture. Run the relevant tests and target checks. Record exact commands and results in `CHANGELOG.md` and `NEXT_SESSION.md`. Separate verified facts from pending native acceptance; never infer runtime success from a successful link.
 ## V12.0 — Pulse Foundation (2026-12-18)
 Direction: evidence-driven adaptive performance director (estimation → Pareto filtering → selection, inspired by SkyLLM). This session built ONLY the data foundation.
 - `core/metric.rs`: canonical `Metric` (value Option, unit, scope Process/System/Volume/Device, source, timestamp, freshness, availability, quality). Missing is never zero; `usable()` is the only decision accessor.
