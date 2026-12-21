@@ -1,10 +1,11 @@
 # Boostopia — next session (Milestone 0: reconnect the Redline Web UI)
 
 **Current branch:** `dev/redline-integrated-foundation`  
-**Current application source commit:** `14950b84132021980f27b1ce2f727a9770bc1950`  
+**Current application source commit:** `af164cb5fa5e7aaba84bc6c9f65bcdacf755cd2c`  
 **Product UI:** the supplied Redline Phantom v7.4 WebView in `web/index.html` is authoritative. Do not replace it with native GDI or build a parallel UI.
 
 ## Verified CI evidence
+GitHub Actions run [#50814687113](https://github.com/foldedchaircmd/boostopia/actions/runs/50814687113) completed successfully on 21 Dec 2026 for application source commit `af164cb5fa5e7aaba84bc6c9f65bcdacf755cd2c`: 203 Linux tests passed; Windows gnullvm check, optimized release build, PE32+ AMD64 inspection, package and upload all passed.
 GitHub Actions run [#78](https://github.com/foldedchaircmd/boostopia/actions/runs/50452568050) completed with conclusion **success** on `session2-provenance`, commit `0232c127367cd70a9bb5668b6dd5fd5a2d7d3a4b`, on 19 Dec 2026. The research brief records 190 Linux library tests and a Windows cross-build/package. This is baseline evidence for that commit only; rerun CI for every new development commit.
 
 ## Gate 0 status
@@ -27,10 +28,12 @@ The CI pipeline has passed on the referenced session branch. Gate 0 is **not clo
 - [ ] Audit all preview/demo/local-only UI controls; do not represent browser-only state as an applied Windows setting.
 
 ## Verified Windows build artifact
-- Workflow run: https://github.com/foldedchaircmd/boostopia/actions/runs/50810401367
-- Application source commit: `14950b84132021980f27b1ce2f727a9770bc1950`
-- Package: `Boostopia-14950b84-windows-x64-gnullvm.zip`
-- SHA-256: `1809d1fbc0886aa90e95302994f7a764ee7ffe0ae64df654db91ef3b2cc77a98`
+- Workflow run: https://github.com/foldedchaircmd/boostopia/actions/runs/50814687113
+- Application source commit: `af164cb5fa5e7aaba84bc6c9f65bcdacf755cd2c`
+- Package: `Boostopia-af164cb-windows-x64-gnullvm.zip`
+- SHA-256: `039ba50f3e02bdd75b8d7dae97aa018e585548121f9520334cd86459b9404675`
+- Internal `SHA256SUMS.txt` manifest: all five payload files verified.
+- `BUILD_INFO.txt` explicitly states the executable was cross-built on GitHub-hosted Linux and native Windows runtime remains unverified.
 - `BUILD_INFO.txt` explicitly states the executable was cross-built on GitHub-hosted Linux and native Windows runtime remains unverified.
 
 ## Next implementation slice

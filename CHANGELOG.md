@@ -5,6 +5,8 @@
 - Auto-Clean records whether its history row was saved; a failed history write is reported as partial completion. Report export now returns a failure instead of opening a path after a failed directory or file write.
 - Redline receives the explicit outcome through the existing correlated request ID. Existing native state/result handling remains in place, and duplicate status notifications use the same message where appropriate.
 - **Still open:** request-level aggregation for actions that enqueue multiple worker jobs, structured outcomes for remaining diagnostic/read-only jobs, cancellation/timeouts, and native Windows runtime acceptance.
+- **CI verified:** run [#50814687113](https://github.com/foldedchaircmd/boostopia/actions/runs/50814687113) passed for `af164cb5fa5e7aaba84bc6c9f65bcdacf755cd2c`: 203 Linux tests passed; Windows check, optimized release build, PE inspection and package upload all passed.
+- **Artifact verified:** `Boostopia-af164cb-windows-x64-gnullvm.zip`, SHA-256 `039ba50f3e02bdd75b8d7dae97aa018e585548121f9520334cd86459b9404675`; all five payload hashes in the internal manifest passed.
 
 ## 2026-12-21 — Milestone 0 partial: correlated worker request results
 - Each Web UI request ID now travels with jobs placed on the existing serialized worker queue, including nested follow-up jobs. Worker progress and results return to Redline with the originating ID; legacy unwrapped actions and uncorrelated background work remain supported.
