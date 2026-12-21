@@ -1639,9 +1639,9 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
         "startup.load" => { handle_web_action("load-startup"); Ok("Startup inventory requested.".into()) }
         "startup.openSettings" => { handle_web_action("startup-settings"); Ok("Windows Startup Settings requested.".into()) }
         "startup.toggle" => {
-            let raw = param(&request, "index")?;
-            let index = raw.parse::<usize>().map_err(|_| "Invalid startup item index.")?;
-            if index >= st().startup.len() { return Err("That startup item is no longer available.".into()); }
+            let key = param(&request, "key")?;
+            let index = st().startup.iter().position(|item| item.key == key)
+                .ok_or("That startup item is no longer available.")?;
             dispatch(Act::StartupToggle(index));
             Ok("Startup item change requested.".into())
         }
