@@ -48,14 +48,14 @@ The v1 bridge uses `boostopia:v1:req|<id>|<command>|<query>`. Request IDs correl
 ## Current implementation state
 
 - **Bridge foundation:** versioned request parser, response correlation and allowlisted native handlers are in place. Legacy message compatibility remains temporarily enabled.
-- **Game Library:** native game scan, add/pick, select, launch, remove, covers and per-game flags are connected.
-- **Overview / Live Session:** live CPU, memory, commit and detected-game state are synchronized from the native host. Mark Lag and boost/restore actions use native handlers.
-- **Tweaks:** saved game-session preferences now use native persisted options. The separate native Windows tweak catalogue reports actual ownership/target/conflict state and can submit journaled actions.
+- **Game Library:** native game scan, add/pick, select, launch, remove and covers are connected. Per-game Auto-Boost, High Performance, Above Normal priority, lower-background priority and crash-dump options are exposed through native state/actions.
+- **Overview / Live Session:** live CPU, memory, commit and detected-game state are synchronized from the native host. Global Auto-Boost is read/written through persisted native state. Mark Lag and boost/restore actions use native handlers.
+- **Tweaks:** saved game-session and application preferences now use native persisted options; reset-to-defaults is native. The separate native Windows tweak catalogue reports actual ownership/target/conflict state and can submit confirmed journaled actions.
 - **Startup:** native inventory and enable/disable requests are connected; the page loads the inventory when opened.
 - **Hardware:** the page loads and displays available native system, graphics, display, power-plan, Windows-check and logical-volume data. Unsupported readings remain unavailable.
 - **Crash Center:** Windows event records, incident/dump folder actions and report export are connected.
 - **Change Journal:** native ownership, entry groups and conflicts are displayed; undo and forget-conflict requests remain native-authoritative.
-- **Maintenance:** Auto-Clean preference, cleanup-category selection, size preview, confirmation and standby-list action are connected.
+- **Maintenance:** Auto-Clean enablement, cleanup-category selection, size preview, confirmed cleanup, standby-list action and Project Zomboid heap assistant are connected. Full Auto-Clean thresholds/presets/exclusions/history remain to be exposed.
 - **Remaining gates:** full UI polish, Windows runtime smoke tests, additional page functionality, extended event/evidence rendering and selective evidence-foundation port. CI success is not native Windows validation.
 
 ## Delivery roadmap
