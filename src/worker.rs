@@ -648,11 +648,12 @@ fn scan_games() -> GameScanReport {
                 format!("{}\\{}", reg_text(true, &registry_path, "path").unwrap_or_default().trim_end_matches('\\'), exe)
             };
             if let Some((install_dir, _)) = full.rsplit_once('\\') {
+                let install_dir = install_dir.to_string();
                 report.games.push(Cand {
                     name,
                     source: format!("gog:{}", key),
                     paths: vec![full],
-                    install_dir: install_dir.to_string(),
+                    install_dir,
                 });
             }
         }
