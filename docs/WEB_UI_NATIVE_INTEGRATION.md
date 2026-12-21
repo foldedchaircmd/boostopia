@@ -66,7 +66,7 @@ Legacy plain-string actions remain temporarily supported so the existing page ca
 - `session.boost-now`, `session.restore`, `session.mark-lag`, `session.close-browsers`
 - `games.scan`, `games.add-executable`, `games.pick-running`, `games.select`, `games.launch`, `games.remove`, `games.set-cover`, `games.open-folder`, `games.set-flag`
 - `startup.load`, `startup.open-settings`, `startup.toggle`, `startup.set-enabled`
-- `settings.set-option`, `settings.set-hotkey`
+- `settings.set-option`, `settings.reset-options`, `settings.set-auto-boost`, `settings.set-hotkey`
 - `diagnostics.load-crashes`, `diagnostics.open-dumps`, `diagnostics.open-incidents`, `diagnostics.open-latest-incident`, `diagnostics.export-report`
 - `hardware.refresh`, `hardware.open-check`
 - `journal.refresh`, `journal.undo-all`, `journal.forget-conflicts`
@@ -101,8 +101,8 @@ Events are sent after native worker results, not synthesized by the browser. A p
 
 | Web UI route | Current native connection | Remaining work |
 |---|---|---|
-| Overview | Live CPU/memory/commit and current game status | Add durable session timeline and evidence summary |
-| Game Library | Native scan, add/pick, selection, launch, remove, covers and per-game flags | Finish polish, error states and artwork/scan coverage |
+| Overview | Live CPU/memory/commit, detected game, and persisted Global Auto-Boost control | Add durable session timeline and evidence summary |
+| Game Library | Native scan, add/pick, selection, launch, remove, covers and per-game Auto-Boost, High Performance, Above Normal priority, lower-background priority and crash-dump flags | Finish polish, error states and artwork/scan coverage |
 | Tweaks | Persisted global/per-game boost preferences plus native tweak ownership and journal state | Add detailed applicability, privilege, reboot and per-tweak outcome history |
 | Black Box / Benchmarks | Live session status, Mark Lag, local PresentMon CSV comparison | Connect session list, JSON incident/session evidence, quality checks and baseline comparisons |
 | Startup | Native startup inventory, enable/disable requests and Windows startup preference | Verify registry/folder toggle flows and elevated-item failures |
