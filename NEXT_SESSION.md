@@ -17,6 +17,8 @@
 - Added a JavaScript Promise API in `web/index.html`: `boostopiaNative.request(command, params)`, response correlation, timeouts and native event reception.
 - Migrated game actions, existing demo/action controls, startup preference, hotkey changes and page buttons to versioned native commands.
 - Persisted game-session preferences through native `OPTS`, with authoritative sync back to the page. They describe what should happen at the next boost session, not currently applied Windows state.
+- Global Auto-Boost is exposed on the Redline Overview and is read/written through native `St.auto` state. Per-game High Performance, Above Normal priority, lower-background priority, Auto-Boost and crash-dump options are all exposed in Game Library.
+- The old browser-local tweak-preview persistence was removed. Tweak preferences and reset-to-defaults now use native persisted options; the reset explicitly leaves Global Auto-Boost and per-game profile values alone.
 - Added native result serialization and events for Journal, tweak ownership/state, Startup inventory, Windows events, Hardware system info and cleanup previews.
 - Replaced placeholder Startup, Hardware, Journal and Crash Center content with native-backed views.
 - Connected Tweaks to saved game preferences and the actual native tweak catalogue; apply/undo requests use existing journaled operations.
@@ -51,9 +53,10 @@
 1. Finish the bridge/JS test gate and fix all CI failures on the latest head.
 2. Inspect remaining legacy native message calls and move the last ones to the typed request API.
 3. Add a native-backed snapshot for the complete active session, Journal before/after details and Auto-Clean thresholds/history.
-4. Port the evidence schema, fingerprint and conservative Event 41 / platform inventory changes selectively from `dev/evidence-foundation`.
-5. Display session/incident JSON evidence in Black Box and Crash Center.
-6. Implement V12.3 baseline importer/comparison, then F01 controlled experiments in the Web UI.
+4. Expose the full native Auto-Clean threshold/preset/exclusion/history model in the Redline Maintenance page.
+5. Port the evidence schema, fingerprint and conservative Event 41 / platform inventory changes selectively from `dev/evidence-foundation`.
+6. Display session/incident JSON evidence in Black Box and Crash Center.
+7. Implement V12.3 baseline importer/comparison, then F01 controlled experiments in the Web UI.
 7. Keep automatic optimization selection disabled until the evidence and experiment pipeline is validated.
 
 ## Claude review request
