@@ -82,6 +82,13 @@ def main() -> int:
     if missing:
         raise SystemExit("Web UI/native bridge markers missing: " + ", ".join(missing))
 
+    webview_file = ROOT / "src" / "webui.rs"
+    if not webview_file.is_file():
+        raise SystemExit(f"Missing WebView2 host bridge: {webview_file}")
+    webview_source = webview_file.read_text(encoding="utf-8")
+    if "postMessage(String(action));return true;" not in webview_source:
+        raise SystemExit("Native WebView invoke() must return true after a successful postMessage.")
+
     main_file = ROOT / "src" / "main.rs"
     if not main_file.is_file():
         raise SystemExit(f"Missing native command router: {main_file}")
