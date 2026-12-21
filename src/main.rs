@@ -1676,7 +1676,21 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
             Ok("Windows settings page requested.".into())
         }
         "journal.refresh" | "tweaks.refresh" => { post(Job::Refresh); Ok("Native state refresh requested.".into()) }
-        "tweaks.applyRecommended" => { dispatch(Act::ApplyRec); Ok("Recommended journaled tweaks confirmation requested.".into()) }
+        "tweaks.applyRecommended" => {
+            let cmds: Vec<Cmd> = exec::TWEAKS.iter()
+                .filter(|tweak| tweak.rec)
+                .enumerate()
+                .filter(|(index, _)| {
+                    let status = st().tw.get(*index).copied().unwrap_or_default();
+                    !status.owned && !status.already
+                })
+                .map(|(_, tweak)| Cmd::Tweak { id: tweak.id.into(), on: true })
+                .collect();
+            if cmds.is_empty() { return Ok("Recommended settings are already applied or managed.".into()); }
+            st().busy = st().busy.saturating_add(cmds.len() as u32);
+            post(Job::Cmds(cmds));
+            Ok("Recommended journaled changes submitted.".into())
+        }
         "tweaks.apply" => {
             let id = param(&request, "id")?;
             let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
