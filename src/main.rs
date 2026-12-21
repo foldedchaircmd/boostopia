@@ -1352,6 +1352,14 @@ fn json_string(value: &str) -> String {
     out
 }
 
+fn web_options_json() -> String {
+    let s = st();
+    let fields = OPTS.iter().enumerate().map(|(index, option)| {
+        format!("{}:{}", json_string(option.0), if s.opts[index] { "true" } else { "false" })
+    }).collect::<Vec<_>>().join(",");
+    format!("{{{}}}", fields)
+}
+
 fn set_launch_at_login(enabled: bool) {
     use boostopia::core::journal::RegVal;
     let path = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -1436,6 +1444,7 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
             webui::sync_games_force();
             webui::sync_metrics(&web_metrics_json());
             webui::sync_startup(st().kv.bool_or("launch_at_login", false));
+            webui::sync_options(&web_options_json());
             webui::sync_status("Connected to Boostopia's Windows services.");
             Ok("Native connection established.".into())
         }
@@ -1513,6 +1522,17 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
             let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
             set_launch_at_login(enabled);
             Ok("Windows startup preference request processed.".into())
+        }
+        "settings.setOption" => {
+            let key = param(&request, "key")?;
+            let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
+            let index = OPTS.iter().position(|option| option.0 == key)
+                .ok_or("Unsupported Boostopia option.")?;
+            if st().opts[index] != enabled {
+                dispatch(Act::Opt(index));
+            }
+            webui::sync_options(&web_options_json());
+            Ok("Preference saved in Boostopia.".into())
         }
         "settings.setHotkey" => {
             let kind = param(&request, "kind")?;
