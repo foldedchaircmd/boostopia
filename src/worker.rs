@@ -119,11 +119,11 @@ fn record_request_result(context: &RequestContext, result: &Res) {
             note.is_empty(),
         )),
         Res::Sys(_) => Some(("Hardware inventory refresh completed.".into(), true)),
-        Res::Incident { findings, path, .. } => Some((format!("Lag analysis finished: {} finding(s). Report: {}", findings.len(), path), true)),
+        Res::Incident { findings, .. } => Some((format!("Lag analysis finished: {} finding(s). Report saved.", findings.len()), true)),
         Res::Exported(path) => Some((format!("Report saved: {}", path), true)),
         Res::Frames { res: Ok((_, name)), .. } => Some((format!("Frame-time import completed: {}.", name), true)),
         Res::Frames { res: Err(error), .. } => Some((format!("Frame-time import failed: {}", error), false)),
-        Res::ShutdownDone { remaining, .. } => Some((format!("Shutdown restore finished; {} journal entr(ies) remain.", remaining), true)),
+        Res::ShutdownDone { remaining, .. } => Some((format!("Shutdown restore finished; {} journal entr(ies) remain.", remaining), remaining == 0)),
         _ => None,
     };
     if let Some((message, succeeded)) = outcome { context.tracker.record(&message, succeeded); }
@@ -444,16 +444,33 @@ fn handle(j: &mut Journal, job: Job) {
             send(Res::Events(v, note));
         }
         Job::SysInfo { game_paths } => send(Res::Sys(sysinfo(&game_paths))),
-        Job::Incident(r) => incident(r),
-        Job::SessionAppend { path, text } => { if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&path) { let _ = f.write_all(text.as_bytes()); } }
+        Job::Incident(r) => match incident(r) {
+            Ok((findings, path, events)) => {
+                send(Res::OperationResult { message: format!("Lag analysis finished: {} finding(s). Report saved.", findings.len()), succeeded: true });
+                send(Res::Incident { findings, path, events });
+            }
+            Err(error) => {
+                send(Res::OperationResult { message: format!("Lag analysis failed: {}", error), succeeded: false });
+                send(Res::Status(format!("Lag analysis failed: {}", error)));
+            }
+        },
+        Job::SessionAppend { path, text } => {
+            let result = fs::OpenOptions::new().create(true).append(true).open(&path).and_then(|mut file| file.write_all(text.as_bytes()));
+            let (message, succeeded) = match result { Ok(()) => ("Session samples saved.".to_string(), true), Err(error) => (format!("Session sample save failed: {}", error), false) };
+            send(Res::OperationResult { message: message.clone(), succeeded });
+            send(Res::Status(message));
+        }
         Job::SessionEnd { row } => {
             let dir = data_dir();
             let idx = format!("{}\\sessions.csv", dir);
             let new = fs::metadata(&idx).is_err();
-            if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&idx) {
-                if new { let _ = writeln!(f, "session_id,start_utc,end_utc,game,minutes,samples,cpu_avg,game_cpu_p95,avail_p5_mb,commit_peak_pct,private_peak_mb,ws_peak_mb,page_reads_p95,disk_ms_p95,gpu_avg,file"); }
-                let _ = writeln!(f, "{}", csv_row(&row));
-            }
+            let result = fs::OpenOptions::new().create(true).append(true).open(&idx).and_then(|mut file| {
+                if new { writeln!(file, "session_id,start_utc,end_utc,game,minutes,samples,cpu_avg,game_cpu_p95,avail_p5_mb,commit_peak_pct,private_peak_mb,ws_peak_mb,page_reads_p95,disk_ms_p95,gpu_avg,file")?; }
+                writeln!(file, "{}", csv_row(&row))
+            });
+            let (message, succeeded) = match result { Ok(()) => ("Session summary saved.".to_string(), true), Err(error) => (format!("Session history save failed: {}", error), false) };
+            send(Res::OperationResult { message: message.clone(), succeeded });
+            send(Res::Status(message));
             rotate(&format!("{}\\sessions", dir), 30);
         }
         Job::Export { status } => match export(j, &status) {
@@ -738,14 +755,14 @@ fn sysinfo(game_paths: &[String]) -> SysInfo {
 }
 
 // ---------------- Black Box incident ----------------
-fn incident(r: IncidentReq) {
+fn incident(r: IncidentReq) -> Result<(Vec<diag::Finding>, String, Vec<String>), String> {
     let dir = data_dir() + "\\incidents";
-    let _ = fs::create_dir_all(&dir);
+    fs::create_dir_all(&dir).map_err(|error| format!("could not create incident folder: {}", error))?;
     let safe: String = r.game.chars().filter(|c| c.is_ascii_alphanumeric()).take(24).collect();
     let base = format!("{}\\{}-{}", dir, file_stamp(), safe);
     let mut csvt = format!("# Boostopia {} incident · game {} · marked at unix {}\n{}\n", env!("CARGO_PKG_VERSION"), csv(&r.game), r.mark_unix, Sample::HEADER);
     for s in &r.samples { csvt.push_str(&s.csv()); csvt.push('\n'); }
-    let _ = fs::write(format!("{}.csv", base), csvt);
+    fs::write(format!("{}.csv", base), csvt).map_err(|error| format!("could not write incident sample CSV: {}", error))?;
     let mark = r.samples.iter().position(|s| s.mark).unwrap_or(r.samples.len().saturating_sub(1));
     let w = &r.samples[mark.saturating_sub(20)..(mark + 6).min(r.samples.len())];
     let findings = diag::diagnose(w, &diag::Thresholds::default());
@@ -764,11 +781,13 @@ fn incident(r: IncidentReq) {
     let mut txt = format!("Boostopia Black Box incident\nGame: {}\nSamples: {} (1/s), marked sample #{}\n\nFindings (possible directions, not proof):\n", r.game, r.samples.len(), mark);
     for f in &findings { txt.push_str(&format!("- {}\n  evidence: {}\n  try: {}\n", f.title, f.evidence, f.hint)); }
     txt.push_str(&format!("\nWindows events within 5 min: {}\n", if evs.is_empty() { "none (warning level or worse)".to_string() } else { evs.join("\n  ") }));
-    let _ = fs::write(format!("{}.txt", base), parse::redact(&txt, &user_name()));
+    let txt_path = format!("{}.txt", base);
+    fs::write(&txt_path, parse::redact(&txt, &user_name())).map_err(|error| format!("could not write incident report: {}", error))?;
     rotate(&dir, 60);
     log(&format!("incident saved {} ({} findings)", base, findings.len()));
-    send(Res::Incident { findings, path: base + ".txt", events: evs });
+    Ok((findings, txt_path, evs))
 }
+
 
 // ---------------- export (redacted) ----------------
 fn export(j: &Journal, status: &str) -> Result<String, String> {
