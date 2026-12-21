@@ -903,7 +903,15 @@ fn on_result(r: Res) {
             }
             webui::sync_status(&m); say(m);
         }
-        Res::Popup(m) => { s.busy = s.busy.saturating_sub(1); if s.kv.get("pending_dump").is_some() { set("pending_dump",""); say("Crash-dump setting was not applied. Check the Windows permission/result message."); } webui::sync_status(&m); msgbox(&m); }
+        Res::Popup(m) => {
+            s.busy = s.busy.saturating_sub(1);
+            if s.kv.get("pending_dump").is_some() {
+                set("pending_dump","");
+                say("Crash-dump setting was not applied. Check the Windows permission/result message.");
+            }
+            webui::sync_status(&m);
+            if !webui::active() { msgbox(&m); }
+        }
         Res::Journal(j) => { s.jv = j; webui::sync_native_event("journal", &web_journal_json()); }
         Res::Tweaks(t) => { s.tw = t; webui::sync_native_event("tweaks", &web_tweaks_json()); }
         Res::Task(t) => s.task_mode = t,
