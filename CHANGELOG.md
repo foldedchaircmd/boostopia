@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-21 — Milestone 0 partial: explicit outcomes for selected worker operations
+- Added structured worker success/failure results for Boost Start, Boost Stop restoration, Auto-Clean, Windows event-log inventory and report export. Restore conflicts/failures, unavailable service state, insufficient privilege, failed cleanup sub-operations and event-log source errors no longer look like unqualified success.
+- Auto-Clean records whether its history row was saved; a failed history write is reported as partial completion. Report export now returns a failure instead of opening a path after a failed directory or file write.
+- Redline receives the explicit outcome through the existing correlated request ID. Existing native state/result handling remains in place, and duplicate status notifications use the same message where appropriate.
+- **Still open:** request-level aggregation for actions that enqueue multiple worker jobs, structured outcomes for remaining diagnostic/read-only jobs, cancellation/timeouts, and native Windows runtime acceptance.
+
 ## 2026-12-21 — Milestone 0 partial: correlated worker request results
 - Each Web UI request ID now travels with jobs placed on the existing serialized worker queue, including nested follow-up jobs. Worker progress and results return to Redline with the originating ID; legacy unwrapped actions and uncorrelated background work remain supported.
 - Redline now distinguishes native acceptance, worker running, completed and failed outcomes, keeps a request pending until a terminal result, and avoids double-toasting a status already shown through the compatibility status channel.

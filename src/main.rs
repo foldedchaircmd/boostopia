@@ -881,17 +881,13 @@ fn show_page(i: usize) {
 
 fn correlated_completion(result: &Res) -> Option<(&'static str, String)> {
     match result {
-        Res::CommandResult { message, succeeded } => Some((if *succeeded { "completed" } else { "failed" }, message.clone())),
+        Res::CommandResult { message, succeeded } | Res::OperationResult { message, succeeded } => Some((if *succeeded { "completed" } else { "failed" }, message.clone())),
         Res::Status(message) | Res::Popup(message) | Res::CleanDone(message) => Some(("completed", message.clone())),
-        Res::Boost(lines) => Some(("completed", lines.join(" · "))),
-        Res::AutoClean(record) => Some(("completed", record.result.clone())),
         Res::Games(games) => Some(("completed", format!("Game scan finished: {} candidate(s) found.", games.len()))),
         Res::Clean(items) => Some(("completed", format!("Cleanup scan finished: {} category row(s) returned.", items.len()))),
         Res::Startup(items) => Some(("completed", format!("Startup inventory loaded: {} item(s).", items.len()))),
-        Res::Events(events, note) => Some(("completed", format!("Crash/event records loaded: {} item(s). {}", events.len(), note))),
         Res::Sys(_) => Some(("completed", "Hardware inventory refresh completed.".into())),
         Res::Incident { findings, path, .. } => Some(("completed", format!("Lag analysis finished: {} finding(s). Report: {}", findings.len(), path))),
-        Res::Exported(path) => Some(("completed", format!("Report saved: {}", path))),
         Res::Frames { res: Ok((_, name)), .. } => Some(("completed", format!("Frame-time import completed: {}.", name))),
         Res::Frames { res: Err(error), .. } => Some(("failed", format!("Frame-time import failed: {}", error))),
         Res::ShutdownDone { remaining, .. } => Some(("completed", format!("Shutdown restore finished; {} journal entr(ies) remain.", remaining))),
@@ -913,7 +909,7 @@ fn on_result(r: Res) {
 fn on_result_inner(r: Res) {
     let s = st();
     match r {
-        Res::RequestProgress { .. } | Res::Correlated { .. } | Res::CommandResult { .. } => {},
+        Res::RequestProgress { .. } | Res::Correlated { .. } | Res::CommandResult { .. } | Res::OperationResult { .. } => {},
         Res::Status(m) => {
             s.busy = s.busy.saturating_sub(1); s.clean_busy = false;
             if m.contains("Crash dumps on for ") || m.contains("Crash dumps off:") || m.contains("Crash dumps were not enabled by Boostopia.") {
@@ -935,7 +931,8 @@ fn on_result_inner(r: Res) {
             s.ac_running = false;
             if let Some(t) = rec.trigger_kind { autoclean::report(&mut s.acs, t, rec.gain_mb); }
             if s.ac.notify || rec.trigger_kind == Some(Trigger::Manual) { let gain = rec.gain_mb.map(|g| format!("{:+} MB available", g)).unwrap_or_else(|| "available RAM change unavailable".into()); balloon(&format!("Auto-Clean: {}", gain), &rec.result); }
-            say(format!("Cleaned: {}.", rec.gain_mb.map(|g| format!("{:+} MB available", g)).unwrap_or_else(|| "available RAM change unavailable".into())));
+            let gain = rec.gain_mb.map(|g| format!("{:+} MB available", g)).unwrap_or_else(|| "available RAM change unavailable".into());
+            say(if rec.succeeded { format!("Cleaned: {}.", gain) } else { format!("Auto-Clean partially completed; review its details. {}.", gain) });
             s.ac_hist.push(rec); if s.ac_hist.len() > 50 { s.ac_hist.remove(0); }
         }
         Res::Games(c) => unsafe {

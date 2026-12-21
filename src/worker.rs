@@ -82,7 +82,7 @@ pub struct Drive { pub letter: char, pub free: u64, pub total: u64, pub seek: Op
 #[derive(Clone, Debug, Default)]
 pub struct SysInfo { pub os: String, pub cpu: String, pub ram: String, pub gpus: Vec<String>, pub display: String, pub plan: String, pub checks: Vec<Check>, pub drives: Vec<Drive>, pub pagefile: String, pub commit: String, pub advice: Vec<String> }
 #[derive(Clone, Debug, Default)]
-pub struct AcRecord { pub when: String, pub trigger: String, pub result: String, pub gain_mb: Option<i64>, pub trigger_kind: Option<autoclean::Trigger> }
+pub struct AcRecord { pub when: String, pub trigger: String, pub result: String, pub gain_mb: Option<i64>, pub trigger_kind: Option<autoclean::Trigger>, pub succeeded: bool }
 
 pub enum Res {
     Status(String),
@@ -107,6 +107,7 @@ pub enum Res {
     RequestProgress { request_id: String, phase: String, message: String },
     Correlated { request_id: String, result: Box<Res> },
     CommandResult { message: String, succeeded: bool },
+    OperationResult { message: String, succeeded: bool },
 }
 
 pub fn with_request_context<T>(request_id: &str, action: impl FnOnce() -> T) -> (T, bool) {
@@ -227,19 +228,23 @@ fn handle(j: &mut Journal, job: Job) {
         }
         Job::BoostStart(b) => {
             let mut lines = vec![];
+            let mut succeeded = true;
             let g = "boost";
             if b.high_perf {
                 match scheme_active() {
-                    None => lines.push("Power plan: not changed (could not read the current plan)".into()),
+                    None => { succeeded = false; lines.push("Power plan: not changed (could not read the current plan)".into()); },
                     Some(cur) if cur == SCHEME_HIGH => lines.push("Power plan: already High performance".into()),
                     Some(cur) => {
                         let id = j.begin(g, Op::Scheme { before: cur, after: SCHEME_HIGH.into() }, unix_now() as u64);
                         let _ = exec::save_journal(j);
-                        match scheme_set(SCHEME_HIGH) { Ok(()) if scheme_active().as_deref() == Some(SCHEME_HIGH) => { j.set_state(id, State::Applied); lines.push("Power plan: High performance (restored after)".into()); } r => { j.remove(id); lines.push(format!("Power plan: failed ({})", r.err().unwrap_or_else(|| "did not switch".into()))); } }
+                        match scheme_set(SCHEME_HIGH) { Ok(()) if scheme_active().as_deref() == Some(SCHEME_HIGH) => { j.set_state(id, State::Applied); lines.push("Power plan: High performance (restored after)".into()); } r => { succeeded = false; j.remove(id); lines.push(format!("Power plan: failed ({})", r.err().unwrap_or_else(|| "did not switch".into()))); } }
                     }
                 }
             }
-            if b.above_normal { if boost_prio(j, b.pid, 0x8000) { lines.push("Game priority: Above normal (experiment)".into()); } }
+            if b.above_normal {
+                if boost_prio(j, b.pid, 0x8000) { lines.push("Game priority: Above normal (experiment)".into()); }
+                else { succeeded = false; lines.push("Game priority: unchanged (the process could not be safely verified or updated)".into()); }
+            }
             if b.lower_bg {
                 let mut n = 0;
                 for p in procs() {
@@ -249,34 +254,46 @@ fn handle(j: &mut Journal, job: Job) {
                 lines.push(format!("Lowered priority of {} browser/launcher process(es)", n));
             }
             if b.pause_search {
-                if !is_elevated() { lines.push("Windows Search: left running (needs Privileged mode)".into()); }
-                else if let Ok(cur) = svc_get("WSearch") {
-                    if cur.running {
+                if !is_elevated() { succeeded = false; lines.push("Windows Search: left running (needs Privileged mode)".into()); }
+                else { match svc_get("WSearch") {
+                    Err(error) => { succeeded = false; lines.push(format!("Windows Search: could not read service state ({})", error)); }
+                    Ok(cur) if !cur.running => lines.push("Windows Search: already stopped".into()),
+                    Ok(cur) => {
                         let after = SvcState { running: false, ..cur };
                         let id = j.begin(g, Op::Svc { name: "WSearch".into(), before: cur, after }, unix_now() as u64);
                         let _ = exec::save_journal(j);
-                        match svc_stop("WSearch") { Ok(()) => { j.set_state(id, State::Applied); lines.push("Windows Search: paused".into()); } Err(e) => { j.remove(id); lines.push(format!("Windows Search: {}", e)); } }
+                        match svc_stop("WSearch") { Ok(()) => { j.set_state(id, State::Applied); lines.push("Windows Search: paused".into()); } Err(e) => { succeeded = false; j.remove(id); lines.push(format!("Windows Search: {}", e)); } }
                     }
-                }
+                }}
             }
             let _ = exec::save_journal(j);
             log(&format!("boost start {}: {}", b.path, lines.join("; ")));
+            send(Res::OperationResult { message: lines.join(" · "), succeeded });
             send(Res::Boost(lines));
             refresh(j);
         }
         Job::BoostStop => {
-            if j.has_group("boost") { let s = exec::undo(j, Some("boost")); log(&format!("boost stop: {}", s.text())); send(Res::Status(format!("Boost ended - {}", s.text()))); }
+            if j.has_group("boost") {
+                let summary = exec::undo(j, Some("boost"));
+                let message = summary.text();
+                let status = format!("Boost ended - {}", message);
+                let succeeded = summary.failed == 0 && summary.conflicts == 0;
+                log(&format!("boost stop: {}", message));
+                send(Res::OperationResult { message: status.clone(), succeeded });
+                send(Res::Status(status));
+            }
             refresh(j);
         }
         Job::AutoClean { plan, game_tree, fg, excl, manual } => {
             let avail = || mem_status().map(|m| (m.avail / 1048576) as i64);
             let a0 = avail();
             let mut parts: Vec<String> = vec![];
+            let mut succeeded = true;
             if plan.standby != Standby::Off {
                 let full = plan.standby == Standby::Full;
-                if is_elevated() { match purge_standby(!full) { Ok(()) => parts.push(format!("standby purge ({}) ok", if full { "full" } else { "low priority" })), Err(e) => parts.push(format!("standby purge: {}", e)) } }
-                else if manual { for r in run_cmds(j, &[Cmd::Purge { full }]) { parts.push(match r { Ok(_) => "standby purge ok".into(), Err(e) => format!("standby purge: {}", e) }); } }
-                else { parts.push("standby purge skipped (needs Privileged mode)".into()); }
+                if is_elevated() { match purge_standby(!full) { Ok(()) => parts.push(format!("standby purge ({}) ok", if full { "full" } else { "low priority" })), Err(e) => { succeeded = false; parts.push(format!("standby purge: {}", e)); } } }
+                else if manual { for r in run_cmds(j, &[Cmd::Purge { full }]) { match r { Ok(_) => parts.push("standby purge ok".into()), Err(e) => { succeeded = false; parts.push(format!("standby purge: {}", e)); } } } }
+                else { succeeded = false; parts.push("standby purge skipped (needs Privileged mode)".into()); }
             }
             if plan.trim {
                 let ctx = TrimCtx { foreground: fg, game_tree: &game_tree, user_excl: &excl };
@@ -291,26 +308,36 @@ fn handle(j: &mut Journal, job: Job) {
             if plan.temp {
                 let mut cats = vec!["utemp".to_string()];
                 if is_elevated() { cats.push("wtemp".into()); }
-                match exec::clean(&cats) { Ok(m) => parts.push(m.split('.').next().unwrap_or("").to_lowercase()), Err(e) => parts.push(format!("temp: {}", e)) }
+                match exec::clean(&cats) { Ok(m) => parts.push(m.split('.').next().unwrap_or("").to_lowercase()), Err(e) => { succeeded = false; parts.push(format!("temp: {}", e)); } }
             }
-            if plan.bin { let b = recycle_bin().map(|x| x.0).unwrap_or(0); match empty_recycle_bin() { Ok(()) => parts.push(format!("recycle bin emptied ({})", cleanup::fmt_bytes(b))), Err(e) => parts.push(format!("recycle bin: {}", e)) } }
-            if plan.dns { parts.push(match flush_dns() { Ok(()) => "DNS cache flushed".into(), Err(e) => format!("DNS: {}", e) }); }
+            if plan.bin { let b = recycle_bin().map(|x| x.0).unwrap_or(0); match empty_recycle_bin() { Ok(()) => parts.push(format!("recycle bin emptied ({})", cleanup::fmt_bytes(b))), Err(e) => { succeeded = false; parts.push(format!("recycle bin: {}", e)); } } }
+            if plan.dns { match flush_dns() { Ok(()) => parts.push("DNS cache flushed".into()), Err(e) => { succeeded = false; parts.push(format!("DNS: {}", e)); } } }
             std::thread::sleep(std::time::Duration::from_millis(400));
             let a1 = avail();
-            let rec = AcRecord { when: stamp(), trigger: format!("{} ({})", plan.trigger.name(), plan.reason), result: format!("{}. Available RAM {} -> {}.", parts.join("; "), diag::fmt_mb(a0.map(|x| x.max(0) as u64)), diag::fmt_mb(a1.map(|x| x.max(0) as u64))), gain_mb: a0.zip(a1).map(|(x, y)| y - x), trigger_kind: Some(plan.trigger) };
+            let mut rec = AcRecord { when: stamp(), trigger: format!("{} ({})", plan.trigger.name(), plan.reason), result: format!("{}. Available RAM {} -> {}.", parts.join("; "), diag::fmt_mb(a0.map(|x| x.max(0) as u64)), diag::fmt_mb(a1.map(|x| x.max(0) as u64))), gain_mb: a0.zip(a1).map(|(x, y)| y - x), trigger_kind: Some(plan.trigger), succeeded };
             let path = data_dir() + "\\autoclean.csv";
             let new = fs::metadata(&path).is_err();
-            if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&path) {
-                if new { let _ = writeln!(f, "time,trigger,result,avail_gain_mb"); }
-                let _ = writeln!(f, "{}", csv_row(&[rec.when.clone(), rec.trigger.clone(), rec.result.clone(), rec.gain_mb.map(|g| g.to_string()).unwrap_or_default()]));
+            let history_saved = if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&path) {
+                let header_ok = !new || writeln!(f, "time,trigger,result,avail_gain_mb").is_ok();
+                let row_ok = writeln!(f, "{}", csv_row(&[rec.when.clone(), rec.trigger.clone(), rec.result.clone(), rec.gain_mb.map(|g| g.to_string()).unwrap_or_default()])).is_ok();
+                header_ok && row_ok
+            } else { false };
+            if !history_saved {
+                rec.succeeded = false;
+                rec.result.push_str(" Auto-Clean history could not be saved.");
             }
             log(&format!("auto-clean: {} -> {}", rec.trigger, rec.result));
+            send(Res::OperationResult { message: rec.result.clone(), succeeded: rec.succeeded });
             send(Res::AutoClean(rec));
         }
         Job::ScanGames => send(Res::Games(scan_games())),
         Job::CleanPreview => send(Res::Clean(exec::clean_preview())),
         Job::StartupList => send(Res::Startup(exec::startup_items(j))),
-        Job::Events { sessions } => { let (v, note) = events(&sessions); send(Res::Events(v, note)); }
+        Job::Events { sessions } => {
+            let (v, note) = events(&sessions);
+            send(Res::OperationResult { message: if note.is_empty() { format!("Crash/event records loaded: {} item(s).", v.len()) } else { format!("Crash/event query completed with unavailable sources: {}", note) }, succeeded: note.is_empty() });
+            send(Res::Events(v, note));
+        }
         Job::SysInfo { game_paths } => send(Res::Sys(sysinfo(&game_paths))),
         Job::Incident(r) => incident(r),
         Job::SessionAppend { path, text } => { if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&path) { let _ = f.write_all(text.as_bytes()); } }
@@ -324,7 +351,10 @@ fn handle(j: &mut Journal, job: Job) {
             }
             rotate(&format!("{}\\sessions", dir), 30);
         }
-        Job::Export { status } => send(Res::Exported(export(j, &status))),
+        Job::Export { status } => match export(j, &status) {
+            Ok(path) => { send(Res::OperationResult { message: format!("Report saved: {}", path), succeeded: true }); send(Res::Exported(path)); }
+            Err(error) => send(Res::OperationResult { message: format!("Report export failed: {}", error), succeeded: false }),
+        },
         Job::Shutdown { elevate } => {
             if j.has_group("boost") {
                 if elevate {
@@ -636,7 +666,7 @@ fn incident(r: IncidentReq) {
 }
 
 // ---------------- export (redacted) ----------------
-fn export(j: &Journal, status: &str) -> String {
+fn export(j: &Journal, status: &str) -> Result<String, String> {
     let s = sysinfo(&[]);
     let mut t = format!("Boostopia {} report - {}\n\n== System ==\n{}\n{}\n{}\n", env!("CARGO_PKG_VERSION"), stamp(), s.os, s.cpu, s.ram);
     for g in &s.gpus { t.push_str(&format!("GPU: {}\n", g)); }
@@ -654,8 +684,8 @@ fn export(j: &Journal, status: &str) -> String {
     for e in ev.iter().take(40) { let (y, mo, d, h, mi, _) = parse::unix_to_civil(e.t); t.push_str(&format!("{:04}-{:02}-{:02} {:02}:{:02} UTC  {} - {}\n", y, mo, d, h, mi, e.title, e.detail)); }
     t.push_str("\n(User-profile paths and the account name are redacted. Nothing was uploaded.)\n");
     let dir = data_dir() + "\\reports";
-    let _ = fs::create_dir_all(&dir);
+    fs::create_dir_all(&dir).map_err(|error| format!("could not create reports folder: {}", error))?;
     let p = format!("{}\\report-{}.txt", dir, file_stamp());
-    let _ = fs::write(&p, parse::redact(&t, &user_name()));
-    p
+    fs::write(&p, parse::redact(&t, &user_name())).map_err(|error| format!("could not write report: {}", error))?;
+    Ok(p)
 }

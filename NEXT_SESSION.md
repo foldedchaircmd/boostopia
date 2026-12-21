@@ -20,7 +20,8 @@ The CI pipeline has passed on the referenced session branch. Gate 0 is **not clo
 - [x] Verify canonical-state snapshot build: [GitHub Actions run #50810401367](https://github.com/foldedchaircmd/boostopia/actions/runs/50810401367) — 203 tests passed; Windows check/build/package all passed.
 - [ ] Smoke-test packaged application on native Windows: launch, bridge acknowledgement/rejection, Game Library actions, status results, telemetry and game detection. **Still unverified.**
 - [x] Carry request IDs through the serialized worker queue and back to Redline; show accepted/running/completed/failed lifecycle events. Batched journaled commands report explicit success/failure; other result types report completion without assuming full success.
-- [ ] Extend structured success/failure outcomes to the remaining non-batch worker operations and add cancellation/timeouts.
+- [x] Add explicit outcomes for Boost Start/Stop, Auto-Clean, event-log queries and report export; surface partial failures and report/history write errors.
+- [ ] Add structured outcomes for remaining diagnostic/read-only jobs, aggregate all worker jobs belonging to one request before its terminal event, and add cancellation/timeouts.
 - [ ] Extend state provenance with per-metric observation times and per-feature capability/availability reason codes.
 - [x] Define schema-v1 timestamped/sequence-numbered canonical state snapshots and replay after Web UI initialization; retain latest state across SPA navigation and reapply after page rendering.
 - [ ] Audit all preview/demo/local-only UI controls; do not represent browser-only state as an applied Windows setting.
@@ -33,7 +34,7 @@ The CI pipeline has passed on the referenced session branch. Gate 0 is **not clo
 - `BUILD_INFO.txt` explicitly states the executable was cross-built on GitHub-hosted Linux and native Windows runtime remains unverified.
 
 ## Next implementation slice
-Continue Milestone 0 by completing structured result outcomes for non-batch worker operations, then add per-feature capability/availability reason codes and per-metric observation provenance. Audit preview/demo/local-only controls after the bridge lifecycle work. Preserve existing game IDs, page IDs, worker serialization, process identity checks, journal-before-mutation and restore behavior.
+Continue Milestone 0 by aggregating results for actions that enqueue multiple worker jobs, completing structured outcomes for the remaining diagnostic/read-only operations, then add per-feature capability/availability reason codes and per-metric observation provenance. Audit preview/demo/local-only controls after the bridge lifecycle work. Preserve existing game IDs, page IDs, worker serialization, process identity checks, journal-before-mutation and restore behavior.
 
 ---- Previous handoff ----
 # Boostopia — next session (after V12.1 Pulse Wiring)
