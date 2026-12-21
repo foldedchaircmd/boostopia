@@ -696,6 +696,23 @@ button:focus:not(:focus-visible){outline:none}
 (()=>{'use strict';window.boostopiaNative=window.boostopiaNative||{invoke:function(action){if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage(String(action));return true;}return false;}};
 const qsel=s=>document.querySelector(s),qselAll=s=>[...document.querySelectorAll(s)];
 const pendingNativeRequests=new Map();let nativeRequestSequence=0;
+const nativeState={journal:null,tweaks:null,startup:null,events:null,hardware:null,clean:null};
+function formatNativeBytes(value){
+  const n=Number(value);if(!Number.isFinite(n)||n<0)return 'Unavailable';
+  if(n<1024)return n+' B';const units=['KB','MB','GB','TB'];let v=n/1024,i=0;
+  while(v>=1024&&i<units.length-1){v/=1024;i++}return v.toFixed(1)+' '+units[i];
+}
+function rerenderNativePage(page){
+  if(currentPage!==page)return;
+  const scroll=main?.scrollTop||0;renderPage(page,false);if(main)main.scrollTop=scroll;
+}
+window.boostopiaNative.receiveNativeEvent=function(name,payload){
+  if(!Object.prototype.hasOwnProperty.call(nativeState,name))return;
+  nativeState[name]=payload||null;
+  const page=({journal:'journal',tweaks:'tweaks',startup:'startup',events:'crashes',hardware:'hardware',clean:'maintenance'})[name];
+  if(page)rerenderNativePage(page);
+};
+
 window.boostopiaNative.request=function(command,params={}){
   if(typeof command!=='string'||!/^[a-z][a-z0-9._-]{0,95}$/.test(command))return Promise.reject(new Error('Invalid native command.'));
   const id='ui-'+(++nativeRequestSequence);
