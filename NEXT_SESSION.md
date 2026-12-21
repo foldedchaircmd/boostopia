@@ -1,7 +1,7 @@
 # Boostopia — next session (Milestone 0: reconnect the Redline Web UI)
 
 **Current branch:** `dev/redline-integrated-foundation`  
-**Current branch head before this slice:** `9937bacc34e0c488c7f6101a8be16fb0e812302d`  
+**Current verified application source commit:** `933c9bf414fe70ef8a33d5f8ddf53bc0c0368193`  
 **Product UI:** the supplied Redline Phantom v7.4 WebView in `web/index.html` is authoritative. Do not replace it with native GDI or build a parallel UI.
 
 ## Verified CI evidence
@@ -14,11 +14,19 @@ The CI pipeline has passed on the referenced session branch. Gate 0 is **not clo
 - [x] Restore the correct Redline/WebView development foundation from source commit `fb96edb25ae9d67c6f381ea560614c5d2f4a685b`.
 - [x] Commit `docs/WEBVIEW_INTEGRATION_CONTRACT.md` and make Web UI integration mandatory for every feature.
 - [x] Add a request-ID envelope and native accepted/rejected acknowledgements while retaining legacy string-action compatibility.
-- [ ] Run the Linux library tests and locked Windows gnullvm check/build for the current branch head.
-- [ ] Smoke-test the packaged application on native Windows: launch, bridge acknowledgement/rejection, Game Library actions, status results, telemetry and game detection.
+- [x] Run Linux library tests: **203 passed, 0 failed** (GitHub Actions run #50806461140).
+- [x] Run the locked Windows gnullvm check, optimized release build, PE32+ AMD64 inspection and portable package; all passed in run #50806461140.
+- [x] Verify the package SHA256SUMS manifest; all packaged-file hashes passed.
+- [ ] Smoke-test packaged application on native Windows: launch, bridge acknowledgement/rejection, Game Library actions, status results, telemetry and game detection. **Still unverified.**
 - [ ] Add final worker-result correlation IDs; accepted acknowledgement must remain distinct from succeeded/failed completion.
 - [ ] Define a canonical timestamped application-state snapshot and replay it after UI initialization/navigation.
 - [ ] Audit all preview/demo/local-only UI controls; do not represent browser-only state as an applied Windows setting.
+
+## Verified Windows build artifact
+- Workflow run: https://github.com/foldedchaircmd/boostopia/actions/runs/50806461140
+- Package: `Boostopia-933c9bf4-windows-x64-gnullvm.zip`
+- SHA-256: `90cc7da203098cb93a4c7bc10fc85d0971d65c9d3aa50319f96da4e4bf128a3f`
+- `BUILD_INFO.txt` explicitly states the executable was cross-built on GitHub-hosted Linux and native Windows runtime remains unverified.
 
 ## Next implementation slice
 Continue Milestone 0 with the canonical state snapshot and reliable state replay only after the acknowledgement slice passes CI. Preserve existing game IDs, page IDs, worker serialization, process identity checks, journal-before-mutation and restore behavior.
