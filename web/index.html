@@ -1037,10 +1037,10 @@ function tweaks(){
  const rows=items.map(item=>{
   const status=item.owned?'MANAGED BY BOOSTOPIA':item.already?'TARGET STATE PRESENT OUTSIDE BOOSTOPIA':'OFF';
   const action=item.owned
-   ? "<button class='btn outline' data-native-tweak='"+escapeHtml(item.id)+"' data-enabled='false'>UNDO</button>"
+   ? "<button class='btn outline' data-native-tweak='"+escapeHtml(item.id)+"' data-tweak-name='"+escapeHtml(item.name)+"' data-admin='"+String(!!item.adminRequired)+"' data-reboot='"+String(!!item.rebootRequired)+"' data-enabled='false'>UNDO</button>"
    : item.already
     ? "<button class='btn outline' disabled>TARGET PRESENT</button>"
-    : "<button class='btn' data-native-tweak='"+escapeHtml(item.id)+"' data-enabled='true'>APPLY</button>";
+    : "<button class='btn' data-native-tweak='"+escapeHtml(item.id)+"' data-tweak-name='"+escapeHtml(item.name)+"' data-admin='"+String(!!item.adminRequired)+"' data-reboot='"+String(!!item.rebootRequired)+"' data-enabled='true'>APPLY</button>";
   return "<div class='control-row'><div class='control-copy'><strong>"+escapeHtml(item.name)+"</strong><small>"+escapeHtml(item.description)+(item.adminRequired?' · Administrator required':'')+(item.rebootRequired?' · Reboot required':'')+"<br>"+escapeHtml(item.section)+" · "+status+(item.conflicts?' · '+item.conflicts+' conflict(s)':'')+"</small></div>"+action+"</div>";
  }).join('');
  return pageHead('tweaks')+
@@ -1245,6 +1245,7 @@ function wireGameActions(root){
    const commands={launch:'games.launch',remove:'games.remove',folder:'games.open-folder',cover:'games.set-cover'};
    if(action==='auto'||action==='dumps'){
      const flag=action==='auto'?'auto':'dumps',enabled=!(game&&game[flag]);
+     if(flag==='dumps'&&enabled&&!window.confirm('Enable Windows crash-dump collection for this game? This changes Windows Error Reporting settings and may require administrator approval.'))return;
      nativeRequest('games.set-flag',{id,flag,enabled}).then(toastMsg).catch(()=>{});
      return;
    }
@@ -1267,6 +1268,12 @@ function wirePage(){
       if(window.confirm('Forget the conflict records? Current Windows values will not be changed.'))run();
     }else if(command==='maintenance.run-cleanup'){
       if(window.confirm('Delete the eligible files in the selected categories? Files in use are skipped.'))run();
+    }else if(command==='maintenance.purge-standby'){
+      if(window.confirm('Purge the Windows standby memory list now? This is temporary memory-cache housekeeping, not a guaranteed performance improvement.'))run();
+    }else if(command==='tools.apply-pz-heap'){
+      if(window.confirm('Update the Project Zomboid heap setting? Boostopia will create a backup first. Restart the game to use the new value.'))run();
+    }else if(command==='tools.restore-pz-heap'){
+      if(window.confirm('Restore the backed-up Project Zomboid heap setting?'))run();
     }else run();
   }));
   pageContent.querySelectorAll('[data-startup-item]').forEach(b=>b.addEventListener('click',()=>{
@@ -1276,7 +1283,11 @@ function wirePage(){
     nativeRequest('hardware.open-check',{index:Number(b.dataset.hardwareCheck)}).then(toastMsg).catch(()=>{});
   }));
   pageContent.querySelectorAll('[data-native-tweak]').forEach(b=>b.addEventListener('click',()=>{
-    nativeRequest('tweaks.apply',{id:b.dataset.nativeTweak,enabled:b.dataset.enabled==='true'}).then(toastMsg).catch(()=>{});
+    const enabled=b.dataset.enabled==='true',name=b.dataset.tweakName||'this Windows setting';
+    const impact=[b.dataset.admin==='true'?'Administrator permission may be required.':'',b.dataset.reboot==='true'?'A Windows restart may be required.':''].filter(Boolean).join(' ');
+    const question=(enabled?'Apply ':'Undo ')+name+'? '+impact+' The operation is handled by Windows and recorded in the Change Journal; external changes are not overwritten.';
+    if(!window.confirm(question))return;
+    nativeRequest('tweaks.apply',{id:b.dataset.nativeTweak,enabled}).then(toastMsg).catch(()=>{});
   }));
   pageContent.querySelectorAll('[data-pz-step]').forEach(b=>b.addEventListener('click',()=>{
     const current=Number(nativeState.pz?.targetGb||1),max=Number(nativeState.pz?.maxGb||0),next=Math.max(1,Math.min(max,current+Number(b.dataset.pzStep)));
