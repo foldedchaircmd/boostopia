@@ -30,8 +30,8 @@
 
 ## Current validation state
 
-- The last fully passing integrated source head was `aa5017302bbd67f933a75a7ffaf678ac05dda784` (CI run 50710717017). Subsequent Web UI, native preference and documentation commits are newer; use the current branch SHA and its matching CI run before taking an artifact.
-- CI: pending for the newest integrated source head. Do not use older successful runs as proof that the latest head builds.
+- The last fully passing integrated application-source head was `aa5017302bbd67f933a75a7ffaf678ac05dda784` (CI run 50710717017: 206 Linux tests, Web UI syntax/route validation and Windows x64 release pipeline all passed).
+- Later changes added Global Auto-Boost UI wiring, default alignment and documentation. The latest source/docs head is `0bbf0342091213f42ab2713f63ac96fc1fd768f0`; its matching CI is pending. Do not use the earlier artifact as proof that this latest head builds.
 - Physical Windows runtime: **not yet tested**.
 - Do not claim the WebView startup/visibility issue is resolved until the exact current package is exercised on Windows.
 
@@ -41,7 +41,7 @@
 2. Confirm WebView UI appears without showing the old owner-drawn application surface first; inspect logs for navigation, JS-ready and controller-visibility status.
 3. Navigate every Web UI route and verify it remains interactive after resize, maximize/restore, minimize, tray hide/show and display-DPI changes.
 4. Verify Game Library scan/add/select/launch/remove/cover actions and per-game flags.
-5. Verify Boost Now, Restore, Mark Lag and live session status with a listed game.
+5. Verify Global Auto-Boost on Overview, Boost Now, Restore, Mark Lag and live session status with a listed game.
 6. Verify game preferences persist across category changes and restart; confirm system changes occur only on a real boost session and restore through the Change Journal.
 7. Load Startup, Crash Center and Hardware pages; confirm actual Windows provider results or explicit unavailable states.
 8. Apply and undo one safe native tweak; confirm the Journal records it and external conflicts are not overwritten.
@@ -58,7 +58,6 @@
 3. Add a native-backed snapshot for the complete active session, Journal before/after details and Auto-Clean thresholds/history.
 4. Expose the full native Auto-Clean threshold/preset/exclusion/history model in the Redline Maintenance page.
 5. Port the evidence schema, fingerprint and conservative Event 41 / platform inventory changes selectively from `dev/evidence-foundation`.
-6. Display session/incident JSON evidence in Black Box and Crash Center.
 6. Display session/incident JSON evidence in Black Box and Crash Center.
 7. Implement V12.3 baseline importer/comparison, then F01 controlled experiments in the Web UI.
 8. Keep automatic optimization selection disabled until the evidence and experiment pipeline is validated.
