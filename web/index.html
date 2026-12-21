@@ -695,6 +695,64 @@ button:focus:not(:focus-visible){outline:none}
 <script>
 (()=>{'use strict';window.boostopiaNative=window.boostopiaNative||{invoke:function(action){if(window.chrome&&window.chrome.webview){window.chrome.webview.postMessage(String(action));return true;}return false;}};
 const qsel=s=>document.querySelector(s),qselAll=s=>[...document.querySelectorAll(s)];
+const pendingNativeRequests=new Map();let nativeRequestSequence=0;
+window.boostopiaNative.request=function(command,params={}){
+  if(typeof command!=='string'||!/^[a-z][a-z0-9._-]{0,95}$/.test(command))return Promise.reject(new Error('Invalid native command.'));
+  const id='ui-'+(++nativeRequestSequence);
+  let query='';
+  try{
+    query=Object.entries(params||{}).map(([key,value])=>{
+      if(!/^[A-Za-z0-9_-]{1,64}$/.test(key)||value===null||value===undefined||typeof value==='object')throw new Error('Invalid request parameter.');
+      return encodeURIComponent(key)+'='+encodeURIComponent(String(value));
+    }).join('&');
+  }catch(error){return Promise.reject(error)}
+  if(query.length>4096)return Promise.reject(new Error('Request parameters are too large.'));
+  return new Promise((resolve,reject)=>{
+    const timer=window.setTimeout(()=>{
+      pendingNativeRequests.delete(id);
+      reject(new Error('Boostopia did not respond to the request.'));
+    },12000);
+    pendingNativeRequests.set(id,{resolve,reject,timer});
+    const sent=window.boostopiaNative?.invoke('boostopia:v1:req|'+id+'|'+command+'|'+query);
+    if(!sent){
+      window.clearTimeout(timer);pendingNativeRequests.delete(id);
+      reject(new Error('The native Boostopia connection is unavailable.'));
+    }
+  });
+};
+window.boostopiaNative.receiveResponse=function(response){
+  if(!response||typeof response.id!=='string')return;
+  const pending=pendingNativeRequests.get(response.id);if(!pending)return;
+  pendingNativeRequests.delete(response.id);window.clearTimeout(pending.timer);
+  if(response.ok)pending.resolve(String(response.message||'Request completed.'));
+  else pending.reject(new Error(String(response.message||'The native request failed.')));
+};
+function nativeRequest(command,params){
+  return window.boostopiaNative.request(command,params).catch(error=>{
+    if(typeof toastMsg==='function')toastMsg(String(error&&error.message||'The native request failed.'));
+    throw error;
+  });
+}
+function commandForDemo(action){
+  const map={
+    'Boost Now':'session.boostNow','Boost Now preview':'session.boostNow',
+    'Mark lag':'session.markLag','Mark Lag preview':'session.markLag',
+    'Scan game libraries':'games.scan','scan-games':'games.scan',
+    'Add game executable':'games.addExecutable','add-game':'games.addExecutable',
+    'Pick a running game':'games.pickRunning','pick-running-game':'games.pickRunning',
+    'Load startup inventory':'startup.load','load-startup':'startup.load',
+    'Open Windows startup settings':'startup.openSettings','startup-settings':'startup.openSettings',
+    'Load crash records':'diagnostics.loadCrashes','load-crashes':'diagnostics.loadCrashes',
+    'Open dumps folder':'diagnostics.openDumps','open-dumps':'diagnostics.openDumps',
+    'Refresh hardware inventory':'hardware.refresh','refresh-hardware':'hardware.refresh',
+    'Disk cleanup scan':'maintenance.scan','disk-cleanup-scan':'maintenance.scan',
+    'Standby list cleanup':'maintenance.purgeStandby','standby-list-cleanup':'maintenance.purgeStandby',
+    'Open incident folder':'diagnostics.openIncidents','open-incident-folder':'diagnostics.openIncidents',
+    'Project Zomboid heap assistant':'tools.projectZomboid','pz-heap-assistant':'tools.projectZomboid',
+    'close-browsers':'session.closeBrowsers','restore':'session.restore'
+  };
+  return map[action]||null;
+}
 const stage=qsel('#stage'),pageContent=qsel('#pageContent'),main=qsel('#mainContent'),navDrawer=qsel('#navDrawer'),quickDrawer=qsel('#quickDrawer'),menuButton=qsel('#menuButton'),quickButton=qsel('#quickButton'),dockAction=qsel('#dockAction'),dockStatus=qsel('#dockStatus'),toast=qsel('#toast');
 const pageMeta={
  overview:['01','Overview','System state, monitoring sources and your next useful action.'],
@@ -1059,26 +1117,29 @@ function applyPageFlavor(key){let node=qsel(`[data-page-flavor="${key}"]`);if(no
 function renderPage(key,recordHistory=true){const pageChanged=currentPage!==key;const origin=lastInteractionTarget||document.activeElement;if(pageChanged){if(recordHistory)pageHistory.push(currentPage);playPhantomTransition(origin,'page')}lastInteractionTarget=null;currentPage=key;if(key==='settings')settingsSub='interface';let html=templates[key]||overview;pageContent.innerHTML=html();const renderedPage=pageContent.querySelector('.page');if(renderedPage)renderedPage.classList.add('phantom-page');qselAll('.nav-tab').forEach(b=>b.classList.toggle('active',b.dataset.page===key));qselAll('.drawer-link').forEach(b=>b.classList.toggle('active',b.dataset.page===key));dockStatus.textContent=key==='overview'?'READY / IDLE':pageMeta[key][1].toUpperCase()+' / PREVIEW';dockAction.textContent=({overview:'QUICK ACCESS',profiles:'VIEW GAME',tweaks:'REVIEW CHANGE',benchmarks:'IMPORT CAPTURE B',settings:'APPLY SETTINGS',appearance:'PREVIEW THEME',maintenance:'QUICK ACCESS',startup:'LOAD INVENTORY',hardware:'QUICK ACCESS',journal:'QUICK ACCESS',crashes:'QUICK ACCESS'})[key]||'QUICK ACCESS';main.scrollTop=0;customDraft=customValuesFromPrefs();customDirty=false;wirePage();applyMascot();applyMotion();applyVisualSettings(prefs);applyPageFlavor(key);updateDockHints();let h=pageContent.querySelector('.page-title');if(h)h.focus({preventScroll:true});sfx(pageChanged?'slash':'select');}
 function wireGameActions(root){
   root.querySelectorAll('[data-game-action]').forEach(b=>b.addEventListener('click',()=>{
-   const id=b.dataset.gameId,action=b.dataset.gameAction;let command='';
-   if(action==='auto')command='game-flag:'+id+':0';else if(action==='dumps')command='game-flag:'+id+':4';else if(action==='launch')command='launch:'+id;else if(action==='remove')command='remove:'+id;else if(action==='folder')command='game-folder:'+id;else if(action==='cover')command='game-cover:'+id;
-   if(command&&window.boostopiaNative?.invoke){window.boostopiaNative.invoke(command);if(action==='launch')toastMsg('Launching game…');else if(action==='remove')toastMsg('Remove request sent.');else if(action==='folder')toastMsg('Opening game folder…');else if(action==='cover')toastMsg('Choose a local BMP, PNG or JPEG cover image.');else toastMsg('Game preference updated.')}
+   const id=b.dataset.gameId,action=b.dataset.gameAction;
+   const game=nativeGames.find(item=>item.id===id);
+   const commands={launch:'games.launch',remove:'games.remove',folder:'games.openFolder',cover:'games.setCover'};
+   if(action==='auto'||action==='dumps'){
+     const flag=action==='auto'?'auto':'dumps',enabled=!(game&&game[flag]);
+     nativeRequest('games.setFlag',{id,flag,enabled}).then(toastMsg).catch(()=>{});
+     return;
+   }
+   const command=commands[action];if(!command)return;
+   nativeRequest(command,{id}).then(message=>toastMsg(message)).catch(()=>{});
   }));
 }
 function wirePage(){
   pageContent.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>{focusMemory=document.activeElement;closeDrawer();renderPage(b.dataset.page)}));
   pageContent.querySelectorAll('[data-demo]').forEach(b=>b.addEventListener('click',()=>{
     sfx('press');
-    const action=b.dataset.demo;
-    if(window.boostopiaNative&&typeof window.boostopiaNative.invoke==='function'){
-      window.boostopiaNative.invoke(action);
-      toastMsg('Sent to Boostopia: '+action+'.');
-    }else{
-      toastMsg('Native Boostopia connection is unavailable. “'+action+'” was not executed.');
-    }
+    const action=b.dataset.demo,command=commandForDemo(action);
+    if(!command){toastMsg('This control is not connected to a native action yet.');return;}
+    nativeRequest(command).then(message=>toastMsg(message)).catch(()=>{});
   }));
-  pageContent.querySelectorAll('[data-profile]').forEach(b=>{b.addEventListener('focus',()=>showProfilePreview(Number(b.dataset.profile),false));b.addEventListener('click',()=>{selectedProfile=Number(b.dataset.profile);const selectedGame=nativeGames[selectedProfile];if(selectedGame)window.boostopiaNative?.invoke('select:'+selectedGame.id);pageContent.querySelectorAll('[data-profile]').forEach(tile=>{const selected=Number(tile.dataset.profile)===selectedProfile;tile.classList.toggle('selected',selected);tile.setAttribute('aria-pressed',String(selected));const label=tile.querySelector('.tile-bottom b');if(label)label.textContent=selected?'SELECTED':'VIEW DETAILS'});showProfilePreview(selectedProfile,true);b.focus({preventScroll:true});sfx('select')})});
+  pageContent.querySelectorAll('[data-profile]').forEach(b=>{b.addEventListener('focus',()=>showProfilePreview(Number(b.dataset.profile),false));b.addEventListener('click',()=>{selectedProfile=Number(b.dataset.profile);const selectedGame=nativeGames[selectedProfile];if(selectedGame)nativeRequest('games.select',{id:selectedGame.id}).catch(()=>{});pageContent.querySelectorAll('[data-profile]').forEach(tile=>{const selected=Number(tile.dataset.profile)===selectedProfile;tile.classList.toggle('selected',selected);tile.setAttribute('aria-pressed',String(selected));const label=tile.querySelector('.tile-bottom b');if(label)label.textContent=selected?'SELECTED':'VIEW DETAILS'});showProfilePreview(selectedProfile,true);b.focus({preventScroll:true});sfx('select')})});
   pageContent.querySelectorAll('[data-hotkey-capture]').forEach(b=>b.addEventListener('click',()=>{hotkeyCapture=b.dataset.hotkeyCapture;const status=qsel('#hotkeyCaptureStatus');if(status)status.textContent='Press the shortcut now (for example Ctrl + Shift + M). Escape cancels.';b.textContent='PRESS KEYS…';b.focus()}));
-  const startupSwitch=pageContent.querySelector('[data-startup-toggle]');if(startupSwitch)startupSwitch.addEventListener('click',()=>{const next=startupSwitch.getAttribute('aria-checked')!=='true';startupSwitch.setAttribute('aria-checked',String(next));prefs.launchAtLogin=next;savePrefs();window.boostopiaNative?.invoke('launch-startup:'+(next?'on':'off'));toastMsg(next?'Adding Boostopia to Windows startup…':'Removing Boostopia from Windows startup…')});
+  const startupSwitch=pageContent.querySelector('[data-startup-toggle]');if(startupSwitch)startupSwitch.addEventListener('click',()=>{const next=startupSwitch.getAttribute('aria-checked')!=='true';startupSwitch.setAttribute('aria-checked',String(next));prefs.launchAtLogin=next;savePrefs();nativeRequest('startup.setEnabled',{enabled:next}).catch(()=>{});toastMsg(next?'Adding Boostopia to Windows startup…':'Removing Boostopia from Windows startup…')});
   wireGameActions(pageContent);
   pageContent.querySelectorAll('[data-tweak]').forEach(b=>{b.addEventListener('focus',()=>showTweakPreview(b));b.addEventListener('click',()=>showTweakPreview(b))});
   pageContent.querySelectorAll('[data-motion]').forEach(b=>b.addEventListener('focus',()=>updateMotionPreview(b.dataset.motion)));
@@ -1332,7 +1393,7 @@ function personaClickFeedback(event){
  clearTimeout(control._p5Timer);control._p5Timer=setTimeout(()=>control.classList.remove('p5-impact'),370);
  const row=control.closest('.control-row');if(row){row.classList.remove('p5-row-hit');void row.offsetWidth;row.classList.add('p5-row-hit');clearTimeout(row._p5Timer);row._p5Timer=setTimeout(()=>row.classList.remove('p5-row-hit'),330)}
 }
-function init(){applySeasonalTheme();applyVisualSettings(prefs);renderPage('overview');applyMotion();applyMascot();applyMascotGreeting(launchGreeting);applyLaunchDialogue(launchIntro,launchTagline);const footerTag=qsel('#launchFooterTagline');if(footerTag)footerTag.textContent=qsel('#brandTagline')?.textContent||launchTagline.main||'LUNAR PERFORMANCE';let launch=qsel('#launchTransition');if(prefs.motion==='reduced'||sysReduced.matches){launch.classList.add('launch-finished');launch.setAttribute('aria-hidden','true')}else{const duration=startupDurationMs();applyLaunchTiming(launch,duration);launch.classList.remove('launch-finished');launch.setAttribute('aria-hidden','false');launch.classList.add('is-playing');if(prefs.startupSound)sfx('open');launchFinishTimer=setTimeout(()=>finishLaunch(launch),duration)}if(sysReduced.addEventListener)sysReduced.addEventListener('change',()=>{applyMotion();updateMotionSystemStatus();if(sysReduced.matches)skipLaunch()});document.addEventListener('pointerdown',e=>{if(!e.isTrusted)return;audioUnlocked=true;if(e.target.closest('button'))sfx('press')},true);document.addEventListener('keydown',e=>{if(!hotkeyCapture)return;if(e.key==='Escape'){hotkeyCapture=null;const status=qsel('#hotkeyCaptureStatus');if(status)status.textContent='Shortcut capture cancelled.';qsel('[data-hotkey-capture]').forEach(b=>b.textContent='CHANGE SHORTCUT');e.preventDefault();return}if(['Control','Alt','Shift','Meta'].includes(e.key))return;const mods=(e.ctrlKey?2:0)|(e.altKey?1:0)|(e.shiftKey?4:0)|(e.metaKey?8:0);if(!mods){const status=qsel('#hotkeyCaptureStatus');if(status)status.textContent='Include at least one modifier: Ctrl, Alt, Shift or Windows.';e.preventDefault();return}const kind=hotkeyCapture;hotkeyCapture=null;window.boostopiaNative?.invoke('hotkey-set:'+kind+':'+mods+':'+e.keyCode);const label=kind==='mark'?'markHotkeyLabel':'openHotkeyLabel';const out=qsel('#'+label);if(out){out.textContent=[e.ctrlKey?'Ctrl':'',e.altKey?'Alt':'',e.shiftKey?'Shift':'',e.metaKey?'Win':'',e.key.toUpperCase()].filter(Boolean).join(' + ');prefs[kind==='mark'?'markHotkeyLabel':'openHotkeyLabel']=out.textContent;savePrefs();}const status=qsel('#hotkeyCaptureStatus');if(status)status.textContent='Shortcut saved for this Windows session and future launches.';qsel('[data-hotkey-capture]').forEach(b=>b.textContent='CHANGE SHORTCUT');e.preventDefault();e.stopImmediatePropagation()},true);
+function init(){applySeasonalTheme();applyVisualSettings(prefs);renderPage('overview');applyMotion();applyMascot();applyMascotGreeting(launchGreeting);applyLaunchDialogue(launchIntro,launchTagline);const footerTag=qsel('#launchFooterTagline');if(footerTag)footerTag.textContent=qsel('#brandTagline')?.textContent||launchTagline.main||'LUNAR PERFORMANCE';let launch=qsel('#launchTransition');if(prefs.motion==='reduced'||sysReduced.matches){launch.classList.add('launch-finished');launch.setAttribute('aria-hidden','true')}else{const duration=startupDurationMs();applyLaunchTiming(launch,duration);launch.classList.remove('launch-finished');launch.setAttribute('aria-hidden','false');launch.classList.add('is-playing');if(prefs.startupSound)sfx('open');launchFinishTimer=setTimeout(()=>finishLaunch(launch),duration)}if(sysReduced.addEventListener)sysReduced.addEventListener('change',()=>{applyMotion();updateMotionSystemStatus();if(sysReduced.matches)skipLaunch()});document.addEventListener('pointerdown',e=>{if(!e.isTrusted)return;audioUnlocked=true;if(e.target.closest('button'))sfx('press')},true);document.addEventListener('keydown',e=>{if(!hotkeyCapture)return;if(e.key==='Escape'){hotkeyCapture=null;const status=qsel('#hotkeyCaptureStatus');if(status)status.textContent='Shortcut capture cancelled.';qsel('[data-hotkey-capture]').forEach(b=>b.textContent='CHANGE SHORTCUT');e.preventDefault();return}if(['Control','Alt','Shift','Meta'].includes(e.key))return;const mods=(e.ctrlKey?2:0)|(e.altKey?1:0)|(e.shiftKey?4:0)|(e.metaKey?8:0);if(!mods){const status=qsel('#hotkeyCaptureStatus');if(status)status.textContent='Include at least one modifier: Ctrl, Alt, Shift or Windows.';e.preventDefault();return}const kind=hotkeyCapture;hotkeyCapture=null;nativeRequest('settings.setHotkey',{kind,modifiers:mods,virtualKey:e.keyCode}).then(toastMsg).catch(()=>{});const label=kind==='mark'?'markHotkeyLabel':'openHotkeyLabel';const out=qsel('#'+label);if(out){out.textContent=[e.ctrlKey?'Ctrl':'',e.altKey?'Alt':'',e.shiftKey?'Shift':'',e.metaKey?'Win':'',e.key.toUpperCase()].filter(Boolean).join(' + ');prefs[kind==='mark'?'markHotkeyLabel':'openHotkeyLabel']=out.textContent;savePrefs();}const status=qsel('#hotkeyCaptureStatus');if(status)status.textContent='Shortcut saved for this Windows session and future launches.';qsel('[data-hotkey-capture]').forEach(b=>b.textContent='CHANGE SHORTCUT');e.preventDefault();e.stopImmediatePropagation()},true);
 document.addEventListener('keydown',e=>{if(e.isTrusted)audioUnlocked=true;if(!e.repeat&&!['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)&&['Enter',' '].includes(e.key)&&!qsel('#launchTransition').classList.contains('launch-finished'))skipLaunch()},true);document.addEventListener('click',personaClickFeedback,true);document.addEventListener('visibilitychange',()=>{if(document.hidden){stopSeasonalAnimation()}else syncSeasonalCanvas()});window.addEventListener('resize',resizeSeasonalCanvas,{passive:true});pollPad()}
 window.boostopiaNative=window.boostopiaNative||{invoke:function(action){if(window.chrome&&window.chrome.webview)window.chrome.webview.postMessage(String(action))}};
 window.boostopiaNative.receiveStartup=function(enabled){prefs.launchAtLogin=!!enabled;savePrefs();const control=document.querySelector('[data-startup-toggle]');if(control)control.setAttribute('aria-checked',String(!!enabled))};
@@ -1378,8 +1439,7 @@ window.addEventListener('error', event => {
 window.addEventListener('unhandledrejection', event => {
   window.boostopiaNative?.invoke('__boostopia_ui_error__:' + String(event.reason?.stack || event.reason || 'Unhandled promise rejection'));
 });
-window.boostopiaNative.invoke&&window.boostopiaNative.invoke('get-games');
-window.boostopiaNative.invoke&&window.boostopiaNative.invoke('get-startup');
+nativeRequest('app.connect').then(()=>{if(typeof toastMsg==='function')toastMsg('Connected to Windows services.');}).catch(()=>{});
 })();
 </script>
 <script>
