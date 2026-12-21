@@ -1120,7 +1120,7 @@ function journal(){
   "<div class='metric-strip'>"+metric('Active entries',String(state?.active??'—'),'Changes owned by Boostopia',null,'journal')+metric('Conflicts',String(state?.conflicts??'—'),'External changes are never overwritten',null,'shield')+metric('Journal groups',String(state?.groups?.length??'—'),'Tracked restoration groups',null,'layers')+"</div>"+
   "<div class='section-row'><h2 class='section-title'>Recorded changes</h2><span class='section-meta'>NATIVE JOURNAL</span></div>"+body+
   (state?.conflicts? "<div class='file-import'><button class='btn outline' data-native-command='journal.forget-conflicts'>FORGET CONFLICT RECORDS</button></div>":"")+
-  "<div class='file-import'><button class='btn outline' data-native-command='journal.refresh'>REFRESH</button><button class='btn primary' data-native-command='journal.undoAll' "+(!(state?.active)?'disabled':'')+">UNDO ALL BOOSTOPIA CHANGES</button></div>"+
+  "<div class='file-import'><button class='btn outline' data-native-command='journal.refresh'>REFRESH</button><button class='btn primary' data-native-command='journal.undo-all' "+(!(state?.active)?'disabled':'')+">UNDO ALL BOOSTOPIA CHANGES</button></div>"+
   "<div class='notice'>Rollback is identity- and value-checked. If a value changed outside Boostopia, it is left untouched and shown as a conflict.</div>";
 }
 function crashes(){
@@ -1261,7 +1261,7 @@ function wirePage(){
     const run=()=>nativeRequest(command).then(message=>toastMsg(message)).catch(()=>{});
     if(command==='tweaks.apply-recommended'){
       if(window.confirm('Apply the recommended Windows tweaks? Every change is recorded in the Change Journal and may require administrator permission.'))run();
-    }else if(command==='journal.undoAll'){
+    }else if(command==='journal.undo-all'){
       if(window.confirm('Undo every change Boostopia owns? External changes are left untouched.'))run();
     }else if(command==='journal.forget-conflicts'){
       if(window.confirm('Forget the conflict records? Current Windows values will not be changed.'))run();
