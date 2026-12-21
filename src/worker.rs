@@ -7,15 +7,36 @@ use boostopia::core::cleanup;
 use boostopia::core::diag::{self, Sample};
 use boostopia::core::journal::*;
 use boostopia::core::parse::{self, csv, csv_row};
+use std::cell::RefCell;
 use std::fs;
 use std::io::Write;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Sender};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 pub const WM_RES: u32 = 0x400 + 10;
 pub static HWND_UI: AtomicIsize = AtomicIsize::new(0);
-static TX: Mutex<Option<Sender<Job>>> = Mutex::new(None);
+
+#[derive(Clone)]
+struct RequestContext { request_id: String, submitted: Arc<AtomicUsize> }
+struct WorkItem { job: Job, request: Option<RequestContext> }
+static TX: Mutex<Option<Sender<WorkItem>>> = Mutex::new(None);
+
+thread_local! {
+    static REQUEST_CONTEXT: RefCell<Option<RequestContext>> = const { RefCell::new(None) };
+}
+
+struct RequestContextGuard(Option<RequestContext>);
+impl RequestContextGuard {
+    fn replace(next: Option<RequestContext>) -> Self {
+        Self(REQUEST_CONTEXT.with(|slot| std::mem::replace(&mut *slot.borrow_mut(), next)))
+    }
+}
+impl Drop for RequestContextGuard {
+    fn drop(&mut self) {
+        REQUEST_CONTEXT.with(|slot| *slot.borrow_mut() = self.0.take());
+    }
+}
 
 pub struct BoostReq { pub pid: u32, pub created: u64, pub path: String, pub above_normal: bool, pub high_perf: bool, pub lower_bg: bool, pub pause_search: bool, pub game_tree: Vec<u32> }
 pub struct IncidentReq { pub samples: Vec<Sample>, pub game: String, pub mark_unix: i64 }
@@ -83,24 +104,62 @@ pub enum Res {
     Elevated(bool),
     /// `remaining` = boost-group journal entries still present (kept in the journal, NOT restored).
     ShutdownDone { remaining: usize, elevate: bool },
+    RequestProgress { request_id: String, phase: String, message: String },
+    Correlated { request_id: String, result: Box<Res> },
+    CommandResult { message: String, succeeded: bool },
+}
+
+pub fn with_request_context<T>(request_id: &str, action: impl FnOnce() -> T) -> (T, bool) {
+    let submitted = Arc::new(AtomicUsize::new(0));
+    let guard = RequestContextGuard::replace(Some(RequestContext { request_id: request_id.to_string(), submitted: submitted.clone() }));
+    let result = action();
+    let queued = submitted.load(Ordering::SeqCst) > 0;
+    drop(guard);
+    (result, queued)
 }
 
 pub fn spawn() {
-    let (tx, rx) = channel::<Job>();
+    let (tx, rx) = channel::<WorkItem>();
     *TX.lock().unwrap() = Some(tx);
     std::thread::spawn(move || {
         let mut j = Journal::default();
         let mut closing = false;
-        while let Ok(job) = rx.recv() {
-            // once shutdown has started, accept no new state-changing work (only another Shutdown phase)
-            if closing && !matches!(job, Job::Shutdown { .. }) { continue; }
+        while let Ok(item) = rx.recv() {
+            let WorkItem { job, request } = item;
+            let _context = RequestContextGuard::replace(request.clone());
+            if closing && !matches!(job, Job::Shutdown { .. }) {
+                if let Some(context) = request {
+                    send_raw(Res::RequestProgress { request_id: context.request_id, phase: "failed".into(), message: "The operation was not started because Boostopia is shutting down.".into() });
+                }
+                continue;
+            }
             if matches!(job, Job::Shutdown { .. }) { closing = true; }
+            if let Some(context) = request.as_ref() {
+                send_raw(Res::RequestProgress { request_id: context.request_id.clone(), phase: "running".into(), message: "The native worker has started this operation.".into() });
+            }
             handle(&mut j, job);
         }
     });
 }
-pub fn post(job: Job) { if let Some(tx) = TX.lock().unwrap().as_ref() { let _ = tx.send(job); } }
+
+pub fn post(job: Job) {
+    let request = REQUEST_CONTEXT.with(|slot| slot.borrow().clone());
+    let sender = TX.lock().unwrap().as_ref().cloned();
+    let Some(sender) = sender else { return; };
+    if sender.send(WorkItem { job, request: request.clone() }).is_ok() {
+        if let Some(context) = request { context.submitted.fetch_add(1, Ordering::SeqCst); }
+    }
+}
+
 fn send(r: Res) {
+    let request = REQUEST_CONTEXT.with(|slot| slot.borrow().clone());
+    match request {
+        Some(context) => send_raw(Res::Correlated { request_id: context.request_id, result: Box::new(r) }),
+        None => send_raw(r),
+    }
+}
+
+fn send_raw(r: Res) {
     let hw = HWND_UI.load(Ordering::SeqCst);
     if hw == 0 { return; }
     let p = Box::into_raw(Box::new(r));
@@ -158,6 +217,7 @@ fn handle(j: &mut Journal, job: Job) {
             let res = run_cmds(j, &cmds);
             let text: Vec<String> = res.iter().map(|r| match r { Ok(m) => m.clone(), Err(e) => format!("Not done: {}", e) }).collect();
             let msg = text.join("\n");
+            send(Res::CommandResult { message: msg.clone(), succeeded: res.iter().all(|result| result.is_ok()) });
             if is_clean { send(Res::CleanDone(msg.clone())); post(Job::CleanPreview); }
             if task { send(Res::Task(exec::task_state())); }
             if cmds.iter().any(|c| matches!(c, Cmd::Startup { .. })) { send(Res::Startup(exec::startup_items(j))); }

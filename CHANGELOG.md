@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-21 — Milestone 0 partial: correlated worker request results
+- Each Web UI request ID now travels with jobs placed on the existing serialized worker queue, including nested follow-up jobs. Worker progress and results return to Redline with the originating ID; legacy unwrapped actions and uncorrelated background work remain supported.
+- Redline now distinguishes native acceptance, worker running, completed and failed outcomes, keeps a request pending until a terminal result, and avoids double-toasting a status already shown through the compatibility status channel.
+- Batched journaled commands now emit a structured success/failure result based on every command's `Result`; other worker result types report completion without overstating partial operation success. Synchronous native actions report handler completion and retain their operation-specific status text.
+- Jobs skipped after shutdown begins now return a failed lifecycle event instead of leaving a correlated request pending forever.
+- **Still open:** richer structured outcomes for non-batch worker operations, cancellation/timeouts, per-feature capability/provenance, and native Windows runtime acceptance.
+
 ## 2026-12-21 — Milestone 0 partial: canonical native state snapshot and replay
 - Added schema-v1 `receiveState` snapshots with monotonically increasing delivery sequence and native observation timestamp.
 - The snapshot combines current status, live telemetry, compact Game Library selection/count, detected-game state, active boost-session state, startup preference and application metadata. Full Game Library payloads/covers remain on their existing channel to avoid retransmitting large images on every telemetry tick.

@@ -1379,7 +1379,38 @@ window.boostopiaNative.receiveState=function(snapshot){
  applyLatestNativeState();
 };
 window.setInterval(updateNativeFreshness,5000);
-window.boostopiaNative.receiveAck=function(result){if(!result||typeof result!=='object')return;if(result.action==='get-games'||result.action==='get-startup')return;if(typeof toastMsg==='function'){const accepted=result.accepted===true;toastMsg((accepted?'Native command accepted. ':'Native command rejected. ')+String(result.message||''));}};window.boostopiaNative.receiveStatus=function(message){if(typeof toastMsg==='function')toastMsg(String(message||'Boostopia updated.'))};
+let lastNativeStatusMessage='',lastNativeStatusAt=0,lastCorrelatedStatusMessage='',lastCorrelatedStatusAt=0;
+function pendingNativeRequests(){return window.__boostopiaPendingRequests||(window.__boostopiaPendingRequests=new Map())}
+window.boostopiaNative.receiveAck=function(result){
+ if(!result||typeof result!=='object')return;
+ const id=String(result.requestId||''),pending=pendingNativeRequests(),item=pending.get(id);
+ if(!id||!item)return;
+ const accepted=result.accepted===true;
+ item.phase=accepted?'accepted':'failed';item.message=String(result.message||'');pending.set(id,item);
+ if(!accepted){pending.delete(id);if(typeof toastMsg==='function'&&item.action!=='get-games'&&item.action!=='get-startup')toastMsg('Native command rejected. '+item.message);return}
+ if(item.action==='get-games'||item.action==='get-startup')return;
+ if(typeof toastMsg==='function')toastMsg('Native command accepted. '+item.message);
+};
+window.boostopiaNative.receiveResult=function(result){
+ if(!result||typeof result!=='object')return;
+ const id=String(result.requestId||''),pending=pendingNativeRequests(),item=pending.get(id);
+ if(!id||!item)return;
+ const phase=String(result.phase||''),message=String(result.message||'');
+ if(phase==='running'){item.phase='running';item.message=message;pending.set(id,item);if(typeof toastMsg==='function'&&item.action!=='get-games'&&item.action!=='get-startup')toastMsg('Working: '+item.action);return}
+ if(phase!=='completed'&&phase!=='failed')return;
+ pending.delete(id);
+ if(item.action==='get-games'||item.action==='get-startup')return;
+ const alreadyShown=message&&message===lastNativeStatusMessage&&Date.now()-lastNativeStatusAt<2000;
+ lastCorrelatedStatusMessage=message;lastCorrelatedStatusAt=Date.now();
+ if(!alreadyShown&&typeof toastMsg==='function')toastMsg((phase==='failed'?'Operation failed. ':'Operation completed. ')+message);
+};
+window.boostopiaNative.receiveStatus=function(message){
+ const value=String(message||'Boostopia updated.'),now=Date.now();
+ if(value===lastNativeStatusMessage&&now-lastNativeStatusAt<800)return;
+ lastNativeStatusMessage=value;lastNativeStatusAt=now;
+ if(value===lastCorrelatedStatusMessage&&now-lastCorrelatedStatusAt<2000){lastCorrelatedStatusMessage='';return}
+ if(typeof toastMsg==='function')toastMsg(value);
+};
 window.boostopiaNative.receiveMetrics=function(data){
  if(!data||typeof data!=='object')return;
  const put=(key,value)=>document.querySelectorAll('[data-live-value="'+key+'"]').forEach(node=>{node.textContent=value==null?'n/a':String(value)});
