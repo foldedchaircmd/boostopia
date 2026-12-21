@@ -92,7 +92,7 @@ pub fn initialize(hwnd: isize, show_when_ready: bool) -> Result<(), String> {
                     let _ = s.set_default_context_menus_enabled(false);
                 });
                 let _ = web.add_script_to_execute_on_document_created(
-                    "window.boostopiaNative={invoke:function(action){window.chrome.webview.postMessage(String(action));}};window.addEventListener('error',function(e){window.chrome.webview.postMessage('__boostopia_ui_error__:'+String(e.message||'script error'))});window.addEventListener('unhandledrejection',function(e){window.chrome.webview.postMessage('__boostopia_ui_error__:'+String(e.reason||'unhandled rejection'))});",
+                    "window.boostopiaNative={invoke:function(action){var value=String(action);if(!window.chrome||!window.chrome.webview)return false;if(value==='__boostopia_ui_ready__'||value.indexOf('__boostopia_ui_error__:')===0){window.chrome.webview.postMessage(value);return true;}var sequence=(window.__boostopiaRequestSequence=(window.__boostopiaRequestSequence||0)+1);var requestId=Date.now().toString(36)+'-'+sequence.toString(36);window.chrome.webview.postMessage('__boostopia_request__:'+requestId+':'+value);return requestId;}};window.addEventListener('error',function(e){window.boostopiaNative.invoke('__boostopia_ui_error__:'+String(e.message||'script error'))});window.addEventListener('unhandledrejection',function(e){window.boostopiaNative.invoke('__boostopia_ui_error__:'+String(e.reason||'unhandled rejection'))});",
                     |_| {},
                 );
                 match web.on_web_message_received(|args| {
@@ -108,7 +108,11 @@ pub fn initialize(hwnd: isize, show_when_ready: bool) -> Result<(), String> {
                             crate::log(&format!("Redline UI JavaScript error: {detail}"));
                             unsafe { windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(0, crate::w(&format!("Boostopia's Redline interface failed to initialize:\n\n{detail}")).as_ptr(), crate::w("Boostopia UI error").as_ptr(), 0x10); }
                         } else {
-                            crate::handle_web_action(&action);
+                            match boostopia::core::web_bridge::parse_request(&action) {
+                                Ok(Some(request)) => crate::handle_web_action(request.action, Some(request.request_id)),
+                                Ok(None) => crate::handle_web_action(&action, None),
+                                Err(error) => crate::log(&format!("Rejected malformed Redline request envelope: {}", error)),
+                            }
                         }
                     }
                 }) {
@@ -187,6 +191,24 @@ pub fn sync_status(message: &str) {
         if let Some(host) = slot.borrow().as_ref() {
             if let Err(e) = host.webview().execute_script(&script, |_| {}) {
                 crate::log(&format!("Could not send status to Redline UI: {e}"));
+            }
+        }
+    });
+}
+
+
+pub fn sync_ack(request_id: &str, action: &str, accepted: bool, message: &str) {
+    let script = format!(
+        "window.boostopiaNative&&typeof window.boostopiaNative.receiveAck==='function'&&window.boostopiaNative.receiveAck({{requestId:{},action:{},accepted:{},message:{}}});",
+        crate::json_string(request_id),
+        crate::json_string(action),
+        if accepted { "true" } else { "false" },
+        crate::json_string(message)
+    );
+    HOST.with(|slot| {
+        if let Some(host) = slot.borrow().as_ref() {
+            if let Err(e) = host.webview().execute_script(&script, |_| {}) {
+                crate::log(&format!("Could not acknowledge Redline request {}: {e}", request_id));
             }
         }
     });

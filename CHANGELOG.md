@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-21 — Milestone 0 partial: WebView request acknowledgements
+- Added a bounded request envelope (`__boostopia_request__:<request-id>:<action>`) with a pure-Rust parser and regression tests; legacy plain-string actions remain supported during migration.
+- Native routing validates supported commands and game identifiers before returning an explicit accepted/rejected acknowledgement to the Web UI. The acknowledgement means **accepted for dispatch**, not operation success; existing native status and worker-result paths remain responsible for actual outcomes.
+- Redline's existing bridge and Game Library controls now wait for native acknowledgement instead of displaying success-style messages immediately after posting a WebView2 message. Background initial-state requests do not generate acknowledgement toasts.
+- Unsupported, malformed and stale game-action requests are visibly rejected rather than silently ignored.
+- **Not yet verified:** CI for this commit, packaged Windows runtime, actual WebView2 interaction and final worker-result correlation. Canonical state snapshots and navigation replay remain open Milestone 0 work.
+
 ## V12.1.4.1 - Build pipeline fixes (2026-12-18) - NO APP SOURCE CHANGES; PIPELINE STILL NOT RUN IN GITHUB ACTIONS
 - **Invocation:** workflow and docs now run `sh tools/build-windows.sh` and `sh tools/ci/install-llvm-mingw.sh` (mode-independent). `tools/build-windows.sh` content unchanged; git mode must be 100755 (ZIP carries 0755; CI_SETUP.md gives `git update-index --chmod=+x`; a new CI step fails early if the three scripts are not 100755). `.gitattributes` forces LF for `*.sh`, `*.py`, `*.env`, `*.yml`.
 - **No cross-repo credential:** removed `GH_TOKEN`/`GITHUB_TOKEN` from the workflow and installer. The public upstream release API is called unauthenticated (rate limits only degrade the optional digest cross-check to a warning).

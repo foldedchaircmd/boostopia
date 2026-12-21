@@ -1363,10 +1363,96 @@ fn set_launch_at_login(enabled: bool) {
     }
 }
 
-/// Dispatch only explicitly supported actions from the trusted, bundled Redline UI.
-fn handle_web_action(action: &str) {
+/// Validate the action and its identity-bound payload before acknowledging it.
+fn validate_web_game_id(raw_id: &str) -> Result<u64, &'static str> {
+    if raw_id.len() != 16 || !raw_id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("The game identifier is malformed.");
+    }
+    let id = u64::from_str_radix(raw_id, 16).map_err(|_| "The game identifier is malformed.")?;
+    if gamegrid::find_by_id(&st().games, id).is_none() {
+        return Err("That game is no longer in the Game Library. Refresh the library and try again.");
+    }
+    Ok(id)
+}
+
+fn validate_web_action(action: &str) -> Result<(), &'static str> {
+    if st().closing != 0 {
+        return Err("Boostopia is shutting down and cannot accept new commands.");
+    }
+    match action {
+        "Boost Now" | "Boost Now preview" | "boost"
+        | "Mark lag" | "Mark Lag preview" | "mark-lag"
+        | "Scan game libraries" | "scan-games"
+        | "Add game executable" | "add-game"
+        | "Pick a running game" | "pick-running-game"
+        | "Load startup inventory" | "load-startup"
+        | "Open Windows startup settings" | "startup-settings"
+        | "Load crash records" | "load-crashes"
+        | "Open dumps folder" | "open-dumps"
+        | "Refresh hardware inventory" | "refresh-hardware"
+        | "Disk cleanup scan" | "disk-cleanup-scan"
+        | "Standby list cleanup" | "standby-list-cleanup"
+        | "Open incident folder" | "open-incident-folder"
+        | "Project Zomboid heap assistant" | "pz-heap-assistant"
+        | "close-browsers" | "restore" | "get-games" | "get-startup" => Ok(()),
+        _ if action.starts_with("launch-startup:") => {
+            match &action["launch-startup:".len()..] {
+                "on" | "off" => Ok(()),
+                _ => Err("Startup command must specify on or off."),
+            }
+        }
+        _ if action.starts_with("hotkey-set:") => {
+            let mut parts = action["hotkey-set:".len()..].split(':');
+            let kind = parts.next().unwrap_or("");
+            let mods = parts.next().and_then(|v| v.parse::<u32>().ok());
+            let vk = parts.next().and_then(|v| v.parse::<u32>().ok());
+            if parts.next().is_some() || !matches!(kind, "mark" | "open")
+                || mods.map(|v| v & 0x0f != 0).unwrap_or(true)
+                || !vk.map(|v| (1..=255).contains(&v)).unwrap_or(false)
+            {
+                Err("Shortcut command is malformed or contains an unsupported key.")
+            } else {
+                Ok(())
+            }
+        }
+        _ if action.starts_with("select:") => validate_web_game_id(&action["select:".len()..]).map(|_| ()),
+        _ if action.starts_with("game-cover:") => validate_web_game_id(&action["game-cover:".len()..]).map(|_| ()),
+        _ if action.starts_with("game-folder:") => validate_web_game_id(&action["game-folder:".len()..]).map(|_| ()),
+        _ if action.starts_with("launch:") => validate_web_game_id(&action["launch:".len()..]).map(|_| ()),
+        _ if action.starts_with("remove:") => validate_web_game_id(&action["remove:".len()..]).map(|_| ()),
+        _ if action.starts_with("game-flag:") => {
+            let mut parts = action["game-flag:".len()..].split(':');
+            let raw_id = parts.next().unwrap_or("");
+            let flag = parts.next().and_then(|v| v.parse::<u8>().ok());
+            if parts.next().is_some() || !matches!(flag, Some(0..=4)) {
+                return Err("Game preference command is malformed or unsupported.");
+            }
+            validate_web_game_id(raw_id).map(|_| ())
+        }
+        _ => Err("Unsupported native action."),
+    }
+}
+
+/// Dispatch a bundled-UI action. The acknowledgement means accepted for dispatch only;
+/// worker completion and operation errors continue through the existing result/status path.
+fn handle_web_action(action: &str, request_id: Option<&str>) {
     log(&format!("Redline native action received: {}", action));
-    if st().closing != 0 { return; }
+    if let Err(error) = validate_web_action(action) {
+        log(&format!("Rejected Redline native action: {} ({})", action, error));
+        if let Some(id) = request_id {
+            webui::sync_ack(id, action, false, error);
+        }
+        return;
+    }
+    if let Some(id) = request_id {
+        webui::sync_ack(
+            id,
+            action,
+            true,
+            "Accepted for dispatch. This acknowledgement is not an operation-success result.",
+        );
+    }
+
     match action {
         "Boost Now" | "Boost Now preview" | "boost" => dispatch(Act::Boost),
         "Mark lag" | "Mark Lag preview" | "mark-lag" => dispatch(Act::MarkLag),
@@ -1386,20 +1472,47 @@ fn handle_web_action(action: &str) {
         "restore" => dispatch(Act::Restore),
         "get-games" => webui::sync_games_force(),
         "get-startup" => webui::sync_startup(st().kv.bool_or("launch_at_login", false)),
-        _ if action.starts_with("launch-startup:") => set_launch_at_login(&action[15..] == "on"),
-        _ if action.starts_with("hotkey-set:") => { let p:Vec<&str>=action[11..].split(':').collect(); if p.len()==3 { if let (Ok(mods),Ok(vk))=(p[1].parse::<u32>(),p[2].parse::<u32>()) { let prefix=if p[0]=="mark" { "hotkey_mark" } else if p[0]=="open" { "hotkey_open" } else { "" }; if !prefix.is_empty() && (1..=255).contains(&vk) && mods & 0x0f != 0 { set(&format!("{}_mod",prefix),&mods.to_string()); set(&format!("{}_vk",prefix),&vk.to_string()); hotkey(); say(format!("{} shortcut updated.",if p[0]=="mark" {"Mark lag"} else {"Open Boostopia"})); } } } },
-        _ if action.starts_with("select:") => { if let Ok(id)=u64::from_str_radix(&action[7..],16) { dispatch(Act::SelGame(id)); webui::sync_games(); } },
-        _ if action.starts_with("game-cover:") => { if let Ok(id)=u64::from_str_radix(&action[11..],16) { dispatch(Act::Artwork(id)); webui::sync_games(); } },
-        _ if action.starts_with("game-folder:") => { if let Ok(id)=u64::from_str_radix(&action[12..],16) { if let Some(i)=gamegrid::find_by_id(&st().games,id) { dispatch(Act::OpenGameFolder(i)); } } },
-        _ if action.starts_with("launch:") => { if let Ok(id)=u64::from_str_radix(&action[7..],16) { dispatch(Act::LaunchGame(id)); } },
-        _ if action.starts_with("remove:") => { if let Ok(id)=u64::from_str_radix(&action[7..],16) { if let Some(i)=gamegrid::find_by_id(&st().games,id) { dispatch(Act::RemoveGame(i)); webui::sync_games(); } } },
+        _ if action.starts_with("launch-startup:") => set_launch_at_login(&action["launch-startup:".len()..] == "on"),
+        _ if action.starts_with("hotkey-set:") => {
+            let mut parts = action["hotkey-set:".len()..].split(':');
+            let kind = parts.next().unwrap_or("");
+            let mods = parts.next().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+            let vk = parts.next().and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
+            let prefix = if kind == "mark" { "hotkey_mark" } else { "hotkey_open" };
+            set(&format!("{}_mod", prefix), &mods.to_string());
+            set(&format!("{}_vk", prefix), &vk.to_string());
+            hotkey();
+            say(format!("{} shortcut updated.", if kind == "mark" { "Mark lag" } else { "Open Boostopia" }));
+        }
+        _ if action.starts_with("select:") => {
+            let id = u64::from_str_radix(&action["select:".len()..], 16).unwrap_or(0);
+            dispatch(Act::SelGame(id));
+            webui::sync_games();
+        }
+        _ if action.starts_with("game-cover:") => {
+            let id = u64::from_str_radix(&action["game-cover:".len()..], 16).unwrap_or(0);
+            dispatch(Act::Artwork(id));
+            webui::sync_games();
+        }
+        _ if action.starts_with("game-folder:") => {
+            let id = u64::from_str_radix(&action["game-folder:".len()..], 16).unwrap_or(0);
+            if let Some(i) = gamegrid::find_by_id(&st().games, id) { dispatch(Act::OpenGameFolder(i)); }
+        }
+        _ if action.starts_with("launch:") => {
+            let id = u64::from_str_radix(&action["launch:".len()..], 16).unwrap_or(0);
+            dispatch(Act::LaunchGame(id));
+        }
+        _ if action.starts_with("remove:") => {
+            let id = u64::from_str_radix(&action["remove:".len()..], 16).unwrap_or(0);
+            if let Some(i) = gamegrid::find_by_id(&st().games, id) { dispatch(Act::RemoveGame(i)); webui::sync_games(); }
+        }
         _ if action.starts_with("game-flag:") => {
-            let mut p=action[10..].split(':');
-            if let (Some(id),Some(flag))=(p.next().and_then(|v|u64::from_str_radix(v,16).ok()),p.next().and_then(|v|v.parse::<u8>().ok())) {
-                if let Some(i)=gamegrid::find_by_id(&st().games,id) { dispatch(Act::GameFlag(i,flag)); webui::sync_games(); }
-            }
-        },
-        _ => log(&format!("Ignored unsupported Redline UI action: {}", action)),
+            let mut parts = action["game-flag:".len()..].split(':');
+            let id = parts.next().and_then(|v| u64::from_str_radix(v, 16).ok()).unwrap_or(0);
+            let flag = parts.next().and_then(|v| v.parse::<u8>().ok()).unwrap_or(0);
+            if let Some(i) = gamegrid::find_by_id(&st().games, id) { dispatch(Act::GameFlag(i, flag)); webui::sync_games(); }
+        }
+        _ => {}
     }
 }
 

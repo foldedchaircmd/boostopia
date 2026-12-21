@@ -1,19 +1,27 @@
-# Boostopia - next session (after V12.1.4.1 pipeline fixes)
+# Boostopia — next session (Milestone 0: reconnect the Redline Web UI)
 
-**State: V12.1.2-V12.1.4.1 are UNCOMPILED, UNTESTED, UNBUILT. The CI pipeline exists but has NEVER RUN.** Native Windows runtime: UNVERIFIED.
+**Current branch:** `dev/redline-integrated-foundation`  
+**Current branch head before this slice:** `9937bacc34e0c488c7f6101a8be16fb0e812302d`  
+**Product UI:** the supplied Redline Phantom v7.4 WebView in `web/index.html` is authoritative. Do not replace it with native GDI or build a parallel UI.
 
-## Do first: set up the private repo and run CI (`tools/CI_SETUP.md`), then bring back the first run's logs
-Pass criteria (nothing is claimed until seen in a real run): Linux `cargo test --lib --target x86_64-unknown-linux-gnu` (expect 123), gnullvm `cargo check`, `tools/build-windows.sh`, PE imports listed, package + `SHA256SUMS.txt` produced. Expect to fix first-run issues: toolchain asset name/version, clang sysroot for the triple, new Windows-only code compile errors.
-Already done in V12.1.4.1: `LLVM_MINGW_SHA256` pinned (verified), scripts run via `sh`, no token, PE32+ AMD64 gate + 14 packager tests. First CI step to watch: "Script checks" (needs git modes 100755: see `tools/CI_SETUP.md` step 2). Then: V12.1.5 provenance fix (see PULSE_AUDIT.md); native Windows acceptance + PDH 500 ms interval measurement; V12.2.
+## Verified CI evidence
+GitHub Actions run [#78](https://github.com/foldedchaircmd/boostopia/actions/runs/50452568050) completed with conclusion **success** on `session2-provenance`, commit `0232c127367cd70a9bb5668b6dd5fd5a2d7d3a4b`, on 19 Dec 2026. The research brief records 190 Linux library tests and a Windows cross-build/package. This is baseline evidence for that commit only; rerun CI for every new development commit.
 
-## Older checklist (superseded by CI)
-Expected: `cargo test --lib` = 123 passed. Likely first compile fixes: `win::volume_guid_of_path`/`volume_guid_of_letter`, `Pdh` (Mutex<CollectState>, collect() -> bool), `main.rs` call sites. Report any failure verbatim; do not claim success otherwise.
+## Gate 0 status
+The CI pipeline has passed on the referenced session branch. Gate 0 is **not closed**: native Windows package launch/acceptance, the PDH interval measurement, and native visual QA remain unverified. Cross-compilation is not runtime acceptance.
 
-## Native Windows acceptance (all UNVERIFIED)
-Packaged EXE launches with only portable-folder files; 2-minute game session; schema-2 CSV (first ~1-2 s of PDH columns empty by design; `vol` equals the game's drive and stays empty for a directory-mounted volume); `typeperf` comparison for DPC/interrupt/write latency; confirm PDH LogicalDisk instance is `X:`; junction/symlink/SUBST/UNC cases; simulate PDH failure if possible; schema-1 (16-column) CSVs still load; no `pulse:` contradiction log lines.
+## Current Milestone 0 work
+- [x] Restore the correct Redline/WebView development foundation from source commit `fb96edb25ae9d67c6f381ea560614c5d2f4a685b`.
+- [x] Commit `docs/WEBVIEW_INTEGRATION_CONTRACT.md` and make Web UI integration mandatory for every feature.
+- [x] Add a request-ID envelope and native accepted/rejected acknowledgements while retaining legacy string-action compatibility.
+- [ ] Run the Linux library tests and locked Windows gnullvm check/build for the current branch head.
+- [ ] Smoke-test the packaged application on native Windows: launch, bridge acknowledgement/rejection, Game Library actions, status results, telemetry and game detection.
+- [ ] Add final worker-result correlation IDs; accepted acknowledgement must remain distinct from succeeded/failed completion.
+- [ ] Define a canonical timestamped application-state snapshot and replay it after UI initialization/navigation.
+- [ ] Audit all preview/demo/local-only UI controls; do not represent browser-only state as an applied Windows setting.
 
-## Open
-Measure real PDH intervals (`last_interval_ms`) before treating 500 ms as validated. HardwareFacts gaps. No PULSE consumer. V12.2 not started.
+## Next implementation slice
+Continue Milestone 0 with the canonical state snapshot and reliable state replay only after the acknowledgement slice passes CI. Preserve existing game IDs, page IDs, worker serialization, process identity checks, journal-before-mutation and restore behavior.
 
 ---- Previous handoff ----
 # Boostopia — next session (after V12.1 Pulse Wiring)
