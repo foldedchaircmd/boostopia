@@ -19,6 +19,8 @@ pub enum Accent {
     Monochrome = 3,
     Ocean = 4,
     Custom = 5,
+    /// Reisen "Lunar Phantom": crimson accent on near-black violet-tinted surfaces.
+    Reisen = 6,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,33 +154,49 @@ pub fn tokens(mode: Mode, accent: Accent, custom: u32, system_dark: bool) -> Tok
         Accent::Monochrome => rgb(80, 80, 88),
         Accent::Ocean => rgb(30, 110, 200),
         Accent::Custom => custom,
+        Accent::Reisen => rgb(204, 42, 72),
     };
 
-    // Neutral navy/slate surfaces keep accent color available for interaction and state.
+    // Keep existing palettes intact; the near-black violet surfaces belong to Reisen only.
     let (bg, card, surface_alt, surface_raised, surface_hover, ink, mute, line) = if dark {
-        (
-            rgb(10, 15, 25),
-            rgb(17, 25, 39),
-            rgb(22, 32, 48),
-            rgb(28, 40, 59),
-            rgb(34, 48, 69),
-            rgb(237, 243, 250),
-            rgb(145, 161, 181),
-            rgb(42, 57, 76),
-        )
+        if accent == Accent::Reisen {
+            (
+                rgb(9, 8, 14),
+                rgb(18, 16, 27),
+                rgb(24, 21, 36),
+                rgb(32, 28, 48),
+                rgb(42, 36, 62),
+                rgb(244, 240, 236),
+                rgb(158, 152, 176),
+                rgb(52, 45, 74),
+            )
+        } else {
+            (
+                mix(rgb(10, 15, 25), base, 3),
+                mix(rgb(17, 25, 39), base, 4),
+                mix(rgb(22, 32, 48), base, 5),
+                mix(rgb(28, 40, 59), base, 7),
+                mix(rgb(34, 48, 69), base, 9),
+                rgb(237, 243, 250),
+                rgb(145, 161, 181),
+                mix(rgb(42, 57, 76), base, 14),
+            )
+        }
     } else {
         (
-            rgb(246, 248, 252),
-            rgb(255, 255, 255),
-            rgb(239, 243, 248),
-            rgb(231, 237, 245),
-            rgb(224, 232, 242),
+            mix(rgb(246, 248, 252), base, 2),
+            mix(rgb(255, 255, 255), base, 1),
+            mix(rgb(239, 243, 248), base, 2),
+            mix(rgb(231, 237, 245), base, 3),
+            mix(rgb(224, 232, 242), base, 5),
             rgb(29, 41, 57),
             rgb(99, 115, 135),
-            rgb(216, 225, 236),
+            mix(rgb(216, 225, 236), base, 6),
         )
     };
-    let header = if dark { rgb(12, 19, 31) } else { rgb(250, 251, 253) };
+    let header = if dark {
+        if accent == Accent::Reisen { rgb(13, 11, 20) } else { mix(rgb(12, 19, 31), base, 3) }
+    } else { mix(rgb(250, 251, 253), base, 1) };
     let accent_soft = mix(
         base,
         if dark { rgb(230, 236, 246) } else { rgb(255, 255, 255) },
@@ -189,7 +207,9 @@ pub fn tokens(mode: Mode, accent: Accent, custom: u32, system_dark: bool) -> Tok
         if dark { bg } else { rgb(255, 255, 255) },
         if dark { 84 } else { 91 },
     );
-    let border_subtle = if dark { rgb(31, 44, 62) } else { rgb(228, 234, 242) };
+    let border_subtle = if dark {
+        if accent == Accent::Reisen { rgb(40, 34, 58) } else { mix(rgb(31, 44, 62), base, 18) }
+    } else { mix(rgb(228, 234, 242), base, 6) };
     let border_focus = mix(
         base,
         if dark { rgb(225, 233, 245) } else { rgb(255, 255, 255) },
@@ -245,6 +265,30 @@ mod tests {
         assert!(t.metrics.control_height_md > t.metrics.control_height_sm);
         assert!(t.metrics.radius_lg > t.metrics.radius_sm);
     }
+    #[test]
+    fn reisen_dark_surfaces_do_not_change_other_accents() {
+        let ocean = tokens(Mode::Dark, Accent::Ocean, 0, false);
+        let reisen = tokens(Mode::Dark, Accent::Reisen, 0, false);
+        assert_eq!(ocean.bg, mix(rgb(10, 15, 25), rgb(30, 110, 200), 3));
+        assert_eq!(ocean.card, mix(rgb(17, 25, 39), rgb(30, 110, 200), 4));
+        assert_eq!(ocean.header, mix(rgb(12, 19, 31), rgb(30, 110, 200), 3));
+        assert_eq!(reisen.bg, rgb(9, 8, 14));
+        assert_eq!(reisen.card, rgb(18, 16, 27));
+        assert_eq!(reisen.header, rgb(13, 11, 20));
+    }
+
+    #[test]
+    fn accent_palettes_tint_surfaces_as_a_coherent_family() {
+        let ocean = tokens(Mode::Dark, Accent::Ocean, 0, false);
+        let github = tokens(Mode::Dark, Accent::GitHub, 0, false);
+        assert_ne!(ocean.bg, github.bg);
+        assert_ne!(ocean.card, github.card);
+        assert_ne!(ocean.header, github.header);
+        assert_ne!(ocean.border_subtle, github.border_subtle);
+        assert_eq!(ocean.ink, github.ink);
+        assert_eq!(ocean.mute, github.mute);
+    }
+
     #[test]
     fn compact_spacing_is_smaller_but_nonzero() {
         assert_eq!(spacing(40, false), 40);

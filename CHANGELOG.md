@@ -1,3 +1,20 @@
+## Redline Web UI integration foundation — 2026-12-21
+
+- Corrected the development base to the exact user-supplied Windows package source commit fb96edb25ae9d67c6f381ea560614c5d2f4a685b, which combines the stable provenance base with Redline Phantom v7.4 and WebView2. The Web UI is now the canonical feature interface; the native executable is the host and Windows service layer.
+- Closed the earlier native-UI-only PR #5 as superseded (branch preserved) and created draft PR #6 from dev/webui-integrated-foundation to stable-version.
+- Added a bounded, validated, versioned WebView request envelope in src/core/web_protocol.rs, request/response correlation, native allowlisted routing and compatibility for existing legacy messages during migration.
+- Added Web UI Promise requests and native response/event synchronization.
+- Migrated game, session, startup, hotkey, preference, maintenance, tweak, journal and diagnostic actions to typed Web UI commands.
+- Added native-authoritative Journal, tweak catalogue, Startup, Windows event, Hardware and cleanup-preview snapshots.
+- Replaced Startup, Hardware, Journal and Crash Center placeholder pages with native-backed data. Maintenance category preview/selection and cleanup confirmation are connected to the native worker.
+- Connected Live Session / Black Box status to current process telemetry.
+- Exposed per-game High Performance, Above Normal priority and lower-background priority alongside Auto-Boost and crash-dump settings in the Redline Game Library.
+- Added the Global Auto-Boost control to Redline Overview, with state and updates coming from native persisted settings.
+- Removed the old localStorage-only tweak-preview state. The Tweaks page reset now restores native global/session options while preserving Global Auto-Boost and per-game profile values.
+- Added Web UI confirmations before applying/undoing individual native tweaks, enabling per-game crash dumps, purging standby memory, or changing/restoring the Project Zomboid heap. Saved game-session preferences are persisted by the native host and do not claim the corresponding Windows change is already active.
+- Added Web UI integration architecture and roadmap documentation. Added a CI Node.js syntax check for all inline JavaScript blocks.
+- **Validation:** CI run 50710717017 passed on `aa5017302bbd67f933a75a7ffaf678ac05dda784`: 206 Linux library tests, Web UI syntax/bridge checks, Windows target check, release build, PE inspection and package upload. Subsequent source changes added native Global Auto-Boost and final default alignment; CI for the newest branch head is pending. Physical Windows runtime validation remains pending.
+
 # Changelog
 
 ## V12.1.4.1 - Build pipeline fixes (2026-12-18) - NO APP SOURCE CHANGES; PIPELINE STILL NOT RUN IN GITHUB ACTIONS

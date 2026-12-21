@@ -7,6 +7,7 @@ mod pages_a;
 mod pages_b;
 mod pages_c;
 mod ui;
+mod webui;
 mod wic;
 #[allow(dead_code)]
 mod win;
@@ -112,7 +113,7 @@ static mut WAV: Vec<u8> = Vec::new();
 
 // ---------------- small helpers ----------------
 fn now_ms() -> u64 { unsafe { GetTickCount64() } }
-fn say(m: impl Into<String>) { let s = st(); s.msg = m.into(); s.msg_until = now_ms() + 6000; redraw(); }
+fn say(m: impl Into<String>) { let message = m.into(); let s = st(); s.msg = message.clone(); s.msg_until = now_ms() + 6000; redraw(); webui::sync_status(&message); }
 fn redraw() { unsafe { InvalidateRect(st().hwnd, ptr::null(), 0); } }
 fn msgbox(m: &str) { unsafe { MessageBoxW(st().hwnd, w(m).as_ptr(), w("Boostopia").as_ptr(), 0x40); } }
 fn confirm(m: &str) -> bool { unsafe { MessageBoxW(st().hwnd, w(m).as_ptr(), w("Boostopia").as_ptr(), 0x24) == 6 } }
@@ -214,6 +215,29 @@ fn find_game(ps: &[Proc]) -> Option<(u32, String, usize, u64)> {
     }
     None
 }
+fn remove_game(index: usize, ask_in_native_host: bool) -> Result<(), String> {
+    let state = st();
+    let Some(game) = state.games.get(index).cloned() else {
+        return Err("That game is no longer in the library.".into());
+    };
+    if ask_in_native_host && !confirm(&format!("Remove {} from your games?", game.display())) {
+        return Ok(());
+    }
+    let key = gamegrid::key(&game);
+    let id = gamegrid::id_of(&game);
+    state.games.remove(index);
+    state.sel_game = gamegrid::after_remove(state.sel_game.take(), &key);
+    clear_artwork_cache_entry(id);
+    state.steam_artwork_paths.remove(&id);
+    for extension in ["bmp", "png", "jpg", "jpeg"] {
+        let cover_path = format!("{}\\artwork\\{:016x}.{}", win::data_dir(), id, extension);
+        let _ = fs::remove_file(cover_path);
+    }
+    save_games();
+    webui::sync_games_force();
+    Ok(())
+}
+
 fn persist_restore_holds() {
     let encoded = restore::encode_holds(&st().restore_holds);
     st().kv.set("restore_holds", &encoded);
@@ -362,11 +386,24 @@ fn on_tick() {
         None => { s.avail_mb = None; s.mem_raw = None; }
     }
     match perf_info() {
-        Some(p) => { s.commit = Some((p.commit as f64 / 1073741824.0, p.limit as f64 / 1073741824.0)); s.commit_raw = Some((p.commit, p.limit)); s.page_size = p.page; }
-        None => { s.commit = None; s.commit_raw = None; }
+        Some(p) => { s.commit = Some((p.commit as f64 / 1073741824.0, p.limit as f64 / 1073741824.0)); s.commit_raw = Some((p.commit, p.limit)); s.page_size = p.page; s.process_count = Some(p.procs); s.thread_count = Some(p.threads); }
+        None => { s.commit = None; s.commit_raw = None; s.process_count = None; s.thread_count = None; }
     }
     if visible || s.ac.enabled { s.lists = mem_lists(s.page_size); s.lists_ms = s.lists.map(|_| now_ms()); }
-    let ps = if !s.boosted && (s.auto || opt(O_HEUR)) || (visible && s.tick % 3 == 1) { procs() } else { vec![] };
+    let ps = if visible || (!s.boosted && (s.auto || opt(O_HEUR))) { procs() } else { vec![] };
+    // Detect a registered game independently of the per-game auto-boost switch.
+    // The Overview must reflect the running process even when the user only wants monitoring.
+    s.detected_game = if s.boosted {
+        Some((s.gname.clone(), s.gpid))
+    } else {
+        ps.iter().find_map(|p| {
+            let game = s.games.iter().find(|g| g.exe().eq_ignore_ascii_case(&p.name))?;
+            let path = proc_path(p.pid);
+            if game.matches(path.as_deref(), &p.name) || game.name_only() {
+                Some((game.display(), p.pid))
+            } else { None }
+        })
+    };
     // memory hogs, grouped by name (only when someone looks)
     if visible && s.tick % 3 == 1 && (s.page == 0 || s.page == 5) {
         let mut m: std::collections::HashMap<String, (u64, u64, u32)> = std::collections::HashMap::new();
@@ -397,6 +434,7 @@ fn on_tick() {
     let want: u32 = if s.boosted { 1000 } else if visible { 2000 } else { 5000 };
     unsafe { SetTimer(s.hwnd, 1, want, None); }
     if visible { redraw(); }
+    webui::sync_metrics(&web_metrics_json());
 }
 fn heuristic() {
     let s = st();
@@ -591,14 +629,39 @@ fn dispatch(a: Act) {
         Act::PickRunning => unsafe { pick_running(false); },
         // The click target carries the game's identity (hash of its normalized exe path), and the selection
         // is stored as that path: neither depends on the game's position in the list.
-        Act::SelGame(id) => { if let Some(i) = gamegrid::find_by_id(&s.games, id) { let k = gamegrid::key(&s.games[i]); s.sel_game = gamegrid::toggle(s.sel_game.as_deref(), &k); } }
+        Act::SelGame(id) => {
+            if let Some(i) = gamegrid::find_by_id(&s.games, id) {
+                s.sel_game = Some(gamegrid::key(&s.games[i]));
+                set("selected_game", &gamegrid::key(&s.games[i]));
+                if !s.reduced_motion {
+                    s.library_anim_started = now_ms();
+                    unsafe { SetTimer(s.hwnd, 3, 16, None); }
+                } else {
+                    s.library_anim_started = 0;
+                }
+            }
+        }
         Act::LibraryMove(delta) => {
-            s.library_offset = shell::page_start_for(
-                s.games.len(),
-                s.library_page_size,
-                s.library_offset,
-                delta,
-            );
+            if !s.games.is_empty() {
+                let current = s.sel_game.as_deref()
+                    .and_then(|k| gamegrid::find_by_key(&s.games, k))
+                    .unwrap_or(0);
+                let next = (current as i32 + delta as i32).clamp(0, s.games.len() as i32 - 1) as usize;
+                s.sel_game = Some(gamegrid::key(&s.games[next]));
+                let slots = s.library_page_size.max(1);
+                let max_start = s.games.len().saturating_sub(slots);
+                if next < s.library_offset {
+                    s.library_offset = next;
+                } else if next >= s.library_offset + slots {
+                    s.library_offset = (next + 1 - slots).min(max_start);
+                }
+                if !s.reduced_motion {
+                    s.library_anim_started = now_ms();
+                    unsafe { SetTimer(s.hwnd, 3, 16, None); }
+                } else {
+                    s.library_anim_started = 0;
+                }
+            }
         }
         Act::LaunchGame(id) => unsafe {
             let Some(game) = s.games.iter().find(|g| gamegrid::id_of(g) == id).cloned() else { return; };
@@ -621,18 +684,21 @@ fn dispatch(a: Act) {
                 1,
             );
             if result as isize > 32 {
-                say(format!("Started {} directly. Some store games may still require their original launcher.", game.display()));
+                log(&format!("Game launch succeeded: name={}, path={}, shell_result={}", game.display(), game.path, result as isize));
+                say(format!("Started {}. Waiting for Windows process detection…", game.display()));
             } else {
-                say("Windows could not start this executable. Try launching it from its original store launcher.");
+                log(&format!("Game launch failed: name={}, path={}, ShellExecute error={}", game.display(), game.path, result as isize));
+                say(format!("Windows could not start {} (ShellExecute error {}). Try its original store launcher.", game.display(), result as isize));
             }
         },
         Act::Artwork(id) => unsafe {
             if gamegrid::find_by_id(&s.games, id).is_none() {
                 return;
             }
-            if let Some(source) = pick_file("Choose a game cover (BMP)", "Bitmap images (*.bmp)\0*.bmp\0\0") {
-                if !source.to_ascii_lowercase().ends_with(".bmp") {
-                    say("Please choose a BMP image. PNG/JPEG artwork is not supported by this first local-cover importer.");
+            if let Some(source) = pick_file("Choose a game cover", "Image files (*.bmp;*.png;*.jpg;*.jpeg)\0*.bmp;*.png;*.jpg;*.jpeg\0\0") {
+                let extension = source.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+                if !["bmp", "png", "jpg", "jpeg"].contains(&extension.as_str()) {
+                    say("Choose a BMP, PNG or JPEG image.");
                     return;
                 }
                 match fs::metadata(&source) {
@@ -647,8 +713,9 @@ fn dispatch(a: Act) {
                     }
                 }
                 let folder = format!("{}\\artwork", win::data_dir());
-                let target = format!("{}\\{:016x}.bmp", folder, id);
+                let target = format!("{}\\{:016x}.{}", folder, id, extension);
                 clear_artwork_cache_entry(id);
+                for ext in ["bmp", "png", "jpg", "jpeg"] { let _ = fs::remove_file(format!("{}\\{:016x}.{}", folder, id, ext)); }
                 if let Err(e) = fs::create_dir_all(&folder).and_then(|_| fs::copy(&source, &target).map(|_| ())) {
                     say(format!("Could not save cover art: {}", e));
                 } else {
@@ -656,26 +723,16 @@ fn dispatch(a: Act) {
                 }
             }
         },
-        Act::RemoveGame(i) => {
-            if i < s.games.len() && confirm(&format!("Remove {} from your games?", s.games[i].display())) {
-                let k = gamegrid::key(&s.games[i]);
-                let id = gamegrid::id_of(&s.games[i]);
-                s.games.remove(i);
-                s.sel_game = gamegrid::after_remove(s.sel_game.take(), &k);
-                clear_artwork_cache_entry(id);
-                s.steam_artwork_paths.remove(&id);
-                let cover_path = format!("{}\\artwork\\{:016x}.bmp", win::data_dir(), id);
-                let _ = fs::remove_file(cover_path);
-                save_games();
-            }
-        }
+        Act::RemoveGame(i) => { let _ = remove_game(i, true); }
         Act::GameFlag(i, k) => {
             let Some(g) = s.games.get_mut(i) else { return };
             match k { 0 => g.auto = !g.auto, 1 => g.high_perf = !g.high_perf, 2 => g.above_normal = !g.above_normal, 3 => g.lower_bg = !g.lower_bg, _ => {
                 if g.name_only() { say("Re-add this game with its exact .exe first."); return; }
                 let on = !g.dumps;
-                post(Job::Cmds(vec![Cmd::Wer { exe: g.exe().to_string(), on, folder: format!("{}\\dumps", data_dir()) }]));
-                g.dumps = on;
+                let exe = g.exe().to_string();
+                set("pending_dump", &format!("{}|{}", exe, if on { "1" } else { "0" }));
+                post(Job::Cmds(vec![Cmd::Wer { exe, on, folder: format!("{}\\dumps", data_dir()) }]));
+                say(if on { "Requesting Windows crash-dump collection. Administrator approval may be required." } else { "Requesting removal of Boostopia's crash-dump setting." });
             } }
             save_games();
         }
@@ -763,7 +820,7 @@ fn dispatch(a: Act) {
         }
         Act::Theme(i) => { s.cfg[0] = i; set("theme", &i.to_string()); unsafe { apply_caption(); } }
         Act::ThemeMode(i) => { s.theme_mode = i.min(2); set("theme_mode", &s.theme_mode.to_string()); unsafe { apply_caption(); } }
-        Act::Accent(i) => { s.accent = i.min(5); set("accent", &s.accent.to_string()); unsafe { apply_caption(); } }
+        Act::Accent(i) => { s.accent = i.min(6); set("accent", &s.accent.to_string()); unsafe { apply_caption(); } }
         Act::CustomAccent => unsafe {
             if let Some(value) = custom_hex_dialog(s.custom_accent) {
                 s.custom_accent = value;
@@ -816,7 +873,7 @@ fn self_test() {
     log(&format!("self-test: {}", m.replace('\n', "; ")));
     msgbox(&format!("Self-test\n\n{}", m));
 }
-fn hotkey() { unsafe { UnregisterHotKey(st().hwnd, 1); if opt(O_HOTKEY) && RegisterHotKey(st().hwnd, 1, 0x4003, 0x42) == 0 { log("hotkey Ctrl+Alt+B is taken by another app"); } } }
+fn hotkey() { unsafe { UnregisterHotKey(st().hwnd, 1); UnregisterHotKey(st().hwnd, 2); let mods = st().kv.u32_or("hotkey_mark_mod", 0x0003) as u32 | 0x4000; let key = st().kv.u32_or("hotkey_mark_vk", 0x42) as u32; let open_mods = st().kv.u32_or("hotkey_open_mod", 0x0003) as u32 | 0x4000; let open_key = st().kv.u32_or("hotkey_open_vk", 0x4F) as u32; if opt(O_HOTKEY) && RegisterHotKey(st().hwnd, 1, mods, key) == 0 { log("custom mark-lag hotkey is already registered by another app"); } if RegisterHotKey(st().hwnd, 2, open_mods, open_key) == 0 { log("custom open-window hotkey is already registered by another app"); } } }
 fn show_page(i: usize) {
     let s = st();
     s.welcome = false; s.page = i.min(shell::NAV_ITEMS.len() - 1);
@@ -834,10 +891,33 @@ fn show_page(i: usize) {
 fn on_result(r: Res) {
     let s = st();
     match r {
-        Res::Status(m) => { s.busy = s.busy.saturating_sub(1); s.clean_busy = false; say(m); }
-        Res::Popup(m) => { s.busy = s.busy.saturating_sub(1); msgbox(&m); }
-        Res::Journal(j) => s.jv = j,
-        Res::Tweaks(t) => s.tw = t,
+        Res::Status(m) => {
+            s.busy = s.busy.saturating_sub(1); s.clean_busy = false;
+            if m.contains("Crash dumps on for ") || m.contains("Crash dumps off:") || m.contains("Crash dumps were not enabled by Boostopia.") {
+                if let Some(pending)=s.kv.get("pending_dump").map(String::from) {
+                    if let Some((exe,on))=pending.rsplit_once('|') {
+                        if let Some(game)=s.games.iter_mut().find(|g|g.exe().eq_ignore_ascii_case(exe)) {
+                            game.dumps=on=="1";
+                            save_games();
+                            webui::sync_games_force();
+                        }
+                    }
+                    set("pending_dump","");
+                }
+            }
+            webui::sync_status(&m); webui::sync_native_event("pz", &web_pz_json()); say(m);
+        }
+        Res::Popup(m) => {
+            s.busy = s.busy.saturating_sub(1);
+            if s.kv.get("pending_dump").is_some() {
+                set("pending_dump","");
+                say("Crash-dump setting was not applied. Check the Windows permission/result message.");
+            }
+            webui::sync_status(&m);
+            if !webui::active() { msgbox(&m); }
+        }
+        Res::Journal(j) => { s.jv = j; webui::sync_native_event("journal", &web_journal_json()); }
+        Res::Tweaks(t) => { s.tw = t; webui::sync_native_event("tweaks", &web_tweaks_json()); }
         Res::Task(t) => s.task_mode = t,
         Res::Boost(lines) => { if !lines.is_empty() { say(lines.join(" · ")); } s.boost_lines = lines; }
         Res::AutoClean(rec) => {
@@ -853,95 +933,43 @@ fn on_result(r: Res) {
                 return;
             }
 
-            // An exact executable path was already confirmed by the user when it was manually
-            // added. Enrich that existing profile with its store/AppID provenance without
-            // replacing any optimization flags or custom display name.
             let s = st();
+            let mut added = 0usize;
             let mut linked = 0usize;
             for game in &c {
-                let is_store_source = game.source.starts_with("steam:")
-                    || game.source.starts_with("epic:")
-                    || game.source.starts_with("gog:");
-                if !is_store_source { continue; }
-                for path in &game.paths {
+                for path in game.paths.iter().take(2) {
+                    if !path.to_ascii_lowercase().ends_with(".exe") { continue; }
                     let candidate = Game::new(path, &game.name, &game.source);
                     if let Some(saved) = s.games.iter_mut().find(|saved| saved.path == candidate.path) {
                         if matches!(saved.source.as_str(), "manual" | "running") {
                             saved.source = candidate.source.clone();
-                            if saved.name.trim().is_empty() {
-                                saved.name = candidate.name.clone();
-                            }
+                            if saved.name.trim().is_empty() { saved.name = candidate.name.clone(); }
                             linked += 1;
                         }
+                    } else if profiles::add(&mut s.games, candidate) {
+                        added += 1;
                     }
                 }
             }
-            if linked > 0 { save_games(); }
-
-            let mut items = vec![];
-            let mut map = vec![];
-            for game in &c {
-                if game.paths.is_empty() {
-                    items.push(format!("{}  -  choose executable…", game.name));
-                    map.push((game.name.clone(), game.source.clone(), String::new(), game.install_dir.clone()));
-                } else {
-                    for path in game.paths.iter().take(2) {
-                        let identity = Game::new(path, &game.name, &game.source).path;
-                        if s.games.iter().any(|saved| saved.path == identity) {
-                            continue;
-                        }
-                        items.push(format!("{}  -  {}", game.name, path.rsplit('\\').next().unwrap_or(path)));
-                        map.push((game.name.clone(), game.source.clone(), path.clone(), game.install_dir.clone()));
-                    }
-                }
-            }
-
-            if items.is_empty() {
-                if linked > 0 {
-                    say(format!("Linked {} existing game(s) to their local store entries. Existing tuning settings were preserved.", linked));
-                } else {
-                    say("All discovered games are already in your collection.");
-                }
-                return;
-            }
-
-            if linked > 0 {
-                say(format!("Linked {} existing game(s) to their local store entries.", linked));
-            }
-            if let Some(i) = menu(&items) {
-                let (name, source, candidate, install_dir) = &map[i];
-                let selected_path = if candidate.is_empty() {
-                    pick_file_in(
-                        &format!("Choose {}'s game executable", name),
-                        "Programs (*.exe)\0*.exe\0\0",
-                        Some(install_dir),
-                    )
-                } else {
-                    Some(candidate.clone())
-                };
-                if let Some(path) = selected_path {
-                    if !path.to_ascii_lowercase().ends_with(".exe") {
-                        say("Choose the game's .exe file to register it.");
-                        return;
-                    }
-                    if profiles::add(&mut st().games, Game::new(&path, name, source)) {
-                        save_games();
-                        say(format!("Added {}.", name));
-                    } else {
-                        say(format!("{} is already in your collection.", name));
-                    }
-                }
+            if added > 0 || linked > 0 { save_games(); webui::sync_games(); }
+            if added > 0 {
+                say(format!("Game Library updated: {} new game(s) saved; {} existing profile(s) linked. Your per-game preferences were preserved.", added, linked));
+            } else if linked > 0 {
+                say(format!("Linked {} existing game(s) to their store entries. Saved game paths and settings were preserved.", linked));
+            } else {
+                say("All discovered games are already saved in your Game Library.");
             }
         },
-        Res::Clean(v) => { s.clean = v; s.clean_busy = false; }
-        Res::CleanDone(m) => { s.clean_busy = false; s.clean_msg = m; }
-        Res::Startup(v) => { s.startup = v; s.startup_loaded = true; }
-        Res::Events(v, note) => { s.busy = s.busy.saturating_sub(1); s.events = v; s.events_note = note; s.events_loaded = true; }
-        Res::Sys(i) => { s.sys = Some(i); s.sys_loading = false; }
+        Res::Clean(v) => { s.clean = v; s.clean_busy = false; webui::sync_native_event("clean", &web_clean_json()); }
+        Res::CleanDone(m) => { s.clean_busy = false; s.clean_msg = m; webui::sync_native_event("clean", &web_clean_json()); }
+        Res::Startup(v) => { s.startup = v; s.startup_loaded = true; webui::sync_native_event("startup", &web_startup_json()); }
+        Res::Events(v, note) => { s.busy = s.busy.saturating_sub(1); s.events = v; s.events_note = note; s.events_loaded = true; webui::sync_native_event("events", &web_events_json()); }
+        Res::Sys(i) => { s.sys = Some(i); s.sys_loading = false; webui::sync_native_event("hardware", &web_hardware_json()); }
         Res::Incident { findings, path, events } => {
-            let first = findings.first().map(|f| f.title).unwrap_or("No clear cause");
-            balloon("Lag analysed", first);
+            let first = findings.first().map(|f| f.title.clone()).unwrap_or_else(|| "No clear cause".into());
+            balloon("Lag analysed", &first);
             if !events.is_empty() { log(&format!("incident events: {}", events.join("; "))); }
+            webui::sync_native_event("incident", &web_incident_json(&findings, &path, &events));
             s.incident = Some((findings, path));
             say(format!("Lag analysed: {}", first));
         }
@@ -987,7 +1015,7 @@ fn shutdown_timeout() {
 }
 fn finish_exit() {
     let hw = st().hwnd;
-    unsafe { KillTimer(hw, 2); KillTimer(hw, 1); DestroyWindow(hw); }
+    unsafe { KillTimer(hw, 2); KillTimer(hw, 1); KillTimer(hw, 3); DestroyWindow(hw); }
 }
 
 unsafe fn save_window_placement(hw: HWND) {
@@ -1053,7 +1081,7 @@ unsafe fn restore_window_placement(hw: HWND) {
     }
     let mut p: WINDOWPLACEMENT = mem::zeroed();
     p.length = mem::size_of::<WINDOWPLACEMENT>() as u32;
-    p.showCmd = parsed("window_show").unwrap_or(SW_SHOWNORMAL as i32) as u32;
+    // Keep the native host hidden until WebView2 navigation and the Redline first-paint handshake both complete.\n    // The saved show state is restored by the WebView-ready reveal, not during startup.\n    p.showCmd = SW_HIDE as u32;
     p.rcNormalPosition = bounds;
     if SetWindowPlacement(hw, &p) == 0 {
         SetWindowPos(hw, 0, x, y, w, h, 0x14);
@@ -1115,6 +1143,7 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
     match m {
         0x0005 => {
             refresh_layout(hw);
+            webui::resize(hw);
             if wp as u32 == SIZE_MAXIMIZED as u32 && st().fullscreen.is_none() { save_window_placement(hw); }
             redraw();
             0
@@ -1152,11 +1181,27 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             0
         }
         0x0232 => { save_window_placement(hw); refresh_layout(hw); 0 }
-        0x000F => { paint(hw); 0 }
+        0x000F => { if webui::active() { DefWindowProcW(hw, m, wp, lp) } else { paint(hw); 0 } }
+        0x0003 => { webui::notify_move(); DefWindowProcW(hw, m, wp, lp) }
+        0x0007 => { webui::focus(); DefWindowProcW(hw, m, wp, lp) }
         0x0014 => 1,
-        0x0113 => { if wp == 2 { shutdown_timeout(); } else if st().closing == 0 { on_tick(); } 0 }
-        0x0312 => { if st().closing == 0 { mark_lag(); } 0 }
-        x if x == worker::WM_RES => { let r = Box::from_raw(lp as *mut Res); on_result(*r); 0 }
+        0x0113 => {
+            if wp == 2 {
+                shutdown_timeout();
+            } else if wp == 3 {
+                let s = st();
+                if s.library_anim_started == 0 || now_ms().saturating_sub(s.library_anim_started) >= 260 {
+                    s.library_anim_started = 0;
+                    KillTimer(hw, 3);
+                }
+                redraw();
+            } else if st().closing == 0 {
+                on_tick();
+            }
+            0
+        }
+        0x0312 => { if st().closing == 0 { if wp == 1 { mark_lag(); } else if wp == 2 { ShowWindow(hw, SW_SHOW); ShowWindow(hw, SW_RESTORE); SetForegroundWindow(hw); } } 0 }
+        x if x == worker::WM_RES => { let r = Box::from_raw(lp as *mut Res); on_result(*r); webui::sync_games(); 0 }
         0x0200 => {
             let s = st();
             s.mx = ((lp & 0xFFFF) as i16 as i32) * 96 / s.dpi; s.my = (((lp >> 16) & 0xFFFF) as i16 as i32) * 96 / s.dpi;
@@ -1194,6 +1239,10 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             let repeated = (lp & (1isize << 30)) != 0;
             if k == 0x7A && !repeated { toggle_fullscreen(hw); }
             else if k == 0x1B && st().fullscreen.is_some() { toggle_fullscreen(hw); }
+            else if st().page == 1 && (k == 0x25 || k == 0x27) {
+                dispatch(Act::LibraryMove(if k == 0x25 { -1 } else { 1 }));
+                redraw();
+            }
             else if (0x31..=0x39).contains(&k) { show_page((k - 0x31) as usize); } else if k == 0x30 { show_page(9); }
             else if k == 0x22 || k == 0x21 { let s = st(); let pg = if s.welcome { P_WELCOME } else { s.page }; s.scroll[pg] += if k == 0x22 { 400 } else { -400 }; clamp_scroll(); redraw(); }
             0
@@ -1225,10 +1274,587 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         0x0010 => { if st().closing == 0 { save_window_placement(hw); if opt(O_TRAYMIN) { ShowWindow(hw, SW_HIDE); } else { begin_shutdown(); } } 0 }
         0x0002 => {
             if st().closing == 0 { log("window destroyed without the shutdown handshake"); }
+            webui::close();
             let mut n: NOTIFYICONDATAW = mem::zeroed(); n.cbSize = mem::size_of::<NOTIFYICONDATAW>() as u32; n.hWnd = hw; n.uID = 1; Shell_NotifyIconW(2, &n);
             PostQuitMessage(0); 0
         }
         _ => DefWindowProcW(hw, m, wp, lp),
+    }
+}
+
+
+
+fn web_metrics_json() -> String {
+    let s = st();
+    let memory_percent = if s.avail_mb.is_some() { Some(s.ram_pct as f64) } else { None };
+    let cpu_percent = s.cpu.map(|v| v as f64);
+    let commit_percent = s.commit.map(|(used, limit)| if limit > 0.0 { used * 100.0 / limit } else { 0.0 });
+    let memory_sub = s.avail_mb.map(|mb| format!("{:.1} GB available / {:.1} GB total", mb as f64 / 1024.0, s.ram_total))
+        .unwrap_or_else(|| "Windows memory reading unavailable".into());
+    let cpu_sub = format!("{} logical processors", s.ncpu);
+    let commit_sub = s.commit.map(|(used, limit)| format!("{:.1} / {:.1} GB used", used, limit))
+        .unwrap_or_else(|| "Windows commit reading unavailable".into());
+    let game = s.detected_game.as_ref();
+    format!(
+        "{{\"memoryValue\":{},\"memorySub\":{},\"memoryPercent\":{},\"cpuValue\":{},\"cpuSub\":{},\"cpuPercent\":{},\"commitValue\":{},\"commitSub\":{},\"commitPercent\":{},\"processCount\":{},\"threadCount\":{},\"gameRunning\":{},\"gameName\":{},\"gamePid\":{},\"boosted\":{},\"autoBoostEnabled\":{}}}",
+        json_string(&memory_percent.map(|v| format!("{:.0}%", v)).unwrap_or_else(|| "n/a".into())),
+        json_string(&memory_sub),
+        memory_percent.map(|v| format!("{:.1}", v)).unwrap_or_else(|| "null".into()),
+        json_string(&cpu_percent.map(|v| format!("{:.0}%", v)).unwrap_or_else(|| "n/a".into())),
+        json_string(&cpu_sub),
+        cpu_percent.map(|v| format!("{:.1}", v)).unwrap_or_else(|| "null".into()),
+        json_string(&commit_percent.map(|v| format!("{:.1}%", v)).unwrap_or_else(|| "n/a".into())),
+        json_string(&commit_sub),
+        commit_percent.map(|v| format!("{:.1}", v)).unwrap_or_else(|| "null".into()),
+        s.process_count.map(|v| v.to_string()).unwrap_or_else(|| "null".into()),
+        s.thread_count.map(|v| v.to_string()).unwrap_or_else(|| "null".into()),
+        if game.is_some() { "true" } else { "false" },
+        json_string(game.map(|g| g.0.as_str()).unwrap_or("")),
+        game.map(|g| g.1.to_string()).unwrap_or_else(|| "null".into()),
+        if s.boosted { "true" } else { "false" },
+        if s.auto { "true" } else { "false" }
+    )
+}
+
+fn web_games_json() -> String {
+    use base64::Engine;
+    let games = st().games.clone();
+    let selected = st().sel_game.clone();
+    let mut rows = Vec::with_capacity(games.len());
+    for game in games {
+        let id = gamegrid::id_of(&game);
+        let custom = ["bmp", "png", "jpg", "jpeg"].iter().map(|ext| format!("{}\\artwork\\{:016x}.{}", win::data_dir(), id, ext))
+            .find(|path| fs::metadata(path).map(|m| m.is_file() && m.len() > 0).unwrap_or(false));
+        let art_path = if custom.is_some() { custom } else {
+            let cached = st().steam_artwork_paths.get(&id).cloned();
+            match cached {
+                Some(path) if path.as_ref().map(|p| fs::metadata(p).map(|m| m.is_file() && m.len() > 0).unwrap_or(false)).unwrap_or(false) => path,
+                Some(_) => None,
+                None => {
+                    let resolved = boostopia::core::steamart::steam_appid(&game.source).and_then(|appid| {
+                        boostopia::core::steamart::resolve(&win::steam_library_roots(), appid)
+                            .map(|(path, _)| path.to_string_lossy().into_owned())
+                    });
+                    st().steam_artwork_paths.insert(id, resolved.clone());
+                    resolved
+                }
+            }
+        };
+        let cover = art_path.and_then(|path| {
+            let bytes = fs::read(&path).ok()?;
+            if bytes.is_empty() || bytes.len() > 12 * 1024 * 1024 { return None; }
+            let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+            let mime = match ext.as_str() { "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "webp" => "image/webp", "bmp" => "image/bmp", _ => return None };
+            Some(format!("data:{};base64,{}", mime, base64::engine::general_purpose::STANDARD.encode(bytes)))
+        }).unwrap_or_default();
+        let path = &game.path;
+        let is_selected = selected.as_deref() == Some(path.as_str());
+        rows.push(format!(
+            "{{\"id\":\"{:016x}\",\"name\":{},\"path\":{},\"source\":{},\"cover\":{},\"auto\":{},\"dumps\":{},\"highPerf\":{},\"aboveNormal\":{},\"lowerBackground\":{},\"selected\":{}}}",
+            id, json_string(&game.display()), json_string(path), json_string(&game.source), json_string(&cover),
+            game.auto, game.dumps, game.high_perf, game.above_normal, game.lower_bg, is_selected
+        ));
+    }
+    format!("{{\"games\":[{}],\"count\":{}}}", rows.join(","), rows.len())
+}
+
+fn json_string(value: &str) -> String {
+    let mut out = String::from("\"");
+    for c in value.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c < ' ' => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn web_options_json() -> String {
+    let s = st();
+    let fields = OPTS.iter().enumerate().map(|(index, option)| {
+        format!("{}:{}", json_string(option.0), if s.opts[index] { "true" } else { "false" })
+    }).collect::<Vec<_>>().join(",");
+    format!("{{{}}}", fields)
+}
+
+
+fn web_journal_json() -> String {
+    let view = &st().jv;
+    let rows = view.rows.iter().map(|(group, description, conflict)| {
+        format!(
+            "{{\"group\":{},\"description\":{},\"conflict\":{}}}",
+            json_string(group), json_string(description), conflict
+        )
+    }).collect::<Vec<_>>().join(",");
+    let groups = view.groups.iter().map(|group| json_string(group)).collect::<Vec<_>>().join(",");
+    format!(
+        "{{\"active\":{},\"conflicts\":{},\"groups\":[{}],\"rows\":[{}]}}",
+        view.active, view.conflicts, groups, rows
+    )
+}
+
+fn web_tweaks_json() -> String {
+    let state = &st().tw;
+    let rows = exec::TWEAKS.iter().enumerate().map(|(index, tweak)| {
+        let status = state.get(index).copied().unwrap_or_default();
+        format!(
+            "{{\"id\":{},\"section\":{},\"name\":{},\"description\":{},\"recommended\":{},\"rebootRequired\":{},\"adminRequired\":{},\"owned\":{},\"already\":{},\"conflicts\":{}}}",
+            json_string(tweak.id), json_string(tweak.section), json_string(tweak.name),
+            json_string(tweak.desc), tweak.rec, tweak.reboot, exec::tweak_admin(tweak),
+            status.owned, status.already, status.conflicts
+        )
+    }).collect::<Vec<_>>().join(",");
+    format!("{{\"count\":{},\"items\":[{}]}}", exec::TWEAKS.len(), rows)
+}
+
+fn web_startup_json() -> String {
+    let state = st();
+    let rows = state.startup.iter().map(|item| {
+        format!(
+            "{{\"key\":{},\"name\":{},\"place\":{},\"enabled\":{},\"owned\":{},\"adminRequired\":{},\"executable\":{}}}",
+            json_string(&item.key), json_string(&item.name), json_string(&item.place),
+            item.enabled, item.owned, item.admin, json_string(&item.exe)
+        )
+    }).collect::<Vec<_>>().join(",");
+    format!(
+        "{{\"loaded\":{},\"count\":{},\"items\":[{}]}}",
+        state.startup_loaded, state.startup.len(), rows
+    )
+}
+
+fn web_events_json() -> String {
+    let state = st();
+    let rows = state.events.iter().map(|event| {
+        format!(
+            "{{\"timestamp\":{},\"level\":{},\"title\":{},\"detail\":{},\"during\":{},\"kind\":{}}}",
+            event.t, event.level, json_string(&event.title), json_string(&event.detail),
+            json_string(&event.during), json_string(event.kind)
+        )
+    }).collect::<Vec<_>>().join(",");
+    format!(
+        "{{\"loaded\":{},\"note\":{},\"count\":{},\"items\":[{}]}}",
+        state.events_loaded, json_string(&state.events_note), state.events.len(), rows
+    )
+}
+
+fn web_hardware_json() -> String {
+    let state = st();
+    let Some(info) = state.sys.as_ref() else {
+        return format!("{{\"loading\":{},\"available\":false}}", state.sys_loading);
+    };
+    let checks = info.checks.iter().map(|check| format!(
+        "{{\"label\":{},\"state\":{},\"note\":{},\"uri\":{},\"warning\":{}}}",
+        json_string(&check.label), json_string(&check.state), json_string(&check.note),
+        json_string(&check.uri), check.warn
+    )).collect::<Vec<_>>().join(",");
+    let drives = info.drives.iter().map(|drive| format!(
+        "{{\"letter\":{},\"freeBytes\":{},\"totalBytes\":{},\"seekPenalty\":{},\"pagefile\":{},\"games\":{}}}",
+        json_string(&drive.letter.to_string()), drive.free, drive.total,
+        drive.seek.map(|value| value.to_string()).unwrap_or_else(|| "null".into()),
+        drive.pagefile,
+        format!("[{}]", drive.holds.iter().map(|game| json_string(game)).collect::<Vec<_>>().join(","))
+    )).collect::<Vec<_>>().join(",");
+    let gpus = info.gpus.iter().map(|gpu| json_string(gpu)).collect::<Vec<_>>().join(",");
+    let advice = info.advice.iter().map(|item| json_string(item)).collect::<Vec<_>>().join(",");
+    format!(
+        "{{\"loading\":false,\"available\":true,\"os\":{},\"cpu\":{},\"ram\":{},\"gpus\":[{}],\"display\":{},\"powerPlan\":{},\"checks\":[{}],\"drives\":[{}],\"pagefile\":{},\"commit\":{},\"advice\":[{}]}}",
+        json_string(&info.os), json_string(&info.cpu), json_string(&info.ram), gpus,
+        json_string(&info.display), json_string(&info.plan), checks, drives,
+        json_string(&info.pagefile), json_string(&info.commit), advice
+    )
+}
+
+fn web_pz_json() -> String {
+    let state = st();
+    let found = !state.pz_path.is_empty();
+    let file = state.pz_path.rsplit(['\\', '/']).next().unwrap_or(&state.pz_path);
+    let max_gb = boostopia::core::parse::pz_heap_max_gb(state.ram_total);
+    format!(
+        "{{\"checked\":{},\"found\":{},\"file\":{},\"current\":{},\"targetGb\":{},\"maxGb\":{},\"note\":{}}}",
+        state.pz_checked, found, json_string(if found { file } else { "" }),
+        json_string(&state.pz_cur), state.pz_gb, max_gb, json_string(&state.pz_note)
+    )
+}
+
+fn web_incident_json(findings: &[diag::Finding], path: &str, events: &[String]) -> String {
+    let rows = findings.iter().map(|finding| format!(
+        "{{\"title\":{},\"evidence\":{},\"interpretation\":{}}}",
+        json_string(&finding.title), json_string(&finding.evidence), json_string(&finding.hint)
+    )).collect::<Vec<_>>().join(",");
+    let related = events.iter().map(|event| json_string(event)).collect::<Vec<_>>().join(",");
+    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    format!(
+        "{{\"available\":true,\"file\":{},\"findings\":[{}],\"events\":[{}]}}",
+        json_string(file), rows, related
+    )
+}
+
+fn web_clean_json() -> String {
+    let state = st();
+    let categories = boostopia::core::cleanup::CATS.iter().map(|category| {
+        let preview = state.clean.iter().find(|row| row.0 == category.id);
+        format!(
+            "{{\"id\":{},\"name\":{},\"note\":{},\"adminRequired\":{},\"optIn\":{},\"selected\":{},\"bytes\":{},\"files\":{}}}",
+            json_string(category.id), json_string(category.name), json_string(category.note),
+            category.admin, category.opt_in, state.clean_sel.iter().any(|id| id == category.id),
+            preview.map(|row| row.1.to_string()).unwrap_or_else(|| "null".into()),
+            preview.map(|row| row.2.to_string()).unwrap_or_else(|| "null".into())
+        )
+    }).collect::<Vec<_>>().join(",");
+    format!(
+        "{{\"loading\":{},\"message\":{},\"count\":{},\"autoCleanEnabled\":{},\"categories\":[{}]}}",
+        state.clean_busy, json_string(&state.clean_msg), state.clean.len(), state.ac.enabled, categories
+    )
+}
+
+fn set_launch_at_login(enabled: bool) {
+    use boostopia::core::journal::RegVal;
+    let path = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    let exe = match std::env::current_exe() { Ok(p) => p.display().to_string(), Err(e) => { say(format!("Could not locate Boostopia executable: {}",e)); return; } };
+    let value = if enabled { RegVal::sz(&format!("\"{}\" --tray",exe)) } else { RegVal::Absent };
+    match reg_write(false,path,"Boostopia",&value) {
+        Ok(_) => { set("launch_at_login",if enabled {"1"} else {"0"}); webui::sync_startup(enabled); let message=if enabled {"Boostopia will start with Windows, minimized to the tray."} else {"Boostopia was removed from Windows startup."}; say(message); webui::sync_status(message); }
+        Err(e) => { webui::sync_startup(st().kv.bool_or("launch_at_login", false)); let message=format!("Windows startup setting was not changed (registry error {}).",e); say(&message); webui::sync_status(&message); },
+    }
+}
+
+/// Dispatch only explicitly supported actions from the trusted, bundled Redline UI.
+fn handle_web_action(action: &str) {
+    log(&format!("Redline native action received: {}", action));
+    if st().closing != 0 { return; }
+    match action {
+        "Boost Now" | "Boost Now preview" | "boost" => dispatch(Act::Boost),
+        "Mark lag" | "Mark Lag preview" | "mark-lag" => dispatch(Act::MarkLag),
+        "Scan game libraries" | "scan-games" => dispatch(Act::ScanGames),
+        "Add game executable" | "add-game" => { dispatch(Act::AddGame); webui::sync_games(); },
+        "Pick a running game" | "pick-running-game" => { dispatch(Act::PickRunning); webui::sync_games(); },
+        "Load startup inventory" | "load-startup" => dispatch(Act::StartupLoad),
+        "Open Windows startup settings" | "startup-settings" => dispatch(Act::StartupSettings),
+        "Load crash records" | "load-crashes" => dispatch(Act::EventsLoad),
+        "Open dumps folder" | "open-dumps" => dispatch(Act::OpenDumps),
+        "Refresh hardware inventory" | "refresh-hardware" => dispatch(Act::SysLoad),
+        "Disk cleanup scan" | "disk-cleanup-scan" => dispatch(Act::CleanScan),
+        "Standby list cleanup" | "standby-list-cleanup" => dispatch(Act::PurgeNow),
+        "Open incident folder" | "open-incident-folder" => dispatch(Act::BbIncidents),
+        "Project Zomboid heap assistant" | "pz-heap-assistant" => dispatch(Act::PzFind),
+        "close-browsers" => dispatch(Act::CloseBrowsers),
+        "restore" => dispatch(Act::Restore),
+        "get-games" => webui::sync_games_force(),
+        "get-startup" => webui::sync_startup(st().kv.bool_or("launch_at_login", false)),
+        _ if action.starts_with("launch-startup:") => set_launch_at_login(&action[15..] == "on"),
+        _ if action.starts_with("hotkey-set:") => { let p:Vec<&str>=action[11..].split(':').collect(); if p.len()==3 { if let (Ok(mods),Ok(vk))=(p[1].parse::<u32>(),p[2].parse::<u32>()) { let prefix=if p[0]=="mark" { "hotkey_mark" } else if p[0]=="open" { "hotkey_open" } else { "" }; if !prefix.is_empty() && (1..=255).contains(&vk) && mods & 0x0f != 0 { set(&format!("{}_mod",prefix),&mods.to_string()); set(&format!("{}_vk",prefix),&vk.to_string()); hotkey(); say(format!("{} shortcut updated.",if p[0]=="mark" {"Mark lag"} else {"Open Boostopia"})); } } } },
+        _ if action.starts_with("select:") => { if let Ok(id)=u64::from_str_radix(&action[7..],16) { dispatch(Act::SelGame(id)); webui::sync_games(); } },
+        _ if action.starts_with("game-cover:") => { if let Ok(id)=u64::from_str_radix(&action[11..],16) { dispatch(Act::Artwork(id)); webui::sync_games(); } },
+        _ if action.starts_with("game-folder:") => { if let Ok(id)=u64::from_str_radix(&action[12..],16) { if let Some(i)=gamegrid::find_by_id(&st().games,id) { dispatch(Act::OpenGameFolder(i)); } } },
+        _ if action.starts_with("launch:") => { if let Ok(id)=u64::from_str_radix(&action[7..],16) { dispatch(Act::LaunchGame(id)); } },
+        _ if action.starts_with("remove:") => { if let Ok(id)=u64::from_str_radix(&action[7..],16) { if let Some(i)=gamegrid::find_by_id(&st().games,id) { dispatch(Act::RemoveGame(i)); webui::sync_games(); } } },
+        _ if action.starts_with("game-flag:") => {
+            let mut p=action[10..].split(':');
+            if let (Some(id),Some(flag))=(p.next().and_then(|v|u64::from_str_radix(v,16).ok()),p.next().and_then(|v|v.parse::<u8>().ok())) {
+                if let Some(i)=gamegrid::find_by_id(&st().games,id) { dispatch(Act::GameFlag(i,flag)); webui::sync_games(); }
+            }
+        },
+        _ => log(&format!("Ignored unsupported Redline UI action: {}", action)),
+    }
+}
+
+
+/// Handles versioned requests from the bundled Web UI. All state changes flow through
+/// the same Act/worker paths used by the existing application; the browser never edits
+/// Windows state or local files directly.
+pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Result<String, String> {
+    use boostopia::core::web_protocol::Request;
+
+    fn param<'a>(request: &'a Request, name: &str) -> Result<&'a str, String> {
+        request.params.get(name).map(String::as_str)
+            .ok_or_else(|| format!("Missing required parameter: {name}"))
+    }
+    fn game_id(request: &Request) -> Result<u64, String> {
+        let raw = param(request, "id")?;
+        u64::from_str_radix(raw, 16).map_err(|_| "Invalid game ID.".into())
+    }
+    fn parse_bool(raw: &str, name: &str) -> Result<bool, String> {
+        match raw {
+            "true" => Ok(true),
+            "false" => Ok(false),
+            _ => Err(format!("Parameter {name} must be true or false.")),
+        }
+    }
+
+    log(&format!("Web UI request: id={}, command={}", request.id, request.command));
+    if st().closing != 0 {
+        return Err("Boostopia is shutting down.".into());
+    }
+
+    match request.command.as_str() {
+        "app.connect" | "app.get-snapshot" => {
+            webui::sync_games_force();
+            webui::sync_metrics(&web_metrics_json());
+            webui::sync_startup(st().kv.bool_or("launch_at_login", false));
+            webui::sync_options(&web_options_json());
+            webui::sync_native_event("journal", &web_journal_json());
+            webui::sync_native_event("tweaks", &web_tweaks_json());
+            webui::sync_native_event("startup", &web_startup_json());
+            webui::sync_native_event("events", &web_events_json());
+            webui::sync_native_event("hardware", &web_hardware_json());
+            webui::sync_native_event("clean", &web_clean_json());
+            post(Job::Refresh);
+            webui::sync_status("Connected to Boostopia's Windows services.");
+            Ok("Native connection established.".into())
+        }
+        "session.boost-now" => { handle_web_action("Boost Now"); Ok("Boost request sent.".into()) }
+        "session.restore" => { handle_web_action("restore"); Ok("Restore request sent.".into()) }
+        "session.mark-lag" => { handle_web_action("Mark lag"); Ok("Lag marker request sent.".into()) }
+        "session.close-browsers" => { handle_web_action("close-browsers"); Ok("Browser close request sent.".into()) }
+
+        "games.scan" => { handle_web_action("scan-games"); Ok("Game library scan started.".into()) }
+        "games.add-executable" => { handle_web_action("add-game"); Ok("Game executable picker opened.".into()) }
+        "games.pick-running" => { handle_web_action("pick-running-game"); Ok("Running-game picker opened.".into()) }
+        "games.select" => {
+            let id = game_id(&request)?;
+            if gamegrid::find_by_id(&st().games, id).is_none() { return Err("That game is no longer in the library.".into()); }
+            handle_web_action(&format!("select:{id:016x}"));
+            Ok("Game selected.".into())
+        }
+        "games.launch" => {
+            let id = game_id(&request)?;
+            if gamegrid::find_by_id(&st().games, id).is_none() { return Err("That game is no longer in the library.".into()); }
+            handle_web_action(&format!("launch:{id:016x}"));
+            Ok("Game launch requested.".into())
+        }
+        "games.remove" => {
+            let id = game_id(&request)?;
+            let index = gamegrid::find_by_id(&st().games, id).ok_or("That game is no longer in the library.")?;
+            remove_game(index, false)?;
+            Ok("Game removed from the local library.".into())
+        }
+        "games.set-cover" => {
+            let id = game_id(&request)?;
+            if gamegrid::find_by_id(&st().games, id).is_none() { return Err("That game is no longer in the library.".into()); }
+            handle_web_action(&format!("game-cover:{id:016x}"));
+            Ok("Local cover picker opened.".into())
+        }
+        "games.open-folder" => {
+            let id = game_id(&request)?;
+            handle_web_action(&format!("game-folder:{id:016x}"));
+            Ok("Game folder request sent.".into())
+        }
+        "games.set-flag" => {
+            let id = game_id(&request)?;
+            let flag_name = param(&request, "flag")?;
+            let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
+            let flag = match flag_name {
+                "auto" => 0,
+                "highPerf" => 1,
+                "aboveNormal" => 2,
+                "lowerBackground" => 3,
+                "dumps" => 4,
+                _ => return Err("Unsupported game preference.".into()),
+            };
+            let index = gamegrid::find_by_id(&st().games, id).ok_or("That game is no longer in the library.")?;
+            let current = {
+                let game = &st().games[index];
+                match flag {
+                    0 => game.auto,
+                    1 => game.high_perf,
+                    2 => game.above_normal,
+                    3 => game.lower_bg,
+                    _ => game.dumps,
+                }
+            };
+            if current != enabled {
+                dispatch(Act::GameFlag(index, flag));
+            }
+            webui::sync_games();
+            Ok("Game preference updated.".into())
+        }
+
+        "startup.load" => { handle_web_action("load-startup"); Ok("Startup inventory requested.".into()) }
+        "startup.open-settings" => { handle_web_action("startup-settings"); Ok("Windows Startup Settings requested.".into()) }
+        "startup.toggle" => {
+            let key = param(&request, "key")?;
+            let index = st().startup.iter().position(|item| item.key == key)
+                .ok_or("That startup item is no longer available.")?;
+            dispatch(Act::StartupToggle(index));
+            Ok("Startup item change requested.".into())
+        }
+        "startup.set-enabled" => {
+            let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
+            set_launch_at_login(enabled);
+            Ok("Windows startup preference request processed.".into())
+        }
+        "settings.set-option" => {
+            let key = param(&request, "key")?;
+            let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
+            let index = OPTS.iter().position(|option| option.0 == key)
+                .ok_or("Unsupported Boostopia option.")?;
+            if st().opts[index] != enabled {
+                dispatch(Act::Opt(index));
+            }
+            webui::sync_options(&web_options_json());
+            Ok("Preference saved in Boostopia.".into())
+        }
+        "settings.set-auto-boost" => {
+            let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
+            if st().auto != enabled { dispatch(Act::Auto); }
+            webui::sync_metrics(&web_metrics_json());
+            Ok("Global Auto-Boost preference saved.".into())
+        }
+        "settings.reset-options" => {
+            let mut changed = false;
+            for (index, option) in OPTS.iter().enumerate() {
+                if st().opts[index] != option.1 {
+                    st().opts[index] = option.1;
+                    st().kv.set(option.0, if option.1 { "1" } else { "0" });
+                    changed = true;
+                }
+            }
+            if changed { save_kv(); }
+            st().heur = None;
+            hotkey();
+            webui::sync_options(&web_options_json());
+            Ok("Boostopia preferences restored to their defaults.".into())
+        }
+        "settings.set-hotkey" => {
+            let kind = param(&request, "kind")?;
+            let mods = param(&request, "modifiers")?.parse::<u32>().map_err(|_| "Invalid shortcut modifiers.")?;
+            let key = param(&request, "virtualKey")?.parse::<u32>().map_err(|_| "Invalid shortcut key.")?;
+            if !matches!(kind, "mark" | "open") || !(1..=255).contains(&key) || mods & 0x0f == 0 || mods & !0x0f != 0 {
+                return Err("Invalid shortcut. Use at least one supported modifier and a valid key.".into());
+            }
+            handle_web_action(&format!("hotkey-set:{kind}:{mods}:{key}"));
+            Ok("Shortcut update requested.".into())
+        }
+
+        "diagnostics.load-crashes" => { handle_web_action("load-crashes"); Ok("Crash records requested.".into()) }
+        "diagnostics.open-dumps" => { handle_web_action("open-dumps"); Ok("Crash dump folder requested.".into()) }
+        "diagnostics.open-incidents" => { handle_web_action("open-incident-folder"); Ok("Incident folder requested.".into()) }
+        "diagnostics.open-latest-incident" => {
+            if st().incident.is_none() { return Err("No analysed incident report is available yet.".into()); }
+            dispatch(Act::BbReport);
+            Ok("Latest incident report opened.".into())
+        }
+        "diagnostics.export-report" => { dispatch(Act::Export); Ok("Diagnostic report requested.".into()) }
+        "hardware.refresh" => { handle_web_action("refresh-hardware"); Ok("Hardware inventory refresh requested.".into()) }
+        "hardware.open-check" => {
+            let index = param(&request, "index")?.parse::<usize>().map_err(|_| "Invalid hardware setting index.")?;
+            if st().sys.as_ref().and_then(|info| info.checks.get(index)).is_none() { return Err("That Windows setting is no longer available.".into()); }
+            dispatch(Act::OpenCheck(index));
+            Ok("Windows settings page requested.".into())
+        }
+        "journal.refresh" | "tweaks.refresh" => { post(Job::Refresh); Ok("Native state refresh requested.".into()) }
+        "tweaks.apply-recommended" => {
+            let cmds: Vec<Cmd> = exec::TWEAKS.iter().enumerate()
+                .filter(|(index, tweak)| {
+                    let status = st().tw.get(*index).copied().unwrap_or_default();
+                    tweak.rec && !status.owned && !status.already
+                })
+                .map(|(_, tweak)| Cmd::Tweak { id: tweak.id.into(), on: true })
+                .collect();
+            if cmds.is_empty() { return Ok("Recommended settings are already applied or managed.".into()); }
+            st().busy = st().busy.saturating_add(1);
+            post(Job::Cmds(cmds));
+            Ok("Recommended journaled changes submitted.".into())
+        }
+        "tweaks.apply" => {
+            let id = param(&request, "id")?;
+            let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
+            let index = exec::TWEAKS.iter().position(|tweak| tweak.id == id)
+                .ok_or("Unsupported native tweak.")?;
+            let current = st().tw.get(index).copied().unwrap_or_default();
+            if enabled {
+                if !current.owned && !current.already {
+                    dispatch(Act::Tw(index));
+                    Ok("Journaled tweak operation requested.".into())
+                } else {
+                    Ok(if current.owned { "Boostopia already owns this applied change." } else { "This setting is already enabled outside Boostopia; it was left untouched." }.into())
+                }
+            } else if current.owned {
+                dispatch(Act::Tw(index));
+                Ok("Journaled restoration requested.".into())
+            } else if current.already {
+                Err("This setting is already enabled but is not owned by Boostopia. It was left untouched to avoid overwriting an external change.".into())
+            } else {
+                Ok("This setting is already off.".into())
+            }
+        }
+        "journal.forget-conflicts" => {
+            if st().jv.conflicts == 0 { return Ok("There are no conflicts to forget.".into()); }
+            st().busy = st().busy.saturating_add(1);
+            post(Job::Cmds(vec![Cmd::ForgetConflicts]));
+            Ok("Conflict records update submitted.".into())
+        }
+        "journal.undo-all" => {
+            if st().jv.active == 0 { return Ok("Nothing needs to be undone.".into()); }
+            st().busy = st().busy.saturating_add(1);
+            post(Job::Cmds(vec![Cmd::UndoAll]));
+            Ok("Journal restoration submitted.".into())
+        }
+        "maintenance.scan" => { handle_web_action("disk-cleanup-scan"); Ok("Cleanup preview requested.".into()) }
+        "maintenance.set-category" => {
+            let id = param(&request, "id")?;
+            let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
+            let index = boostopia::core::cleanup::CATS.iter().position(|category| category.id == id)
+                .ok_or("Unsupported cleanup category.")?;
+            let selected = st().clean_sel.iter().any(|category| category == id);
+            if selected != enabled { dispatch(Act::CleanSel(index)); }
+            webui::sync_native_event("clean", &web_clean_json());
+            Ok("Cleanup category selection saved.".into())
+        }
+        "maintenance.run-cleanup" => {
+            let state = st();
+            if state.clean_sel.is_empty() { return Err("Select at least one cleanup category.".into()); }
+            if state.clean.is_empty() { return Err("Scan cleanup sizes before deleting files.".into()); }
+            let total: u64 = state.clean.iter()
+                .filter(|category| state.clean_sel.contains(&category.0))
+                .map(|category| category.1).sum();
+            if total == 0 { return Ok("The selected categories contain no eligible files.".into()); }
+            let categories = state.clean_sel.clone();
+            state.clean_busy = true;
+            state.busy = state.busy.saturating_add(1);
+            post(Job::Cmds(vec![Cmd::Clean { cats: categories }]));
+            Ok(format!("Cleanup submitted for {}.", boostopia::core::cleanup::fmt_bytes(total)))
+        }
+        "maintenance.set-auto-clean" => {
+            let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
+            if st().ac.enabled != enabled { dispatch(Act::AcToggle(0)); }
+            webui::sync_native_event("clean", &web_clean_json());
+            Ok("Auto-Clean preference saved.".into())
+        }
+        "maintenance.purge-standby" => { handle_web_action("standby-list-cleanup"); Ok("Standby cleanup requested.".into()) }
+        "tools.project-zomboid" => {
+            dispatch(Act::PzFind);
+            webui::sync_native_event("pz", &web_pz_json());
+            Ok("Project Zomboid configuration scan requested.".into())
+        }
+        "tools.set-pz-heap" => {
+            let gb = param(&request, "gb")?.parse::<u32>().map_err(|_| "Invalid heap size.")?;
+            if st().pz_path.is_empty() { return Err("Find the Project Zomboid configuration file first.".into()); }
+            let max_gb = boostopia::core::parse::pz_heap_max_gb(st().ram_total);
+            if gb < 1 || gb > max_gb { return Err(format!("Heap size must be between 1 and {} GB for the reported RAM capacity.", max_gb)); }
+            st().pz_gb = gb;
+            webui::sync_native_event("pz", &web_pz_json());
+            Ok("Heap target updated.".into())
+        }
+        "tools.apply-pz-heap" => {
+            if st().pz_path.is_empty() { return Err("Find the Project Zomboid configuration file first.".into()); }
+            dispatch(Act::PzApply);
+            webui::sync_native_event("pz", &web_pz_json());
+            Ok("Heap change submitted with backup and journal.".into())
+        }
+        "tools.restore-pz-heap" => {
+            if st().pz_path.is_empty() { return Err("Find the Project Zomboid configuration file first.".into()); }
+            dispatch(Act::PzRestore);
+            webui::sync_native_event("pz", &web_pz_json());
+            Ok("Heap restore submitted.".into())
+        }
+        _ => Err(format!("Unsupported Web UI command: {}", request.command)),
     }
 }
 
@@ -1238,13 +1864,14 @@ fn load_settings() {
     s.restore_holds = restore::decode_holds(s.kv.get("restore_holds").unwrap_or(""));
     s.auto = s.kv.bool_or("auto", true);
     for (i, o) in OPTS.iter().enumerate() { s.opts[i] = s.kv.bool_or(o.0, o.1); }
+    if s.kv.get("tray_default_v2").is_none() { s.opts[O_TRAYMIN] = true; s.kv.set("o_traymin", "1"); s.kv.set("tray_default_v2", "1"); save_kv(); }
     for (i, k) in ["theme", "sound", "size", "mascot"].iter().enumerate() { s.cfg[i] = s.kv.u32_or(k, s.cfg[i] as u32) as usize; }
     s.theme_mode = match s.kv.get("theme_mode") {
         Some(v) => v.parse::<usize>().unwrap_or(2).min(2),
         None if s.kv.get("theme").is_some() => if s.kv.u32_or("theme", 0) == 1 { 1 } else { 0 },
         None => 2,
     };
-    s.accent = s.kv.u32_or("accent", 4).min(5) as usize;
+    s.accent = s.kv.u32_or("accent", 6).min(6) as usize;
     s.custom_accent = s.kv.get("custom_accent").and_then(|v| boostopia::core::theme::parse_hex(v)).unwrap_or(0x00CC66CC);
     s.density = s.kv.u32_or("density", 0).min(1) as usize;
     s.reduced_motion = s.kv.bool_or("reduced_motion", false);
@@ -1266,6 +1893,7 @@ fn load_settings() {
             if !s.games.is_empty() { save_games(); }
         }
     }
+    s.sel_game = s.kv.get("selected_game").map(String::from).filter(|key| s.games.iter().any(|g| gamegrid::key(g) == *key));
 }
 
 struct InstGuard(isize);
@@ -1346,6 +1974,13 @@ fn main() {
         apply_caption();
         worker::spawn();
         post(Job::Init);
+        post(Job::ScanGames);
+        if let Err(e) = webui::initialize(hw, !tray_only) {
+            log(&format!("Redline WebView2 unavailable; keeping the window hidden to prevent the native UI flash: {}", e));
+            if !tray_only {
+                MessageBoxW(0, w(&format!("Boostopia's Redline interface could not start. The native window was kept hidden rather than showing the old UI.\n\n{}\n\nCheck the bundled web folder and Microsoft Edge WebView2 Runtime.", e)).as_ptr(), w("Boostopia UI startup failed").as_ptr(), 0x10);
+            }
+        }
         let mut n: NOTIFYICONDATAW = mem::zeroed();
         n.cbSize = mem::size_of::<NOTIFYICONDATAW>() as u32; n.hWnd = hw; n.uID = 1; n.uFlags = 7; n.uCallbackMessage = WM_TRAY; n.hIcon = small;
         for (i, c) in "Boostopia".encode_utf16().enumerate() { n.szTip[i] = c; }
@@ -1356,7 +1991,7 @@ fn main() {
         s.pz_gb = s.pz_gb.min(parse::pz_heap_max_gb(s.ram_total).max(2));
         SetTimer(hw, 1, 2000, None);
         if let Some(p) = args.iter().position(|a| a == "--page") { if let Some(n) = args.get(p + 1).and_then(|v| v.parse::<usize>().ok()) { s.welcome = n == P_WELCOME; if n < shell::NAV_ITEMS.len() { show_page(n); } } }
-        ShowWindow(hw, if tray_only { SW_HIDE } else { SW_SHOW });
+        if tray_only { ShowWindow(hw, SW_HIDE); }
         let mut msg: MSG = mem::zeroed();
         while GetMessageW(&mut msg, 0, 0, 0) > 0 { TranslateMessage(&msg); DispatchMessageW(&msg); }
     }

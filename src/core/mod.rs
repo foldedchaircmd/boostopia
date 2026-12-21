@@ -16,3 +16,4 @@ pub mod reasons;
 pub mod restore;
 pub mod gamegrid;
 pub mod steamart;
+pub mod web_protocol;

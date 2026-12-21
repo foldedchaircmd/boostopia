@@ -117,7 +117,7 @@ pub unsafe fn clean(dc: HDC, y0: i32) -> i32 {
         let mut bx = CX + 600;
         if c.admin { bx += badge(dc, bx, y + 26, "admin", AMBER); }
         if c.opt_in { badge(dc, bx, y + 26, "opt-in", MUTE); }
-        hit(CX, y, CW, 48, Act::CleanSel(i));
+        hit_slant(CX, y, CW, 48, 10, Act::CleanSel(i));
         y += 54;
     }
     if !s.clean_msg.is_empty() { y += para(dc, CX + 4, y, CW - 8, &s.clean_msg, OK, F_SMALL) + 6; }
@@ -139,7 +139,7 @@ pub unsafe fn tweaks(dc: HDC, y0: i32) -> i32 {
         for (i, t) in TWEAKS.iter().enumerate().filter(|(_, t)| t.section == sec) {
             let v = s.tw.get(i).copied().unwrap_or_default();
             card(dc, CX, y, CW, 48);
-            if hot(CX, y, CW, 48) { rrect(dc, CX, y, CW, 48, 10, Some(HAIR_T), Some(LINE)); }
+            if hot_slant(CX, y, CW, 48, 10) { rrect(dc, CX, y, CW, 48, 10, Some(HAIR_T), Some(LINE)); }
             toggle(dc, CX + 12, y + 13, v.owned);
             if t.rec { rrect(dc, CX + 56, y + 10, 8, 8, 4, Some(HAIR_D), None); }
             dt(dc, CX + 70, y + 3, 400, 22, t.name, PLUM, F_BOLD, 4);
@@ -150,7 +150,7 @@ pub unsafe fn tweaks(dc: HDC, y0: i32) -> i32 {
             if v.already && !v.owned { b("already set", OK); }
             if t.reboot { b("reboot", MUTE); }
             if tweak_admin(t) { b("admin", AMBER); }
-            hit(CX, y, CW, 48, Act::Tw(i));
+            hit_slant(CX, y, CW, 48, 10, Act::Tw(i));
             y += 54;
         }
     }
@@ -169,7 +169,7 @@ pub unsafe fn startup(dc: HDC, y0: i32) -> i32 {
     let user = crate::win::user_name();
     for (i, it) in s.startup.iter().enumerate() {
         card(dc, CX, y, CW, 48);
-        if hot(CX, y, CW, 48) { rrect(dc, CX, y, CW, 48, 10, Some(HAIR_T), Some(LINE)); }
+        if hot_slant(CX, y, CW, 48, 10) { rrect(dc, CX, y, CW, 48, 10, Some(HAIR_T), Some(LINE)); }
         toggle(dc, CX + 12, y + 13, it.enabled);
         dt(dc, CX + 62, y + 3, 330, 22, &it.name, PLUM, F_BOLD, 4);
         dt(dc, CX + 62, y + 25, 470, 18, &format!("{} · {}", it.place, redact(&it.cmd, &user)), MUTE, F_TINY, 4);
@@ -178,7 +178,7 @@ pub unsafe fn startup(dc: HDC, y0: i32) -> i32 {
         let mut bx = CX + 560;
         if it.admin { bx += badge(dc, bx, y + 26, "admin", AMBER); }
         if it.owned { badge(dc, bx, y + 26, "changed", HAIR_D); }
-        hit(CX, y, CW, 48, Act::StartupToggle(i));
+        hit_slant(CX, y, CW, 48, 10, Act::StartupToggle(i));
         y += 54;
     }
     y

@@ -1,19 +1,72 @@
-# Boostopia - next session (after V12.1.4.1 pipeline fixes)
+# Current Web UI integration handoff — 2026-12-21
 
-**State: V12.1.2-V12.1.4.1 are UNCOMPILED, UNTESTED, UNBUILT. The CI pipeline exists but has NEVER RUN.** Native Windows runtime: UNVERIFIED.
+## Branches and exact base
 
-## Do first: set up the private repo and run CI (`tools/CI_SETUP.md`), then bring back the first run's logs
-Pass criteria (nothing is claimed until seen in a real run): Linux `cargo test --lib --target x86_64-unknown-linux-gnu` (expect 123), gnullvm `cargo check`, `tools/build-windows.sh`, PE imports listed, package + `SHA256SUMS.txt` produced. Expect to fix first-run issues: toolchain asset name/version, clang sysroot for the triple, new Windows-only code compile errors.
-Already done in V12.1.4.1: `LLVM_MINGW_SHA256` pinned (verified), scripts run via `sh`, no token, PE32+ AMD64 gate + 14 packager tests. First CI step to watch: "Script checks" (needs git modes 100755: see `tools/CI_SETUP.md` step 2). Then: V12.1.5 provenance fix (see PULSE_AUDIT.md); native Windows acceptance + PDH 500 ms interval measurement; V12.2.
+- Active branch: `dev/webui-integrated-foundation`.
+- Active PR: #6, draft, base `stable-version`.
+- Supplied Web UI source package commit: `fb96edb25ae9d67c6f381ea560614c5d2f4a685b` (Redline Phantom v7.4 + stable provenance).
+- Stable recovery point: `stable-version` = `session2-provenance` at `734b0b574f6a27ca78919fb9cf50a53fd0e0e483`.
+- Previous native-only PR #5 is closed as superseded. Its branch remains preserved for reference; do not merge it wholesale.
+- `dev/evidence-foundation` remains a separate reference branch for selectively porting evidence features later.
+- Never build new feature pages in the old native owner-drawn UI. `web/index.html` is the canonical application interface; Win32/WebView2 hosts it and supplies Windows services.
 
-## Older checklist (superseded by CI)
-Expected: `cargo test --lib` = 123 passed. Likely first compile fixes: `win::volume_guid_of_path`/`volume_guid_of_letter`, `Pdh` (Mutex<CollectState>, collect() -> bool), `main.rs` call sites. Report any failure verbatim; do not claim success otherwise.
+## Current implementation
 
-## Native Windows acceptance (all UNVERIFIED)
-Packaged EXE launches with only portable-folder files; 2-minute game session; schema-2 CSV (first ~1-2 s of PDH columns empty by design; `vol` equals the game's drive and stays empty for a directory-mounted volume); `typeperf` comparison for DPC/interrupt/write latency; confirm PDH LogicalDisk instance is `X:`; junction/symlink/SUBST/UNC cases; simulate PDH failure if possible; schema-1 (16-column) CSVs still load; no `pulse:` contradiction log lines.
+- Added `src/core/web_protocol.rs`: versioned v1 request envelope, bounded/validated parameters, legacy message compatibility and parser tests.
+- Added request routing in `src/webui.rs`: versioned WebView messages route through an allowlist in `handle_web_request`; request IDs receive native success/error responses.
+- Added a JavaScript Promise API in `web/index.html`: `boostopiaNative.request(command, params)`, response correlation, timeouts and native event reception.
+- Migrated game actions, existing demo/action controls, startup preference, hotkey changes and page buttons to versioned native commands.
+- Persisted game-session preferences through native `OPTS`, with authoritative sync back to the page. They describe what should happen at the next boost session, not currently applied Windows state.
+- Global Auto-Boost is exposed on the Redline Overview and is read/written through native `St.auto` state. Per-game High Performance, Above Normal priority, lower-background priority, Auto-Boost and crash-dump options are all exposed in Game Library.
+- The old browser-local tweak-preview persistence was removed. Tweak preferences and reset-to-defaults now use native persisted options; the reset explicitly leaves Global Auto-Boost and per-game profile values alone.
+- Added native result serialization and events for Journal, tweak ownership/state, Startup inventory, Windows events, Hardware system info and cleanup previews.
+- Replaced placeholder Startup, Hardware, Journal and Crash Center content with native-backed views.
+- Connected Tweaks to saved game preferences and the actual native tweak catalogue; apply/undo requests use existing journaled operations.
+- Connected Maintenance to native Auto-Clean enablement, cleanup category selection/preview, explicit confirmation and the serialized cleanup worker.
+- Connected Black Box / Live Session page status to live native process/session telemetry.
+- Moved remove-game, undo-all, forget-conflicts and cleanup confirmations into Web UI prompts; worker/native validation remains authoritative.
+- Added `docs/WEB_UI_NATIVE_INTEGRATION.md` and updated `BOOSTOPIA_MASTER_PLAN.md` to make Web UI integration mandatory for all future feature work.
+- Added `tools/ci/check_web_ui.py` and a CI step to syntax-check inline JavaScript with Node. This is in addition to Rust unit tests and the Windows x64 build.
 
-## Open
-Measure real PDH intervals (`last_interval_ms`) before treating 500 ms as validated. HardwareFacts gaps. No PULSE consumer. V12.2 not started.
+## Current validation state
+
+- The last fully passing integrated application-source head was `aa5017302bbd67f933a75a7ffaf678ac05dda784` (CI run 50710717017: 206 Linux tests, Web UI syntax/route validation and Windows x64 release pipeline all passed).
+- Later changes added Global Auto-Boost UI wiring, default alignment and documentation. The latest source/docs head is `0bbf0342091213f42ab2713f63ac96fc1fd768f0`; its matching CI is pending. Do not use the earlier artifact as proof that this latest head builds.
+- Physical Windows runtime: **not yet tested**.
+- Do not claim the WebView startup/visibility issue is resolved until the exact current package is exercised on Windows.
+
+## Native Windows acceptance
+
+1. Launch the exact latest package in a separate folder with all bundled DLLs and `web/index.html` present.
+2. Confirm WebView UI appears without showing the old owner-drawn application surface first; inspect logs for navigation, JS-ready and controller-visibility status.
+3. Navigate every Web UI route and verify it remains interactive after resize, maximize/restore, minimize, tray hide/show and display-DPI changes.
+4. Verify Game Library scan/add/select/launch/remove/cover actions and per-game flags.
+5. Verify Global Auto-Boost on Overview, Boost Now, Restore, Mark Lag and live session status with a listed game.
+6. Verify game preferences persist across category changes and restart; confirm system changes occur only on a real boost session and restore through the Change Journal.
+7. Load Startup, Crash Center and Hardware pages; confirm actual Windows provider results or explicit unavailable states.
+8. Apply and undo one safe native tweak; confirm the Journal records it and external conflicts are not overwritten.
+9. Run a cleanup preview, select categories, confirm deletion in the Web UI, and inspect the native result. Do not select opt-in categories unless intentionally testing them.
+10. Confirm there are no preview-only buttons that claim a system action succeeded when the native service did not complete it.
+11. Verify Global Auto-Boost on Overview survives restart and reflects the native setting.
+12. Verify Game Library exposes and persists Auto-Boost, High Performance, Above Normal, lower-background priority and crash-dump flags for each game.
+13. Reset Tweaks page options and confirm it resets native global/session preferences while preserving Global Auto-Boost and per-game settings.
+
+## Next implementation slices
+
+1. Finish the bridge/JS test gate and fix all CI failures on the latest head.
+2. Inspect remaining legacy native message calls and move the last ones to the typed request API.
+3. Add a native-backed snapshot for the complete active session, Journal before/after details and Auto-Clean thresholds/history.
+4. Expose the full native Auto-Clean threshold/preset/exclusion/history model in the Redline Maintenance page.
+5. Port the evidence schema, fingerprint and conservative Event 41 / platform inventory changes selectively from `dev/evidence-foundation`.
+6. Display session/incident JSON evidence in Black Box and Crash Center.
+7. Implement V12.3 baseline importer/comparison, then F01 controlled experiments in the Web UI.
+8. Keep automatic optimization selection disabled until the evidence and experiment pipeline is validated.
+
+## Claude review request
+
+Ask Claude for a read-only review of the exact latest PR #6 head. Focus on protocol parsing/validation, bridge request-response lifecycle and UI-thread behavior, Windows action allowlisting, worker dispatch, idempotence, journal/rollback guarantees, JS state synchronization, loading/error/empty states and whether any controls still claim to work without a native implementation. Require file/line references and severity. Do not let the reviewer push or merge changes.
+
+---
 
 ---- Previous handoff ----
 # Boostopia — next session (after V12.1 Pulse Wiring)

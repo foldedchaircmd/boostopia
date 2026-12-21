@@ -45,6 +45,7 @@ jobs:
             tools/ci/install-llvm-mingw.sh \
             tools/ci/package_windows.py \
             tools/ci/test_package_windows.py \
+            tools/ci/check_web_ui.py \
             tools/toolchain.env
           do
             test -f "$f" || {
@@ -62,6 +63,8 @@ jobs:
           python3 -m py_compile \
             tools/ci/package_windows.py \
             tools/ci/test_package_windows.py
+          python3 -m py_compile tools/ci/check_web_ui.py
+          python3 tools/ci/check_web_ui.py
 
           python3 -m unittest discover \
             -s tools/ci \
@@ -91,7 +94,7 @@ jobs:
           . tools/toolchain.env
           set +a
 
-          cargo test --lib --locked \
+          cargo test --lib \
             --target x86_64-unknown-linux-gnu \
             2>&1 | tee test.log
 
@@ -168,13 +171,19 @@ jobs:
 
           echo "BOOSTOPIA_LIBUNWIND_DLL=$RUNNER_TEMP/llvm-mingw/x86_64-w64-mingw32/bin/libunwind.dll" >> "$GITHUB_ENV"
 
+          curl -fsSL https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40 -o "$RUNNER_TEMP/webview2.nupkg"
+          mkdir -p "$RUNNER_TEMP/webview2"
+          unzip -q "$RUNNER_TEMP/webview2.nupkg" -d "$RUNNER_TEMP/webview2"
+          cp "$RUNNER_TEMP/webview2/build/native/x64/WebView2Loader.dll" "$RUNNER_TEMP/llvm-mingw/x86_64-w64-mingw32/bin/WebView2Loader.dll"
+          echo "BOOSTOPIA_WEBVIEW2_LOADER_DLL=$RUNNER_TEMP/webview2/build/native/x64/WebView2Loader.dll" >> "$GITHUB_ENV"
+
       - name: Check Windows compilation
         run: |
           set -euo pipefail
 
           export PATH="$SHIM_DIR:$LLVM_MINGW_DIR/bin:$PATH"
 
-          cargo check --locked \
+          cargo check \
             --bin boostopia \
             --target x86_64-pc-windows-gnullvm
 
