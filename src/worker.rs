@@ -10,15 +10,50 @@ use boostopia::core::parse::{self, csv, csv_row};
 use std::cell::RefCell;
 use std::fs;
 use std::io::Write;
-use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 
 pub const WM_RES: u32 = 0x400 + 10;
 pub static HWND_UI: AtomicIsize = AtomicIsize::new(0);
 
+#[derive(Default)]
+struct RequestTracker {
+    submitted: AtomicUsize,
+    pending: AtomicUsize,
+    dispatching: AtomicBool,
+    started: AtomicBool,
+    finished: AtomicBool,
+    failed: AtomicBool,
+    messages: Mutex<Vec<String>>,
+}
+
+impl RequestTracker {
+    fn record(&self, message: &str, succeeded: bool) {
+        if !succeeded { self.failed.store(true, Ordering::SeqCst); }
+        let message = message.trim();
+        if message.is_empty() { return; }
+        let mut messages = self.messages.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if messages.iter().any(|existing| existing == message) || messages.len() >= 8 { return; }
+        messages.push(message.chars().take(600).collect());
+    }
+
+    fn summary(&self) -> String {
+        let messages = self.messages.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if messages.is_empty() {
+            if self.failed.load(Ordering::SeqCst) {
+                "One or more worker operations could not be completed.".into()
+            } else {
+                "All worker tasks for this request have finished.".into()
+            }
+        } else {
+            messages.join(" · ")
+        }
+    }
+}
+
 #[derive(Clone)]
-struct RequestContext { request_id: String, submitted: Arc<AtomicUsize> }
+struct RequestContext { request_id: String, tracker: Arc<RequestTracker> }
 struct WorkItem { job: Job, request: Option<RequestContext> }
 static TX: Mutex<Option<Sender<WorkItem>>> = Mutex::new(None);
 
@@ -38,85 +73,65 @@ impl Drop for RequestContextGuard {
     }
 }
 
-pub struct BoostReq { pub pid: u32, pub created: u64, pub path: String, pub above_normal: bool, pub high_perf: bool, pub lower_bg: bool, pub pause_search: bool, pub game_tree: Vec<u32> }
-pub struct IncidentReq { pub samples: Vec<Sample>, pub game: String, pub mark_unix: i64 }
+pub struct RequestDispatch { pub queued: bool, pub failure: Option<String> }
 
-pub enum Job {
-    Init,
-    Cmds(Vec<Cmd>),
-    Refresh,
-    BoostStart(BoostReq),
-    BoostStop,
-    AutoClean { plan: Plan, game_tree: Vec<u32>, fg: u32, excl: Vec<String>, manual: bool },
-    ScanGames,
-    CleanPreview,
-    StartupList,
-    Events { sessions: Vec<(i64, i64, String)> },
-    SysInfo { game_paths: Vec<String> },
-    Incident(IncidentReq),
-    SessionAppend { path: String, text: String },
-    SessionEnd { row: Vec<String> },
-    Export { status: String },
-    PresentMon { path: String, slot: usize },
-    /// Orderly shutdown: restore the temporary "boost" group. `elevate` = also run admin-only restores through the UAC helper.
-    Shutdown { elevate: bool },
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct JView { pub active: usize, pub conflicts: usize, pub rows: Vec<(String, String, bool)>, pub groups: Vec<String> }
-#[derive(Clone, Debug)]
-pub struct Cand {
-    pub name: String,
-    pub source: String,
-    pub paths: Vec<String>,
-    /// Installed folder used only to seed the user's explicit EXE picker when discovery
-    /// cannot safely identify an executable automatically.
-    pub install_dir: String,
-}
-#[derive(Clone, Debug)]
-pub struct Ev { pub t: i64, pub level: u8, pub title: String, pub detail: String, pub during: String, pub kind: &'static str }
-#[derive(Clone, Debug, Default)]
-pub struct Check { pub label: String, pub state: String, pub note: String, pub uri: String, pub warn: bool }
-#[derive(Clone, Debug, Default)]
-pub struct Drive { pub letter: char, pub free: u64, pub total: u64, pub seek: Option<bool>, pub holds: Vec<String>, pub pagefile: bool }
-#[derive(Clone, Debug, Default)]
-pub struct SysInfo { pub os: String, pub cpu: String, pub ram: String, pub gpus: Vec<String>, pub display: String, pub plan: String, pub checks: Vec<Check>, pub drives: Vec<Drive>, pub pagefile: String, pub commit: String, pub advice: Vec<String> }
-#[derive(Clone, Debug, Default)]
-pub struct AcRecord { pub when: String, pub trigger: String, pub result: String, pub gain_mb: Option<i64>, pub trigger_kind: Option<autoclean::Trigger>, pub succeeded: bool }
-
-pub enum Res {
-    Status(String),
-    Popup(String),
-    Journal(JView),
-    Tweaks(Vec<TwView>),
-    Task(u32),
-    Boost(Vec<String>),
-    AutoClean(AcRecord),
-    Games(Vec<Cand>),
-    Clean(Vec<(String, u64, u64)>),
-    CleanDone(String),
-    Startup(Vec<StartItem>),
-    Events(Vec<Ev>, String),
-    Sys(SysInfo),
-    Incident { findings: Vec<diag::Finding>, path: String, events: Vec<String> },
-    Exported(String),
-    Frames { slot: usize, res: Result<(diag::FrameStats, String), String> },
-    Elevated(bool),
-    /// `remaining` = boost-group journal entries still present (kept in the journal, NOT restored).
-    ShutdownDone { remaining: usize, elevate: bool },
-    RequestProgress { request_id: String, phase: String, message: String },
-    Correlated { request_id: String, result: Box<Res> },
-    CommandResult { message: String, succeeded: bool },
-    OperationResult { message: String, succeeded: bool },
-}
-
-pub fn with_request_context<T>(request_id: &str, action: impl FnOnce() -> T) -> (T, bool) {
-    let submitted = Arc::new(AtomicUsize::new(0));
-    let guard = RequestContextGuard::replace(Some(RequestContext { request_id: request_id.to_string(), submitted: submitted.clone() }));
+pub fn with_request_context<T>(request_id: &str, action: impl FnOnce() -> T) -> (T, RequestDispatch) {
+    let tracker = Arc::new(RequestTracker { dispatching: AtomicBool::new(true), ..Default::default() });
+    let context = RequestContext { request_id: request_id.to_string(), tracker: tracker.clone() };
+    let guard = RequestContextGuard::replace(Some(context.clone()));
     let result = action();
-    let queued = submitted.load(Ordering::SeqCst) > 0;
+    tracker.dispatching.store(false, Ordering::SeqCst);
+    let queued = tracker.submitted.load(Ordering::SeqCst) > 0;
+    if queued { maybe_finish_request(&context); }
+    let failure = if !queued && tracker.failed.load(Ordering::SeqCst) { Some(tracker.summary()) } else { None };
     drop(guard);
-    (result, queued)
+    (result, RequestDispatch { queued, failure })
+}
+
+fn maybe_finish_request(context: &RequestContext) {
+    let tracker = &context.tracker;
+    if tracker.dispatching.load(Ordering::SeqCst)
+        || tracker.pending.load(Ordering::SeqCst) != 0
+        || tracker.submitted.load(Ordering::SeqCst) == 0
+        || tracker.finished.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let failed = tracker.failed.load(Ordering::SeqCst);
+    send_raw(Res::RequestProgress {
+        request_id: context.request_id.clone(),
+        phase: if failed { "failed" } else { "completed" }.into(),
+        message: tracker.summary(),
+    });
+}
+
+fn record_request_result(context: &RequestContext, result: &Res) {
+    let outcome: Option<(String, bool)> = match result {
+        Res::CommandResult { message, succeeded } | Res::OperationResult { message, succeeded } => Some((message.clone(), *succeeded)),
+        Res::Status(message) | Res::Popup(message) | Res::CleanDone(message) => Some((message.clone(), true)),
+        Res::Boost(lines) if !lines.is_empty() => Some((lines.join(" · "), true)),
+        Res::AutoClean(record) => Some((record.result.clone(), record.succeeded)),
+        Res::Games(games) => Some((format!("Game scan finished: {} candidate(s) found.", games.len()), true)),
+        Res::Clean(items) => Some((format!("Cleanup scan finished: {} category row(s) returned.", items.len()), true)),
+        Res::Startup(items) => Some((format!("Startup inventory loaded: {} item(s).", items.len()), true)),
+        Res::Events(events, note) => Some((
+            if note.is_empty() { format!("Crash/event records loaded: {} item(s).", events.len()) }
+            else { format!("Crash/event query completed with unavailable sources: {}", note) },
+            note.is_empty(),
+        )),
+        Res::Sys(_) => Some(("Hardware inventory refresh completed.".into(), true)),
+        Res::Incident { findings, path, .. } => Some((format!("Lag analysis finished: {} finding(s). Report: {}", findings.len(), path), true)),
+        Res::Exported(path) => Some((format!("Report saved: {}", path), true)),
+        Res::Frames { res: Ok((_, name)), .. } => Some((format!("Frame-time import completed: {}.", name), true)),
+        Res::Frames { res: Err(error), .. } => Some((format!("Frame-time import failed: {}", error), false)),
+        Res::ShutdownDone { remaining, .. } => Some((format!("Shutdown restore finished; {} journal entr(ies) remain.", remaining), true)),
+        _ => None,
+    };
+    if let Some((message, succeeded)) = outcome { context.tracker.record(&message, succeeded); }
+}
+
+fn finish_request_item(context: &RequestContext) {
+    let previous = context.tracker.pending.fetch_sub(1, Ordering::SeqCst);
+    if previous <= 1 { maybe_finish_request(context); }
 }
 
 pub fn spawn() {
@@ -130,15 +145,23 @@ pub fn spawn() {
             let _context = RequestContextGuard::replace(request.clone());
             if closing && !matches!(job, Job::Shutdown { .. }) {
                 if let Some(context) = request {
-                    send_raw(Res::RequestProgress { request_id: context.request_id, phase: "failed".into(), message: "The operation was not started because Boostopia is shutting down.".into() });
+                    context.tracker.record("The operation was not started because Boostopia is shutting down.", false);
+                    finish_request_item(&context);
                 }
                 continue;
             }
             if matches!(job, Job::Shutdown { .. }) { closing = true; }
             if let Some(context) = request.as_ref() {
-                send_raw(Res::RequestProgress { request_id: context.request_id.clone(), phase: "running".into(), message: "The native worker has started this operation.".into() });
+                if !context.tracker.started.swap(true, Ordering::SeqCst) {
+                    send_raw(Res::RequestProgress {
+                        request_id: context.request_id.clone(),
+                        phase: "running".into(),
+                        message: "The native worker has started this operation.".into(),
+                    });
+                }
             }
             handle(&mut j, job);
+            if let Some(context) = request.as_ref() { finish_request_item(context); }
         }
     });
 }
@@ -146,16 +169,26 @@ pub fn spawn() {
 pub fn post(job: Job) {
     let request = REQUEST_CONTEXT.with(|slot| slot.borrow().clone());
     let sender = TX.lock().unwrap().as_ref().cloned();
-    let Some(sender) = sender else { return; };
+    let Some(sender) = sender else {
+        if let Some(context) = request { context.tracker.record("The native worker queue is unavailable; the operation was not queued.", false); }
+        return;
+    };
+    if let Some(context) = request.as_ref() { context.tracker.pending.fetch_add(1, Ordering::SeqCst); }
     if sender.send(WorkItem { job, request: request.clone() }).is_ok() {
-        if let Some(context) = request { context.submitted.fetch_add(1, Ordering::SeqCst); }
+        if let Some(context) = request { context.tracker.submitted.fetch_add(1, Ordering::SeqCst); }
+    } else if let Some(context) = request {
+        context.tracker.record("The native worker queue rejected the operation.", false);
+        finish_request_item(&context);
     }
 }
 
 fn send(r: Res) {
     let request = REQUEST_CONTEXT.with(|slot| slot.borrow().clone());
     match request {
-        Some(context) => send_raw(Res::Correlated { request_id: context.request_id, result: Box::new(r) }),
+        Some(context) => {
+            record_request_result(&context, &r);
+            send_raw(Res::Correlated { request_id: context.request_id, result: Box::new(r) });
+        }
         None => send_raw(r),
     }
 }

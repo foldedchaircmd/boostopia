@@ -879,29 +879,10 @@ fn show_page(i: usize) {
     redraw();
 }
 
-fn correlated_completion(result: &Res) -> Option<(&'static str, String)> {
-    match result {
-        Res::CommandResult { message, succeeded } | Res::OperationResult { message, succeeded } => Some((if *succeeded { "completed" } else { "failed" }, message.clone())),
-        Res::Status(message) | Res::Popup(message) | Res::CleanDone(message) => Some(("completed", message.clone())),
-        Res::Games(games) => Some(("completed", format!("Game scan finished: {} candidate(s) found.", games.len()))),
-        Res::Clean(items) => Some(("completed", format!("Cleanup scan finished: {} category row(s) returned.", items.len()))),
-        Res::Startup(items) => Some(("completed", format!("Startup inventory loaded: {} item(s).", items.len()))),
-        Res::Sys(_) => Some(("completed", "Hardware inventory refresh completed.".into())),
-        Res::Incident { findings, path, .. } => Some(("completed", format!("Lag analysis finished: {} finding(s). Report: {}", findings.len(), path))),
-        Res::Frames { res: Ok((_, name)), .. } => Some(("completed", format!("Frame-time import completed: {}.", name))),
-        Res::Frames { res: Err(error), .. } => Some(("failed", format!("Frame-time import failed: {}", error))),
-        Res::ShutdownDone { remaining, .. } => Some(("completed", format!("Shutdown restore finished; {} journal entr(ies) remain.", remaining))),
-        _ => None,
-    }
-}
-
 fn on_result(r: Res) {
     match r {
         Res::RequestProgress { request_id, phase, message } => webui::sync_result(&request_id, &phase, &message),
-        Res::Correlated { request_id, result } => {
-            if let Some((phase, message)) = correlated_completion(&result) { webui::sync_result(&request_id, phase, &message); }
-            on_result_inner(*result);
-        }
+        Res::Correlated { result, .. } => on_result_inner(*result),
         other => on_result_inner(other),
     }
 }
@@ -1578,15 +1559,19 @@ fn handle_web_action(action: &str, request_id: Option<&str>) {
         _ => {}
     }
     };
-    let worker_queued = if let Some(id) = request_id {
-        worker::with_request_context(id, dispatch_action).1
+    let worker_dispatch = if let Some(id) = request_id {
+        Some(worker::with_request_context(id, dispatch_action).1)
     } else {
         dispatch_action();
-        false
+        None
     };
-    if let Some(id) = request_id {
-        if !worker_queued {
-            webui::sync_result(id, "completed", "The native action handler finished. Check the accompanying status message for the operation outcome.");
+    if let (Some(id), Some(result)) = (request_id, worker_dispatch) {
+        if !result.queued {
+            if let Some(error) = result.failure {
+                webui::sync_result(id, "failed", &error);
+            } else {
+                webui::sync_result(id, "completed", "The native action handler finished. Check the accompanying status message for the operation outcome.");
+            }
         }
     }
 }
