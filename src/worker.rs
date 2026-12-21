@@ -200,6 +200,78 @@ fn send_raw(r: Res) {
     unsafe { if windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(hw, WM_RES, 0, p as isize) == 0 { drop(Box::from_raw(p)); } }
 }
 
+pub struct BoostReq { pub pid: u32, pub created: u64, pub path: String, pub above_normal: bool, pub high_perf: bool, pub lower_bg: bool, pub pause_search: bool, pub game_tree: Vec<u32> }
+pub struct IncidentReq { pub samples: Vec<Sample>, pub game: String, pub mark_unix: i64 }
+
+pub enum Job {
+    Init,
+    Cmds(Vec<Cmd>),
+    Refresh,
+    BoostStart(BoostReq),
+    BoostStop,
+    AutoClean { plan: Plan, game_tree: Vec<u32>, fg: u32, excl: Vec<String>, manual: bool },
+    ScanGames,
+    CleanPreview,
+    StartupList,
+    Events { sessions: Vec<(i64, i64, String)> },
+    SysInfo { game_paths: Vec<String> },
+    Incident(IncidentReq),
+    SessionAppend { path: String, text: String },
+    SessionEnd { row: Vec<String> },
+    Export { status: String },
+    PresentMon { path: String, slot: usize },
+    /// Orderly shutdown: restore the temporary "boost" group. `elevate` = also run admin-only restores through the UAC helper.
+    Shutdown { elevate: bool },
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct JView { pub active: usize, pub conflicts: usize, pub rows: Vec<(String, String, bool)>, pub groups: Vec<String> }
+#[derive(Clone, Debug)]
+pub struct Cand {
+    pub name: String,
+    pub source: String,
+    pub paths: Vec<String>,
+    /// Installed folder used only to seed the user's explicit EXE picker when discovery
+    /// cannot safely identify an executable automatically.
+    pub install_dir: String,
+}
+#[derive(Clone, Debug)]
+pub struct Ev { pub t: i64, pub level: u8, pub title: String, pub detail: String, pub during: String, pub kind: &'static str }
+#[derive(Clone, Debug, Default)]
+pub struct Check { pub label: String, pub state: String, pub note: String, pub uri: String, pub warn: bool }
+#[derive(Clone, Debug, Default)]
+pub struct Drive { pub letter: char, pub free: u64, pub total: u64, pub seek: Option<bool>, pub holds: Vec<String>, pub pagefile: bool }
+#[derive(Clone, Debug, Default)]
+pub struct SysInfo { pub os: String, pub cpu: String, pub ram: String, pub gpus: Vec<String>, pub display: String, pub plan: String, pub checks: Vec<Check>, pub drives: Vec<Drive>, pub pagefile: String, pub commit: String, pub advice: Vec<String> }
+#[derive(Clone, Debug, Default)]
+pub struct AcRecord { pub when: String, pub trigger: String, pub result: String, pub gain_mb: Option<i64>, pub trigger_kind: Option<autoclean::Trigger>, pub succeeded: bool }
+
+pub enum Res {
+    Status(String),
+    Popup(String),
+    Journal(JView),
+    Tweaks(Vec<TwView>),
+    Task(u32),
+    Boost(Vec<String>),
+    AutoClean(AcRecord),
+    Games(Vec<Cand>),
+    Clean(Vec<(String, u64, u64)>),
+    CleanDone(String),
+    Startup(Vec<StartItem>),
+    Events(Vec<Ev>, String),
+    Sys(SysInfo),
+    Incident { findings: Vec<diag::Finding>, path: String, events: Vec<String> },
+    Exported(String),
+    Frames { slot: usize, res: Result<(diag::FrameStats, String), String> },
+    Elevated(bool),
+    /// `remaining` = boost-group journal entries still present (kept in the journal, NOT restored).
+    ShutdownDone { remaining: usize, elevate: bool },
+    RequestProgress { request_id: String, phase: String, message: String },
+    Correlated { request_id: String, result: Box<Res> },
+    CommandResult { message: String, succeeded: bool },
+    OperationResult { message: String, succeeded: bool },
+}
+
 fn jview(j: &Journal) -> JView {
     let mut v = JView { active: j.entries.iter().filter(|e| e.state != State::Conflict).count(), conflicts: j.entries.iter().filter(|e| e.state == State::Conflict).count(), groups: j.groups(), ..Default::default() };
     for e in j.undo_order(None).iter().take(60) { v.rows.push((e.group.clone(), parse::redact(&e.op.describe(), &user_name()), e.state == State::Conflict)); }
