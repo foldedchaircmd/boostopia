@@ -30,8 +30,8 @@
 
 ## Current validation state
 
-- Latest code head: check the live branch ref and PR #6; changes are still being committed in bounded slices.
-- CI: pending for the latest Web UI/bridge changes. Do not use older successful runs as proof that the latest head builds.
+- The last fully passing integrated source head was `aa5017302bbd67f933a75a7ffaf678ac05dda784` (CI run 50710717017). Subsequent Web UI, native preference and documentation commits are newer; use the current branch SHA and its matching CI run before taking an artifact.
+- CI: pending for the newest integrated source head. Do not use older successful runs as proof that the latest head builds.
 - Physical Windows runtime: **not yet tested**.
 - Do not claim the WebView startup/visibility issue is resolved until the exact current package is exercised on Windows.
 
@@ -47,6 +47,9 @@
 8. Apply and undo one safe native tweak; confirm the Journal records it and external conflicts are not overwritten.
 9. Run a cleanup preview, select categories, confirm deletion in the Web UI, and inspect the native result. Do not select opt-in categories unless intentionally testing them.
 10. Confirm there are no preview-only buttons that claim a system action succeeded when the native service did not complete it.
+11. Verify Global Auto-Boost on Overview survives restart and reflects the native setting.
+12. Verify Game Library exposes and persists Auto-Boost, High Performance, Above Normal, lower-background priority and crash-dump flags for each game.
+13. Reset Tweaks page options and confirm it resets native global/session preferences while preserving Global Auto-Boost and per-game settings.
 
 ## Next implementation slices
 
@@ -56,8 +59,9 @@
 4. Expose the full native Auto-Clean threshold/preset/exclusion/history model in the Redline Maintenance page.
 5. Port the evidence schema, fingerprint and conservative Event 41 / platform inventory changes selectively from `dev/evidence-foundation`.
 6. Display session/incident JSON evidence in Black Box and Crash Center.
+6. Display session/incident JSON evidence in Black Box and Crash Center.
 7. Implement V12.3 baseline importer/comparison, then F01 controlled experiments in the Web UI.
-7. Keep automatic optimization selection disabled until the evidence and experiment pipeline is validated.
+8. Keep automatic optimization selection disabled until the evidence and experiment pipeline is validated.
 
 ## Claude review request
 
