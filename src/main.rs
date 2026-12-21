@@ -1677,17 +1677,15 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
         }
         "journal.refresh" | "tweaks.refresh" => { post(Job::Refresh); Ok("Native state refresh requested.".into()) }
         "tweaks.applyRecommended" => {
-            let cmds: Vec<Cmd> = exec::TWEAKS.iter()
-                .filter(|tweak| tweak.rec)
-                .enumerate()
-                .filter(|(index, _)| {
+            let cmds: Vec<Cmd> = exec::TWEAKS.iter().enumerate()
+                .filter(|(index, tweak)| {
                     let status = st().tw.get(*index).copied().unwrap_or_default();
-                    !status.owned && !status.already
+                    tweak.rec && !status.owned && !status.already
                 })
                 .map(|(_, tweak)| Cmd::Tweak { id: tweak.id.into(), on: true })
                 .collect();
             if cmds.is_empty() { return Ok("Recommended settings are already applied or managed.".into()); }
-            st().busy = st().busy.saturating_add(cmds.len() as u32);
+            st().busy = st().busy.saturating_add(1);
             post(Job::Cmds(cmds));
             Ok("Recommended journaled changes submitted.".into())
         }
