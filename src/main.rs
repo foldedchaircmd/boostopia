@@ -1360,6 +1360,104 @@ fn web_options_json() -> String {
     format!("{{{}}}", fields)
 }
 
+
+fn web_journal_json() -> String {
+    let view = &st().jv;
+    let rows = view.rows.iter().map(|(group, description, conflict)| {
+        format!(
+            "{{\"group\":{},\"description\":{},\"conflict\":{}}}",
+            json_string(group), json_string(description), conflict
+        )
+    }).collect::<Vec<_>>().join(",");
+    let groups = view.groups.iter().map(|group| json_string(group)).collect::<Vec<_>>().join(",");
+    format!(
+        "{{\"active\":{},\"conflicts\":{},\"groups\":[{}],\"rows\":[{}]}}",
+        view.active, view.conflicts, groups, rows
+    )
+}
+
+fn web_tweaks_json() -> String {
+    let state = &st().tw;
+    let rows = exec::TWEAKS.iter().enumerate().map(|(index, tweak)| {
+        let status = state.get(index).copied().unwrap_or_default();
+        format!(
+            "{{\"id\":{},\"section\":{},\"name\":{},\"description\":{},\"recommended\":{},\"rebootRequired\":{},\"adminRequired\":{},\"owned\":{},\"already\":{},\"conflicts\":{}}}",
+            json_string(tweak.id), json_string(tweak.section), json_string(tweak.name),
+            json_string(tweak.desc), tweak.rec, tweak.reboot, exec::tweak_admin(tweak),
+            status.owned, status.already, status.conflicts
+        )
+    }).collect::<Vec<_>>().join(",");
+    format!("{{\"count\":{},\"items\":[{}]}}", exec::TWEAKS.len(), rows)
+}
+
+fn web_startup_json() -> String {
+    let state = st();
+    let rows = state.startup.iter().map(|item| {
+        format!(
+            "{{\"key\":{},\"name\":{},\"place\":{},\"enabled\":{},\"owned\":{},\"adminRequired\":{},\"executable\":{}}}",
+            json_string(&item.key), json_string(&item.name), json_string(&item.place),
+            item.enabled, item.owned, item.admin, json_string(&item.exe)
+        )
+    }).collect::<Vec<_>>().join(",");
+    format!(
+        "{{\"loaded\":{},\"count\":{},\"items\":[{}]}}",
+        state.startup_loaded, state.startup.len(), rows
+    )
+}
+
+fn web_events_json() -> String {
+    let state = st();
+    let rows = state.events.iter().map(|event| {
+        format!(
+            "{{\"timestamp\":{},\"level\":{},\"title\":{},\"detail\":{},\"during\":{},\"kind\":{}}}",
+            event.t, event.level, json_string(&event.title), json_string(&event.detail),
+            json_string(&event.during), json_string(event.kind)
+        )
+    }).collect::<Vec<_>>().join(",");
+    format!(
+        "{{\"loaded\":{},\"note\":{},\"count\":{},\"items\":[{}]}}",
+        state.events_loaded, json_string(&state.events_note), state.events.len(), rows
+    )
+}
+
+fn web_hardware_json() -> String {
+    let state = st();
+    let Some(info) = state.sys.as_ref() else {
+        return format!("{{\"loading\":{},\"available\":false}}", state.sys_loading);
+    };
+    let checks = info.checks.iter().map(|check| format!(
+        "{{\"label\":{},\"state\":{},\"note\":{},\"uri\":{},\"warning\":{}}}",
+        json_string(&check.label), json_string(&check.state), json_string(&check.note),
+        json_string(&check.uri), check.warn
+    )).collect::<Vec<_>>().join(",");
+    let drives = info.drives.iter().map(|drive| format!(
+        "{{\"letter\":{},\"freeBytes\":{},\"totalBytes\":{},\"seekPenalty\":{},\"pagefile\":{},\"games\":{}}}",
+        json_string(&drive.letter.to_string()), drive.free, drive.total,
+        drive.seek.map(|value| value.to_string()).unwrap_or_else(|| "null".into()),
+        drive.pagefile,
+        format!("[{}]", drive.holds.iter().map(|game| json_string(game)).collect::<Vec<_>>().join(","))
+    )).collect::<Vec<_>>().join(",");
+    let gpus = info.gpus.iter().map(|gpu| json_string(gpu)).collect::<Vec<_>>().join(",");
+    let advice = info.advice.iter().map(|item| json_string(item)).collect::<Vec<_>>().join(",");
+    format!(
+        "{{\"loading\":false,\"available\":true,\"os\":{},\"cpu\":{},\"ram\":{},\"gpus\":[{}],\"display\":{},\"powerPlan\":{},\"checks\":[{}],\"drives\":[{}],\"pagefile\":{},\"commit\":{},\"advice\":[{}]}}",
+        json_string(&info.os), json_string(&info.cpu), json_string(&info.ram), gpus,
+        json_string(&info.display), json_string(&info.plan), checks, drives,
+        json_string(&info.pagefile), json_string(&info.commit), advice
+    )
+}
+
+fn web_clean_json() -> String {
+    let state = st();
+    let rows = state.clean.iter().map(|(id, bytes, files)| format!(
+        "{{\"id\":{},\"bytes\":{},\"files\":{}}}", json_string(id), bytes, files
+    )).collect::<Vec<_>>().join(",");
+    format!(
+        "{{\"loading\":{},\"message\":{},\"count\":{},\"items\":[{}]}}",
+        state.clean_busy, json_string(&state.clean_msg), state.clean.len(), rows
+    )
+}
+
 fn set_launch_at_login(enabled: bool) {
     use boostopia::core::journal::RegVal;
     let path = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
