@@ -1061,7 +1061,7 @@ function appearance(){
 const templates={overview,profiles,tweaks,benchmarks,maintenance,startup,hardware,journal,crashes,settings,appearance};
 const sessionFlavors={};
 function applyPageFlavor(key){let node=qsel(`[data-page-flavor="${key}"]`);if(node){if(!sessionFlavors[key])sessionFlavors[key]=selectDialogue('ui',activeTheme,true);node.textContent=sessionFlavors[key].main||''}const screenFlavor=qsel(`[data-settings-flavor="${settingsSub}"]`);if(screenFlavor){if(!sessionFlavors['settings-'+settingsSub])sessionFlavors['settings-'+settingsSub]=selectDialogue('ui',activeTheme,true);screenFlavor.textContent=sessionFlavors['settings-'+settingsSub].main||''}const h=qsel('[data-appearance-heading]');if(h&&key==='appearance'){if(!sessionFlavors.appearanceHeading)sessionFlavors.appearanceHeading=selectDialogue('ui',activeTheme,true);h.textContent=sessionFlavors.appearanceHeading.main||'Make the year feel different.'}const empty=pageContent.querySelector('.empty-state');if(empty&&!empty.querySelector('.empty-flavor')){const flavor=selectDialogue('state',activeTheme,true);const line=document.createElement('div');line.className='empty-flavor';line.textContent=flavor.main||'';empty.appendChild(line)}}
-function renderPage(key,recordHistory=true){const pageChanged=currentPage!==key;const origin=lastInteractionTarget||document.activeElement;if(pageChanged){if(recordHistory)pageHistory.push(currentPage);playPhantomTransition(origin,'page')}lastInteractionTarget=null;currentPage=key;if(key==='settings')settingsSub='interface';let html=templates[key]||overview;pageContent.innerHTML=html();const renderedPage=pageContent.querySelector('.page');if(renderedPage)renderedPage.classList.add('phantom-page');qselAll('.nav-tab').forEach(b=>b.classList.toggle('active',b.dataset.page===key));qselAll('.drawer-link').forEach(b=>b.classList.toggle('active',b.dataset.page===key));dockStatus.textContent=key==='overview'?'READY / IDLE':pageMeta[key][1].toUpperCase()+' / PREVIEW';dockAction.textContent=({overview:'QUICK ACCESS',profiles:'VIEW GAME',tweaks:'REVIEW CHANGE',benchmarks:'IMPORT CAPTURE B',settings:'APPLY SETTINGS',appearance:'PREVIEW THEME',maintenance:'QUICK ACCESS',startup:'LOAD INVENTORY',hardware:'QUICK ACCESS',journal:'QUICK ACCESS',crashes:'QUICK ACCESS'})[key]||'QUICK ACCESS';main.scrollTop=0;customDraft=customValuesFromPrefs();customDirty=false;wirePage();applyMascot();applyMotion();applyVisualSettings(prefs);applyPageFlavor(key);updateDockHints();let h=pageContent.querySelector('.page-title');if(h)h.focus({preventScroll:true});sfx(pageChanged?'slash':'select');}
+function renderPage(key,recordHistory=true){const pageChanged=currentPage!==key;const origin=lastInteractionTarget||document.activeElement;if(pageChanged){if(recordHistory)pageHistory.push(currentPage);playPhantomTransition(origin,'page')}lastInteractionTarget=null;currentPage=key;if(key==='settings')settingsSub='interface';let html=templates[key]||overview;pageContent.innerHTML=html();const renderedPage=pageContent.querySelector('.page');if(renderedPage)renderedPage.classList.add('phantom-page');qselAll('.nav-tab').forEach(b=>b.classList.toggle('active',b.dataset.page===key));qselAll('.drawer-link').forEach(b=>b.classList.toggle('active',b.dataset.page===key));dockStatus.textContent=key==='overview'?'READY / IDLE':pageMeta[key][1].toUpperCase()+' / PREVIEW';dockAction.textContent=({overview:'QUICK ACCESS',profiles:'VIEW GAME',tweaks:'REVIEW CHANGE',benchmarks:'IMPORT CAPTURE B',settings:'APPLY SETTINGS',appearance:'PREVIEW THEME',maintenance:'QUICK ACCESS',startup:'LOAD INVENTORY',hardware:'QUICK ACCESS',journal:'QUICK ACCESS',crashes:'QUICK ACCESS'})[key]||'QUICK ACCESS';main.scrollTop=0;customDraft=customValuesFromPrefs();customDirty=false;wirePage();applyMascot();applyMotion();applyVisualSettings(prefs);applyPageFlavor(key);updateDockHints();applyLatestNativeState();let h=pageContent.querySelector('.page-title');if(h)h.focus({preventScroll:true});sfx(pageChanged?'slash':'select');}
 function wireGameActions(root){
   root.querySelectorAll('[data-game-action]').forEach(b=>b.addEventListener('click',()=>{
    const id=b.dataset.gameId,action=b.dataset.gameAction;let command='';
@@ -1341,6 +1341,44 @@ function init(){applySeasonalTheme();applyVisualSettings(prefs);renderPage('over
 document.addEventListener('keydown',e=>{if(e.isTrusted)audioUnlocked=true;if(!e.repeat&&!['INPUT','TEXTAREA','SELECT'].includes(e.target?.tagName)&&['Enter',' '].includes(e.key)&&!qsel('#launchTransition').classList.contains('launch-finished'))skipLaunch()},true);document.addEventListener('click',personaClickFeedback,true);document.addEventListener('visibilitychange',()=>{if(document.hidden){stopSeasonalAnimation()}else syncSeasonalCanvas()});window.addEventListener('resize',resizeSeasonalCanvas,{passive:true});pollPad()}
 window.boostopiaNative=window.boostopiaNative||{invoke:function(action){if(window.chrome&&window.chrome.webview)window.chrome.webview.postMessage(String(action))}};
 window.boostopiaNative.receiveStartup=function(enabled){prefs.launchAtLogin=!!enabled;savePrefs();const control=document.querySelector('[data-startup-toggle]');if(control)control.setAttribute('aria-checked',String(!!enabled))};
+
+let latestNativeState=null;
+function updateNativeFreshness(){
+ const node=document.querySelector('.source-state');
+ if(!latestNativeState){
+  document.documentElement.dataset.nativeState='connecting';
+  if(node)node.textContent='Local monitoring · connecting · no upload';
+  return;
+ }
+ const observed=Number(latestNativeState.observedAtUnixMs);
+ const age=Date.now()-observed;
+ const stale=!Number.isFinite(age)||age>15000||age< -60000;
+ document.documentElement.dataset.nativeState=stale?'stale':'live';
+ if(node)node.textContent=stale
+  ?'Local monitoring · stale ('+Math.max(0,Math.floor(age/1000))+'s) · no upload'
+  :'Local monitoring · live · no upload';
+}
+function applyLatestNativeState(){
+ if(!latestNativeState||!latestNativeState.state)return;
+ const state=latestNativeState.state;
+ if(state.metrics&&typeof window.boostopiaNative.receiveMetrics==='function'){
+  window.boostopiaNative.receiveMetrics(state.metrics);
+ }
+ if(state.startup&&state.startup.known&&prefs.launchAtLogin!==!!state.startup.enabled){
+  window.boostopiaNative.receiveStartup(!!state.startup.enabled);
+ }
+ updateNativeFreshness();
+}
+window.boostopiaNative.receiveState=function(snapshot){
+ if(!snapshot||snapshot.schemaVersion!==1||!snapshot.state)return;
+ const sequence=Number(snapshot.sequence);
+ const observed=Number(snapshot.observedAtUnixMs);
+ if(!Number.isSafeInteger(sequence)||sequence<1||!Number.isFinite(observed))return;
+ if(latestNativeState&&sequence<=Number(latestNativeState.sequence))return;
+ latestNativeState=snapshot;
+ applyLatestNativeState();
+};
+window.setInterval(updateNativeFreshness,5000);
 window.boostopiaNative.receiveAck=function(result){if(!result||typeof result!=='object')return;if(result.action==='get-games'||result.action==='get-startup')return;if(typeof toastMsg==='function'){const accepted=result.accepted===true;toastMsg((accepted?'Native command accepted. ':'Native command rejected. ')+String(result.message||''));}};window.boostopiaNative.receiveStatus=function(message){if(typeof toastMsg==='function')toastMsg(String(message||'Boostopia updated.'))};
 window.boostopiaNative.receiveMetrics=function(data){
  if(!data||typeof data!=='object')return;

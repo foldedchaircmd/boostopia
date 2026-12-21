@@ -411,7 +411,7 @@ fn on_tick() {
     let want: u32 = if s.boosted { 1000 } else if visible { 2000 } else { 5000 };
     unsafe { SetTimer(s.hwnd, 1, want, None); }
     if visible { redraw(); }
-    webui::sync_metrics(&web_metrics_json());
+    webui::sync_state();
 }
 fn heuristic() {
     let s = st();
@@ -1290,6 +1290,39 @@ fn web_metrics_json() -> String {
         json_string(game.map(|g| g.0.as_str()).unwrap_or("")),
         game.map(|g| g.1.to_string()).unwrap_or_else(|| "null".into()),
         if s.boosted { "true" } else { "false" }
+    )
+}
+
+/// Compact canonical application snapshot for the Redline Web UI.
+/// The detailed Game Library remains on its existing channel so cover images are not
+/// retransmitted on every telemetry tick.
+fn web_state_json() -> String {
+    let metrics = web_metrics_json();
+    let s = st();
+    let selected_game_id = s.sel_game.as_deref().and_then(|key| {
+        s.games.iter().find(|game| gamegrid::key(game).as_str() == key)
+            .map(|game| format!("{:016x}", gamegrid::id_of(game)))
+    });
+    let selected_game_id = selected_game_id.as_deref().map(json_string).unwrap_or_else(|| "null".into());
+    let detected = s.detected_game.as_ref();
+    let session_active = s.boosted;
+    format!(
+        "{{\"status\":{},\"metrics\":{},\"library\":{{\"count\":{},\"selectedGameId\":{}}},\"gameDetection\":{{\"detected\":{},\"name\":{},\"pid\":{}}},\"session\":{{\"active\":{},\"state\":{},\"gameName\":{},\"pid\":{}}},\"startup\":{{\"known\":true,\"enabled\":{}}},\"application\":{{\"version\":{},\"elevated\":{},\"closing\":{}}}}}",
+        json_string(&s.msg),
+        metrics,
+        s.games.len(),
+        selected_game_id,
+        if detected.is_some() { "true" } else { "false" },
+        json_string(detected.map(|game| game.0.as_str()).unwrap_or("")),
+        detected.map(|game| game.1.to_string()).unwrap_or_else(|| "null".into()),
+        if session_active { "true" } else { "false" },
+        json_string(if session_active { "boosted" } else if detected.is_some() { "detected" } else { "idle" }),
+        json_string(if session_active { &s.gname } else { "" }),
+        if session_active { s.gpid.to_string() } else { "null".into() },
+        if s.kv.bool_or("launch_at_login", false) { "true" } else { "false" },
+        json_string(env!("CARGO_PKG_VERSION")),
+        if s.elevated { "true" } else { "false" },
+        if s.closing != 0 { "true" } else { "false" }
     )
 }
 

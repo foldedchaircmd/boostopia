@@ -38,19 +38,21 @@ The uploaded package's `BUILD_INFO.txt` identifies the above source commit. The 
 
 ### Native to browser
 
-- `webui::sync_metrics` calls `window.boostopiaNative.receiveMetrics(snapshot)`.
-- `webui::sync_games` calls `receiveGames(snapshot)`.
-- `sync_status` and `sync_startup` provide status/startup updates.
-- `on_tick` computes system memory/CPU/commit/process/thread metrics and registered-game detection; it sends a metrics snapshot on the adaptive UI tick.
-- Game detection intentionally distinguishes "registered game detected" from "Auto-boost is enabled"; do not collapse these into one state.
-- The Web UI currently accepts live metric fields and updates DOM nodes with `data-live-value`, `data-live-sub`, `data-live-percent` and `data-live-bar`.
+- `webui::sync_state` sends `window.boostopiaNative.receiveState(snapshot)` with `schemaVersion: 1`, a monotonically increasing delivery sequence and `observedAtUnixMs`.
+- The canonical snapshot contains status, telemetry, a compact Game Library summary (count/selected game ID), distinct detected-game and active-session state, startup preference state and application version/privilege/shutdown state.
+- Detailed Game Library data and cover images remain on `receiveGames(snapshot)`; they are replayed after UI initialization and are not retransmitted in every telemetry tick.
+- `sync_status` and `sync_startup` remain compatibility/event paths while the UI migrates to canonical state.
+- `on_tick` sends a new canonical snapshot on the existing adaptive UI cadence (1 s boosted, 2 s visible, 5 s hidden).
+- Redline retains the latest accepted sequence, ignores older/out-of-order snapshots, reapplies the latest state after SPA page rendering, and shows live/stale/connecting bridge freshness in the existing footer source line.
+- Game detection intentionally distinguishes "registered game detected" from "Auto-boost is enabled"; the snapshot carries detected-game and active-session as separate fields.
+- Missing telemetry values remain `null` in the snapshot and are rendered as unavailable by the existing metric receiver.
 
 ## Known integration debt to address before adding more features
 
 1. **No command acknowledgement contract.** A browser toast currently means only "message posted", not "native action accepted", "worker started", or "operation succeeded". Introduce explicit request IDs and accepted/running/succeeded/failed outcomes. Long-running actions must report final worker results.
 2. **Stringly typed commands.** Replace ad-hoc labels as the long-term contract with a versioned command envelope and typed payloads. During migration, retain a compatibility adapter for existing actions and do not break current game-library commands.
-3. **No canonical state snapshot.** Add a versioned native-to-WebView snapshot that contains application status, live system metrics, detected/running game, selected game, library state, active session/boost state, and per-feature capability/availability. Keep domain-specific snapshots where useful, but define one source of truth and explicit timestamps.
-4. **No stale-data indicator.** Each telemetry snapshot needs an observation timestamp/sequence; UI should visibly distinguish live, stale, unavailable and unsupported data.
+3. **Canonical snapshot introduced (schema v1).** Status, telemetry, library summary, detected game, active session, startup preference and application metadata now share one sequenced/timestamped snapshot. Per-feature capability/availability records and fine-grained per-metric observation provenance remain future work.
+4. **Bridge freshness introduced.** The footer distinguishes connecting/live/stale using the native snapshot timestamp. Per-metric source age and unsupported-vs-unavailable reason codes remain future work.
 5. **Page re-entry can lose current state.** Retain the latest native snapshot and replay it after page initialization/navigation and when the relevant page is rendered, not only when a new timer tick happens.
 6. **Preview labels and local-only toggles.** Audit every `data-demo`, `data-tweak`, `data-pref`, `data-switch` and `data-game-action`. Separate cosmetic preferences from Windows settings. Do not silently turn preview state into OS mutations.
 7. **Error reporting is incomplete.** Log bridge receive, validation, dispatch, worker completion and UI delivery with correlation IDs. Never silently ignore unsupported or malformed actions.

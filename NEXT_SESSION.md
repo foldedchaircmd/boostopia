@@ -19,7 +19,8 @@ The CI pipeline has passed on the referenced session branch. Gate 0 is **not clo
 - [x] Verify the package SHA256SUMS manifest; all packaged-file hashes passed.
 - [ ] Smoke-test packaged application on native Windows: launch, bridge acknowledgement/rejection, Game Library actions, status results, telemetry and game detection. **Still unverified.**
 - [ ] Add final worker-result correlation IDs; accepted acknowledgement must remain distinct from succeeded/failed completion.
-- [ ] Define a canonical timestamped application-state snapshot and replay it after UI initialization/navigation.
+- [ ] Extend state provenance with per-metric observation times and per-feature capability/availability reason codes.
+- [x] Define schema-v1 timestamped/sequence-numbered canonical state snapshots and replay after Web UI initialization; retain latest state across SPA navigation and reapply after page rendering.
 - [ ] Audit all preview/demo/local-only UI controls; do not represent browser-only state as an applied Windows setting.
 
 ## Verified Windows build artifact

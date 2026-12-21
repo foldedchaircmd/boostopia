@@ -1,11 +1,12 @@
 //! Hosts the supplied Redline HTML/CSS/JS inside Boostopia's existing Win32 window.
-use std::{cell::RefCell, ffi::c_void, sync::atomic::{AtomicBool, AtomicIsize, Ordering}};
+use std::{cell::RefCell, ffi::c_void, sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering}, time::{SystemTime, UNIX_EPOCH}};
 use windows_webview::{HostResourceAccessKind, WebViewHost};
 
 static NAVIGATION_READY: AtomicBool = AtomicBool::new(false);
 static UI_READY: AtomicBool = AtomicBool::new(false);
 static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
 static SHOW_WHEN_READY: AtomicBool = AtomicBool::new(false);
+static STATE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
     static HOST: RefCell<Option<WebViewHost>> = const { RefCell::new(None) };
@@ -58,6 +59,7 @@ fn reveal_if_ready() {
 pub fn initialize(hwnd: isize, show_when_ready: bool) -> Result<(), String> {
     NAVIGATION_READY.store(false, Ordering::SeqCst);
     UI_READY.store(false, Ordering::SeqCst);
+    STATE_SEQUENCE.store(0, Ordering::SeqCst);
     MAIN_HWND.store(hwnd, Ordering::SeqCst);
     SHOW_WHEN_READY.store(show_when_ready, Ordering::SeqCst);
     crate::log(&format!("Native WebView startup state initialized: hwnd=0x{:X}, show_when_ready={}", hwnd, show_when_ready));
@@ -103,7 +105,8 @@ pub fn initialize(hwnd: isize, show_when_ready: bool) -> Result<(), String> {
                             // A worker may have delivered the library before the WebView page
                             // registered receiveGames. Replay the latest snapshot after first paint.
                             sync_games_force();
-                            crate::log("Redline UI signaled that initialization and first paint completed; latest game library snapshot replayed.");
+                            sync_state_force();
+                            crate::log("Redline UI signaled that initialization and first paint completed; current Game Library and canonical application state were replayed.");
                         } else if let Some(detail) = action.strip_prefix("__boostopia_ui_error__:") {
                             crate::log(&format!("Redline UI JavaScript error: {detail}"));
                             unsafe { windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(0, crate::w(&format!("Boostopia's Redline interface failed to initialize:\n\n{detail}")).as_ptr(), crate::w("Boostopia UI error").as_ptr(), 0x10); }
@@ -166,6 +169,39 @@ pub fn sync_games() {
             }
         }
     });
+}
+
+
+/// Send the current versioned application snapshot on the WebView's owning UI thread.
+/// A new sequence and wall-clock observation time are assigned to every delivery.
+pub fn sync_state() {
+    if !active() || !UI_READY.load(Ordering::SeqCst) { return; }
+    let sequence = STATE_SEQUENCE.fetch_add(1, Ordering::SeqCst) + 1;
+    let observed_at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis().min(u64::MAX as u128) as u64)
+        .unwrap_or(0);
+    let state = crate::web_state_json();
+    let payload = format!(
+        "{{\"schemaVersion\":1,\"sequence\":{},\"observedAtUnixMs\":{},\"state\":{}}}",
+        sequence, observed_at, state
+    );
+    let script = format!(
+        "window.boostopiaNative&&typeof window.boostopiaNative.receiveState==='function'&&window.boostopiaNative.receiveState({});",
+        payload
+    );
+    HOST.with(|slot| {
+        if let Some(host) = slot.borrow().as_ref() {
+            if let Err(e) = host.webview().execute_script(&script, |_| {}) {
+                crate::log(&format!("Could not synchronize canonical state sequence {}: {e}", sequence));
+            }
+        }
+    });
+}
+
+/// Force the current state through the same canonical path after UI initialization/reload.
+pub fn sync_state_force() {
+    sync_state();
 }
 
 pub fn sync_metrics(payload: &str) {

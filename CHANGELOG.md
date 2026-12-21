@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-21 — Milestone 0 partial: canonical native state snapshot and replay
+- Added schema-v1 `receiveState` snapshots with monotonically increasing delivery sequence and native observation timestamp.
+- The snapshot combines current status, live telemetry, compact Game Library selection/count, detected-game state, active boost-session state, startup preference and application metadata. Full Game Library payloads/covers remain on their existing channel to avoid retransmitting large images on every telemetry tick.
+- Native state is replayed after the Web UI ready handshake. Redline retains the newest sequence, ignores out-of-order snapshots and reapplies state after SPA page rendering.
+- The existing footer source line now distinguishes connecting, live and stale bridge state. Missing metric values remain unavailable through the existing metric receiver.
+- **Still open:** request-correlated worker completion outcomes, per-feature capability/availability and per-metric provenance, plus native Windows runtime acceptance.
+
 ## 2026-12-21 — Milestone 0 partial: WebView request acknowledgements
 - Added a bounded request envelope (`__boostopia_request__:<request-id>:<action>`) with a pure-Rust parser and regression tests; legacy plain-string actions remain supported during migration.
 - Native routing validates supported commands and game identifiers before returning an explicit accepted/rejected acknowledgement to the Web UI. The acknowledgement means **accepted for dispatch**, not operation success; existing native status and worker-result paths remain responsible for actual outcomes.
