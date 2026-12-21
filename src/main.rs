@@ -1403,6 +1403,142 @@ fn handle_web_action(action: &str) {
     }
 }
 
+
+/// Handles versioned requests from the bundled Web UI. All state changes flow through
+/// the same Act/worker paths used by the existing application; the browser never edits
+/// Windows state or local files directly.
+pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Result<String, String> {
+    use boostopia::core::web_protocol::Request;
+
+    fn param<'a>(request: &'a Request, name: &str) -> Result<&'a str, String> {
+        request.params.get(name).map(String::as_str)
+            .ok_or_else(|| format!("Missing required parameter: {name}"))
+    }
+    fn game_id(request: &Request) -> Result<u64, String> {
+        let raw = param(request, "id")?;
+        u64::from_str_radix(raw, 16).map_err(|_| "Invalid game ID.".into())
+    }
+    fn parse_bool(raw: &str, name: &str) -> Result<bool, String> {
+        match raw {
+            "true" => Ok(true),
+            "false" => Ok(false),
+            _ => Err(format!("Parameter {name} must be true or false.")),
+        }
+    }
+
+    log(&format!("Web UI request: id={}, command={}", request.id, request.command));
+    if st().closing != 0 {
+        return Err("Boostopia is shutting down.".into());
+    }
+
+    match request.command.as_str() {
+        "app.connect" | "app.getSnapshot" => {
+            webui::sync_games_force();
+            webui::sync_metrics(&web_metrics_json());
+            webui::sync_startup(st().kv.bool_or("launch_at_login", false));
+            webui::sync_status("Connected to Boostopia's Windows services.");
+            Ok("Native connection established.".into())
+        }
+        "session.boostNow" => { handle_web_action("Boost Now"); Ok("Boost request sent.".into()) }
+        "session.restore" => { handle_web_action("restore"); Ok("Restore request sent.".into()) }
+        "session.markLag" => { handle_web_action("Mark lag"); Ok("Lag marker request sent.".into()) }
+        "session.closeBrowsers" => { handle_web_action("close-browsers"); Ok("Browser close request sent.".into()) }
+
+        "games.scan" => { handle_web_action("scan-games"); Ok("Game library scan started.".into()) }
+        "games.addExecutable" => { handle_web_action("add-game"); Ok("Game executable picker opened.".into()) }
+        "games.pickRunning" => { handle_web_action("pick-running-game"); Ok("Running-game picker opened.".into()) }
+        "games.select" => {
+            let id = game_id(&request)?;
+            if gamegrid::find_by_id(&st().games, id).is_none() { return Err("That game is no longer in the library.".into()); }
+            handle_web_action(&format!("select:{id:016x}"));
+            Ok("Game selected.".into())
+        }
+        "games.launch" => {
+            let id = game_id(&request)?;
+            if gamegrid::find_by_id(&st().games, id).is_none() { return Err("That game is no longer in the library.".into()); }
+            handle_web_action(&format!("launch:{id:016x}"));
+            Ok("Game launch requested.".into())
+        }
+        "games.remove" => {
+            let id = game_id(&request)?;
+            let index = gamegrid::find_by_id(&st().games, id).ok_or("That game is no longer in the library.")?;
+            dispatch(Act::RemoveGame(index));
+            webui::sync_games();
+            Ok("Game removal confirmation requested.".into())
+        }
+        "games.setCover" => {
+            let id = game_id(&request)?;
+            if gamegrid::find_by_id(&st().games, id).is_none() { return Err("That game is no longer in the library.".into()); }
+            handle_web_action(&format!("game-cover:{id:016x}"));
+            Ok("Local cover picker opened.".into())
+        }
+        "games.openFolder" => {
+            let id = game_id(&request)?;
+            handle_web_action(&format!("game-folder:{id:016x}"));
+            Ok("Game folder request sent.".into())
+        }
+        "games.setFlag" => {
+            let id = game_id(&request)?;
+            let flag_name = param(&request, "flag")?;
+            let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
+            let flag = match flag_name {
+                "auto" => 0,
+                "highPerf" => 1,
+                "aboveNormal" => 2,
+                "lowerBackground" => 3,
+                "dumps" => 4,
+                _ => return Err("Unsupported game preference.".into()),
+            };
+            let index = gamegrid::find_by_id(&st().games, id).ok_or("That game is no longer in the library.")?;
+            let current = {
+                let game = &st().games[index];
+                match flag {
+                    0 => game.auto,
+                    1 => game.high_perf,
+                    2 => game.above_normal,
+                    3 => game.lower_bg,
+                    _ => game.dumps,
+                }
+            };
+            if current != enabled {
+                dispatch(Act::GameFlag(index, flag));
+            }
+            webui::sync_games();
+            Ok("Game preference updated.".into())
+        }
+
+        "startup.load" => { handle_web_action("load-startup"); Ok("Startup inventory requested.".into()) }
+        "startup.openSettings" => { handle_web_action("startup-settings"); Ok("Windows Startup Settings requested.".into()) }
+        "startup.setEnabled" => {
+            let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
+            set_launch_at_login(enabled);
+            Ok("Windows startup preference request processed.".into())
+        }
+        "settings.setHotkey" => {
+            let kind = param(&request, "kind")?;
+            let mods = param(&request, "modifiers")?.parse::<u32>().map_err(|_| "Invalid shortcut modifiers.")?;
+            let key = param(&request, "virtualKey")?.parse::<u32>().map_err(|_| "Invalid shortcut key.")?;
+            if !matches!(kind, "mark" | "open") || !(1..=255).contains(&key) || mods & 0x0f == 0 || mods & !0x0f != 0 {
+                return Err("Invalid shortcut. Use at least one supported modifier and a valid key.".into());
+            }
+            handle_web_action(&format!("hotkey-set:{kind}:{mods}:{key}"));
+            Ok("Shortcut update requested.".into())
+        }
+
+        "diagnostics.loadCrashes" => { handle_web_action("load-crashes"); Ok("Crash records requested.".into()) }
+        "diagnostics.openDumps" => { handle_web_action("open-dumps"); Ok("Crash dump folder requested.".into()) }
+        "diagnostics.openIncidents" => { handle_web_action("open-incident-folder"); Ok("Incident folder requested.".into()) }
+        "diagnostics.exportReport" => { dispatch(Act::Export); Ok("Diagnostic report requested.".into()) }
+        "hardware.refresh" => { handle_web_action("refresh-hardware"); Ok("Hardware inventory refresh requested.".into()) }
+        "journal.refresh" | "tweaks.refresh" => { post(Job::Refresh); Ok("Native state refresh requested.".into()) }
+        "journal.undoAll" => { dispatch(Act::UndoAll); Ok("Undo-all operation requested.".into()) }
+        "maintenance.scan" => { handle_web_action("disk-cleanup-scan"); Ok("Cleanup preview requested.".into()) }
+        "maintenance.purgeStandby" => { handle_web_action("standby-list-cleanup"); Ok("Standby cleanup requested.".into()) }
+        "tools.projectZomboid" => { handle_web_action("pz-heap-assistant"); Ok("Project Zomboid assistant opened.".into()) }
+        _ => Err(format!("Unsupported Web UI command: {}", request.command)),
+    }
+}
+
 fn load_settings() {
     let s = st();
     s.kv = Kv::parse(&fs::read_to_string(settings_path()).unwrap_or_default());
