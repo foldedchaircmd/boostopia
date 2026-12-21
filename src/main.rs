@@ -1699,6 +1699,21 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
             webui::sync_options(&web_options_json());
             Ok("Preference saved in Boostopia.".into())
         }
+        "settings.reset-options" => {
+            let mut changed = false;
+            for (index, option) in OPTS.iter().enumerate() {
+                if st().opts[index] != option.1 {
+                    st().opts[index] = option.1;
+                    st().kv.set(option.0, if option.1 { "1" } else { "0" });
+                    changed = true;
+                }
+            }
+            if changed { save_kv(); }
+            st().heur = None;
+            hotkey();
+            webui::sync_options(&web_options_json());
+            Ok("Boostopia preferences restored to their defaults.".into())
+        }
         "settings.set-hotkey" => {
             let kind = param(&request, "kind")?;
             let mods = param(&request, "modifiers")?.parse::<u32>().map_err(|_| "Invalid shortcut modifiers.")?;
