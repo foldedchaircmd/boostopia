@@ -895,8 +895,8 @@ fn on_result(r: Res) {
             webui::sync_status(&m); say(m);
         }
         Res::Popup(m) => { s.busy = s.busy.saturating_sub(1); if s.kv.get("pending_dump").is_some() { set("pending_dump",""); say("Crash-dump setting was not applied. Check the Windows permission/result message."); } webui::sync_status(&m); msgbox(&m); }
-        Res::Journal(j) => s.jv = j,
-        Res::Tweaks(t) => s.tw = t,
+        Res::Journal(j) => { s.jv = j; webui::sync_native_event("journal", &web_journal_json()); }
+        Res::Tweaks(t) => { s.tw = t; webui::sync_native_event("tweaks", &web_tweaks_json()); }
         Res::Task(t) => s.task_mode = t,
         Res::Boost(lines) => { if !lines.is_empty() { say(lines.join(" · ")); } s.boost_lines = lines; }
         Res::AutoClean(rec) => {
@@ -939,11 +939,11 @@ fn on_result(r: Res) {
                 say("All discovered games are already saved in your Game Library.");
             }
         },
-        Res::Clean(v) => { s.clean = v; s.clean_busy = false; }
-        Res::CleanDone(m) => { s.clean_busy = false; s.clean_msg = m; }
-        Res::Startup(v) => { s.startup = v; s.startup_loaded = true; }
-        Res::Events(v, note) => { s.busy = s.busy.saturating_sub(1); s.events = v; s.events_note = note; s.events_loaded = true; }
-        Res::Sys(i) => { s.sys = Some(i); s.sys_loading = false; }
+        Res::Clean(v) => { s.clean = v; s.clean_busy = false; webui::sync_native_event("clean", &web_clean_json()); }
+        Res::CleanDone(m) => { s.clean_busy = false; s.clean_msg = m; webui::sync_native_event("clean", &web_clean_json()); }
+        Res::Startup(v) => { s.startup = v; s.startup_loaded = true; webui::sync_native_event("startup", &web_startup_json()); }
+        Res::Events(v, note) => { s.busy = s.busy.saturating_sub(1); s.events = v; s.events_note = note; s.events_loaded = true; webui::sync_native_event("events", &web_events_json()); }
+        Res::Sys(i) => { s.sys = Some(i); s.sys_loading = false; webui::sync_native_event("hardware", &web_hardware_json()); }
         Res::Incident { findings, path, events } => {
             let first = findings.first().map(|f| f.title).unwrap_or("No clear cause");
             balloon("Lag analysed", first);
@@ -1543,6 +1543,13 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
             webui::sync_metrics(&web_metrics_json());
             webui::sync_startup(st().kv.bool_or("launch_at_login", false));
             webui::sync_options(&web_options_json());
+            webui::sync_native_event("journal", &web_journal_json());
+            webui::sync_native_event("tweaks", &web_tweaks_json());
+            webui::sync_native_event("startup", &web_startup_json());
+            webui::sync_native_event("events", &web_events_json());
+            webui::sync_native_event("hardware", &web_hardware_json());
+            webui::sync_native_event("clean", &web_clean_json());
+            post(Job::Refresh);
             webui::sync_status("Connected to Boostopia's Windows services.");
             Ok("Native connection established.".into())
         }
@@ -1616,6 +1623,13 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
 
         "startup.load" => { handle_web_action("load-startup"); Ok("Startup inventory requested.".into()) }
         "startup.openSettings" => { handle_web_action("startup-settings"); Ok("Windows Startup Settings requested.".into()) }
+        "startup.toggle" => {
+            let raw = param(&request, "index")?;
+            let index = raw.parse::<usize>().map_err(|_| "Invalid startup item index.")?;
+            if index >= st().startup.len() { return Err("That startup item is no longer available.".into()); }
+            dispatch(Act::StartupToggle(index));
+            Ok("Startup item change requested.".into())
+        }
         "startup.setEnabled" => {
             let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
             set_launch_at_login(enabled);
@@ -1649,6 +1663,19 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
         "diagnostics.exportReport" => { dispatch(Act::Export); Ok("Diagnostic report requested.".into()) }
         "hardware.refresh" => { handle_web_action("refresh-hardware"); Ok("Hardware inventory refresh requested.".into()) }
         "journal.refresh" | "tweaks.refresh" => { post(Job::Refresh); Ok("Native state refresh requested.".into()) }
+        "tweaks.apply" => {
+            let id = param(&request, "id")?;
+            let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
+            let index = exec::TWEAKS.iter().position(|tweak| tweak.id == id)
+                .ok_or("Unsupported native tweak.")?;
+            let current = st().tw.get(index).copied().unwrap_or_default();
+            let is_on = current.owned || current.already;
+            if is_on != enabled {
+                dispatch(Act::Tw(index));
+            }
+            Ok("Journaled tweak operation requested.".into())
+        }
+        "journal.forgetConflicts" => { dispatch(Act::ForgetConflicts); Ok("Forget-conflicts confirmation requested.".into()) }
         "journal.undoAll" => { dispatch(Act::UndoAll); Ok("Undo-all operation requested.".into()) }
         "maintenance.scan" => { handle_web_action("disk-cleanup-scan"); Ok("Cleanup preview requested.".into()) }
         "maintenance.purgeStandby" => { handle_web_action("standby-list-cleanup"); Ok("Standby cleanup requested.".into()) }
