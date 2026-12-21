@@ -1296,7 +1296,7 @@ fn web_metrics_json() -> String {
         .unwrap_or_else(|| "Windows commit reading unavailable".into());
     let game = s.detected_game.as_ref();
     format!(
-        "{{\"memoryValue\":{},\"memorySub\":{},\"memoryPercent\":{},\"cpuValue\":{},\"cpuSub\":{},\"cpuPercent\":{},\"commitValue\":{},\"commitSub\":{},\"commitPercent\":{},\"processCount\":{},\"threadCount\":{},\"gameRunning\":{},\"gameName\":{},\"gamePid\":{},\"boosted\":{}}}",
+        "{{\"memoryValue\":{},\"memorySub\":{},\"memoryPercent\":{},\"cpuValue\":{},\"cpuSub\":{},\"cpuPercent\":{},\"commitValue\":{},\"commitSub\":{},\"commitPercent\":{},\"processCount\":{},\"threadCount\":{},\"gameRunning\":{},\"gameName\":{},\"gamePid\":{},\"boosted\":{},\"autoBoostEnabled\":{}}}",
         json_string(&memory_percent.map(|v| format!("{:.0}%", v)).unwrap_or_else(|| "n/a".into())),
         json_string(&memory_sub),
         memory_percent.map(|v| format!("{:.1}", v)).unwrap_or_else(|| "null".into()),
@@ -1311,7 +1311,8 @@ fn web_metrics_json() -> String {
         if game.is_some() { "true" } else { "false" },
         json_string(game.map(|g| g.0.as_str()).unwrap_or("")),
         game.map(|g| g.1.to_string()).unwrap_or_else(|| "null".into()),
-        if s.boosted { "true" } else { "false" }
+        if s.boosted { "true" } else { "false" },
+        if s.auto { "true" } else { "false" }
     )
 }
 
@@ -1698,6 +1699,12 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
             }
             webui::sync_options(&web_options_json());
             Ok("Preference saved in Boostopia.".into())
+        }
+        "settings.set-auto-boost" => {
+            let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
+            if st().auto != enabled { dispatch(Act::Auto); }
+            webui::sync_metrics(&web_metrics_json());
+            Ok("Global Auto-Boost preference saved.".into())
         }
         "settings.reset-options" => {
             let mut changed = false;
