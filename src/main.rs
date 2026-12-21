@@ -1726,7 +1726,20 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
             webui::sync_native_event("clean", &web_clean_json());
             Ok("Cleanup category selection saved.".into())
         }
-        "maintenance.runCleanup" => { dispatch(Act::CleanGo); Ok("Cleanup confirmation requested.".into()) }
+        "maintenance.runCleanup" => {
+            let state = st();
+            if state.clean_sel.is_empty() { return Err("Select at least one cleanup category.".into()); }
+            if state.clean.is_empty() { return Err("Scan cleanup sizes before deleting files.".into()); }
+            let total: u64 = state.clean.iter()
+                .filter(|category| state.clean_sel.contains(&category.0))
+                .map(|category| category.1).sum();
+            if total == 0 { return Ok("The selected categories contain no eligible files.".into()); }
+            let categories = state.clean_sel.clone();
+            state.clean_busy = true;
+            state.busy = state.busy.saturating_add(1);
+            post(Job::Cmds(vec![Cmd::Clean { cats: categories }]));
+            Ok(format!("Cleanup submitted for {}.", boostopia::core::cleanup::fmt_bytes(total)))
+        }
         "maintenance.setAutoClean" => {
             let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
             if st().ac.enabled != enabled { dispatch(Act::AcToggle(0)); }
