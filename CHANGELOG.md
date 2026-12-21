@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-21 — Milestone 0 partial: request-level worker aggregation
+- Added a per-request tracker for successfully queued jobs, in-flight work, result messages and failures. Dispatch remains open until the native action handler finishes enqueueing, preventing a fast first worker result from completing a multi-job action prematurely.
+- Nested follow-up jobs inherit the originating request ID and increment the same pending count. Redline receives one running event and one terminal completed/failed event only after the pending count drains to zero.
+- Worker results are summarized with de-duplicated, bounded messages. Queue-unavailable/rejected operations and jobs skipped after shutdown begins are reported as failures rather than left pending.
+- **CI verified:** run [#50816085801](https://github.com/foldedchaircmd/boostopia/actions/runs/50816085801) passed for `fe7f19be58c6a30e8e29e6e7e8600f53208c0ce1`: 203 Linux tests passed; Windows check, optimized release build, PE inspection and package upload all passed.
+- **Artifact verified:** `Boostopia-fe7f19b-windows-x64-gnullvm.zip`, SHA-256 `45afb3054c9b5e7b26172b5f305a1157143557e6b7edb174782ec84e6e1074f7`; all five payload hashes in the internal manifest passed. Native Windows runtime remains unverified for this package.
+- **Still open:** structured outcomes for remaining diagnostic/read-only jobs, cancellation/timeouts, per-feature capability/provenance, preview/demo audit and native Windows acceptance.
+
 ## 2026-12-21 — Milestone 0 partial: explicit outcomes for selected worker operations
 - Added structured worker success/failure results for Boost Start, Boost Stop restoration, Auto-Clean, Windows event-log inventory and report export. Restore conflicts/failures, unavailable service state, insufficient privilege, failed cleanup sub-operations and event-log source errors no longer look like unqualified success.
 - Auto-Clean records whether its history row was saved; a failed history write is reported as partial completion. Report export now returns a failure instead of opening a path after a failed directory or file write.
