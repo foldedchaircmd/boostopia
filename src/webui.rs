@@ -231,6 +231,21 @@ pub fn send_response(id: &str, ok: bool, message: &str) {
     });
 }
 
+pub fn sync_native_event(event: &str, payload: &str) {
+    let script = format!(
+        "window.boostopiaNative&&typeof window.boostopiaNative.receiveNativeEvent==='function'&&window.boostopiaNative.receiveNativeEvent({},{});",
+        crate::json_string(event),
+        payload,
+    );
+    HOST.with(|slot| {
+        if let Some(host) = slot.borrow().as_ref() {
+            if let Err(error) = host.webview().execute_script(&script, |_| {}) {
+                crate::log(&format!("Could not synchronize native event {} to Redline UI: {error}", event));
+            }
+        }
+    });
+}
+
 pub fn sync_options(payload: &str) {
     let script = format!("window.boostopiaNative&&typeof window.boostopiaNative.receiveOptions==='function'&&window.boostopiaNative.receiveOptions({});", payload);
     HOST.with(|slot| if let Some(host) = slot.borrow().as_ref() {
