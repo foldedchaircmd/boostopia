@@ -110,7 +110,6 @@ fn record_request_result(context: &RequestContext, result: &Res) {
         Res::Status(message) | Res::Popup(message) | Res::CleanDone(message) => Some((message.clone(), true)),
         Res::Boost(lines) if !lines.is_empty() => Some((lines.join(" · "), true)),
         Res::AutoClean(record) => Some((record.result.clone(), record.succeeded)),
-        Res::Games(games) => Some((format!("Game scan finished: {} candidate(s) found.", games.len()), true)),
         Res::Clean(items) => Some((format!("Cleanup scan finished: {} category row(s) returned.", items.len()), true)),
         Res::Startup(items) => Some((format!("Startup inventory loaded: {} item(s).", items.len()), true)),
         Res::Events(events, note) => Some((
@@ -118,7 +117,6 @@ fn record_request_result(context: &RequestContext, result: &Res) {
             else { format!("Crash/event query completed with unavailable sources: {}", note) },
             note.is_empty(),
         )),
-        Res::Sys(_) => Some(("Hardware inventory refresh completed.".into(), true)),
         Res::Incident { findings, .. } => Some((format!("Lag analysis finished: {} finding(s). Report saved.", findings.len()), true)),
         Res::Exported(path) => Some((format!("Report saved: {}", path), true)),
         Res::Frames { res: Ok((_, name)), .. } => Some((format!("Frame-time import completed: {}.", name), true)),
@@ -234,6 +232,17 @@ pub struct Cand {
     /// Installed folder used only to seed the user's explicit EXE picker when discovery
     /// cannot safely identify an executable automatically.
     pub install_dir: String,
+}
+
+#[derive(Default)]
+struct GameScanReport {
+    games: Vec<Cand>,
+    steam_libraries: usize,
+    inaccessible_steam_libraries: usize,
+    steam_entry_errors: usize,
+    unreadable_manifests: usize,
+    malformed_manifests: usize,
+    unreadable_epic_manifests: usize,
 }
 #[derive(Clone, Debug)]
 pub struct Ev { pub t: i64, pub level: u8, pub title: String, pub detail: String, pub during: String, pub kind: &'static str }
@@ -435,7 +444,17 @@ fn handle(j: &mut Journal, job: Job) {
             send(Res::OperationResult { message: rec.result.clone(), succeeded: rec.succeeded });
             send(Res::AutoClean(rec));
         }
-        Job::ScanGames => send(Res::Games(scan_games())),
+        Job::ScanGames => {
+            let report = scan_games();
+            let issues = report.inaccessible_steam_libraries + report.steam_entry_errors + report.unreadable_manifests + report.malformed_manifests + report.unreadable_epic_manifests;
+            let message = if report.games.is_empty() && issues == 0 {
+                "Game scan completed: no installed store-managed games were found in the available sources. This does not rule out games in unsupported or custom libraries.".to_string()
+            } else {
+                format!("Game scan found {} title(s) across available stores; Steam libraries: {}, inaccessible Steam libraries: {}, Steam directory-entry errors: {}, unreadable Steam manifests: {}, malformed Steam manifests: {}, unreadable Epic manifests: {}.", report.games.len(), report.steam_libraries, report.inaccessible_steam_libraries, report.steam_entry_errors, report.unreadable_manifests, report.malformed_manifests, report.unreadable_epic_manifests)
+            };
+            send(Res::OperationResult { message, succeeded: issues == 0 });
+            send(Res::Games(report.games));
+        },
         Job::CleanPreview => send(Res::Clean(exec::clean_preview())),
         Job::StartupList => send(Res::Startup(exec::startup_items(j))),
         Job::Events { sessions } => {
@@ -443,7 +462,12 @@ fn handle(j: &mut Journal, job: Job) {
             send(Res::OperationResult { message: if note.is_empty() { format!("Crash/event records loaded: {} item(s).", v.len()) } else { format!("Crash/event query completed with unavailable sources: {}", note) }, succeeded: note.is_empty() });
             send(Res::Events(v, note));
         }
-        Job::SysInfo { game_paths } => send(Res::Sys(sysinfo(&game_paths))),
+        Job::SysInfo { game_paths } => {
+            let info = sysinfo(&game_paths);
+            let (message, succeeded) = sysinfo_result(&info);
+            send(Res::OperationResult { message, succeeded });
+            send(Res::Sys(info));
+        },
         Job::Incident(r) => match incident(r) {
             Ok((findings, path, events)) => {
                 send(Res::OperationResult { message: format!("Lag analysis finished: {} finding(s). Report saved.", findings.len()), succeeded: true });
@@ -541,9 +565,10 @@ fn candidates(dir: &str, inst: &str) -> Vec<String> {
     found.sort_by(|a, b| b.0.cmp(&a.0));
     found.into_iter().take(4).map(|x| x.1).collect()
 }
-fn scan_games() -> Vec<Cand> {
-    let mut out: Vec<Cand> = vec![];
+fn scan_games() -> GameScanReport {
+    let mut report = GameScanReport::default();
     let roots = steam_library_roots();
+    report.steam_libraries = roots.len();
     let mut manifests_seen = 0usize;
     let mut installed_games = 0usize;
     let mut exe_candidates = 0usize;
@@ -553,56 +578,60 @@ fn scan_games() -> Vec<Cand> {
     // Check every steamapps folder rather than assuming the HKCU default location.
     for root in &roots {
         let steamapps = root.join("steamapps");
-        let Ok(rd) = fs::read_dir(&steamapps) else { continue };
-        for entry in rd.flatten() {
+        let rd = match fs::read_dir(&steamapps) {
+            Ok(rd) => rd,
+            Err(_) => { report.inaccessible_steam_libraries += 1; continue; }
+        };
+        for entry in rd {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(_) => { report.steam_entry_errors += 1; continue; }
+            };
             let file_name = entry.file_name().to_string_lossy().to_string();
-            if !(file_name.starts_with("appmanifest_") && file_name.ends_with(".acf")) {
-                continue;
-            }
+            if !(file_name.starts_with("appmanifest_") && file_name.ends_with(".acf")) { continue; }
             manifests_seen += 1;
-            let Ok(contents) = fs::read_to_string(entry.path()) else { continue };
-            let Some((id, name, installdir)) = parse::appmanifest(&contents) else { continue };
+            let contents = match fs::read_to_string(entry.path()) {
+                Ok(contents) => contents,
+                Err(_) => { report.unreadable_manifests += 1; continue; }
+            };
+            let Some((id, name, installdir)) = parse::appmanifest(&contents) else {
+                report.malformed_manifests += 1;
+                continue;
+            };
             let install_path = steamapps.join("common").join(&installdir);
             if !install_path.is_dir() { continue; }
 
             installed_games += 1;
             let install_dir = install_path.to_string_lossy().into_owned();
             let paths = candidates(&install_dir, &installdir);
-            if paths.is_empty() {
-                games_needing_selection += 1;
-            } else {
-                exe_candidates += paths.len();
-            }
+            if paths.is_empty() { games_needing_selection += 1; }
+            else { exe_candidates += paths.len(); }
             let source = format!("steam:{}", id);
-            if !out.iter().any(|game| game.source.eq_ignore_ascii_case(&source)) {
-                out.push(Cand { name, source, paths, install_dir });
+            if !report.games.iter().any(|game| game.source.eq_ignore_ascii_case(&source)) {
+                report.games.push(Cand { name, source, paths, install_dir });
             }
         }
     }
 
-    log(&format!(
-        "Steam scan: roots={} [{}], appmanifest files={}, installed games={}, EXE candidates={}, games needing EXE selection={}",
-        roots.len(),
-        roots.iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>().join("; "),
-        manifests_seen,
-        installed_games,
-        exe_candidates,
-        games_needing_selection
-    ));
-
     let epic_dir = std::path::PathBuf::from(r"C:\ProgramData\Epic\EpicGamesLauncher\Data\Manifests");
-    if let Ok(rd) = fs::read_dir(epic_dir) {
-        for entry in rd.flatten() {
-            if let Some((name, path, id)) = fs::read_to_string(entry.path())
-                .ok()
-                .and_then(|text| parse::epic_manifest(&text))
-            {
-                let install_dir = std::path::Path::new(&path)
-                    .parent()
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                out.push(Cand { name, source: format!("epic:{}", id), paths: vec![path], install_dir });
-            }
+    if epic_dir.exists() {
+        match fs::read_dir(&epic_dir) {
+            Ok(rd) => for entry in rd {
+                let entry = match entry {
+                    Ok(entry) => entry,
+                    Err(_) => { report.unreadable_epic_manifests += 1; continue; }
+                };
+                if entry.path().extension().is_some_and(|ext| ext.eq_ignore_ascii_case("item")) {
+                    match fs::read_to_string(entry.path()).ok().and_then(|text| parse::epic_manifest(&text)) {
+                        Some((name, path, id)) => {
+                            let install_dir = std::path::Path::new(&path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+                            report.games.push(Cand { name, source: format!("epic:{}", id), paths: vec![path], install_dir });
+                        }
+                        None => report.unreadable_epic_manifests += 1,
+                    }
+                }
+            },
+            Err(_) => report.unreadable_epic_manifests += 1,
         }
     }
 
@@ -616,26 +645,53 @@ fn scan_games() -> Vec<Cand> {
             let full = if exe.contains('\\') {
                 exe
             } else {
-                format!(
-                    "{}\\{}",
-                    reg_text(true, &registry_path, "path").unwrap_or_default().trim_end_matches('\\'),
-                    exe
-                )
+                format!("{}\\{}", reg_text(true, &registry_path, "path").unwrap_or_default().trim_end_matches('\\'), exe)
             };
             if let Some((install_dir, _)) = full.rsplit_once('\\') {
-                let install_dir = install_dir.to_string();
-                out.push(Cand {
+                report.games.push(Cand {
                     name,
                     source: format!("gog:{}", key),
                     paths: vec![full],
-                    install_dir,
+                    install_dir: install_dir.to_string(),
                 });
             }
         }
     }
 
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    out
+    report.games.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    log(&format!(
+        "Store scan: Steam roots={} [{}], appmanifest files={}, installed Steam games={}, EXE candidates={}, games needing EXE selection={}, inaccessible Steam roots={}, Steam directory-entry errors={}, unreadable Steam manifests={}, malformed Steam manifests={}, unreadable Epic manifests={}, total discovered={}",
+        roots.len(),
+        roots.iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>().join("; "),
+        manifests_seen,
+        installed_games,
+        exe_candidates,
+        games_needing_selection,
+        report.inaccessible_steam_libraries,
+        report.steam_entry_errors,
+        report.unreadable_manifests,
+        report.malformed_manifests,
+        report.unreadable_epic_manifests,
+        report.games.len()
+    ));
+    report
+}
+
+fn sysinfo_result(info: &SysInfo) -> (String, bool) {
+    let mut unavailable = Vec::new();
+    if info.os.trim().is_empty() || info.os.eq_ignore_ascii_case("unknown") { unavailable.push("Windows version"); }
+    if info.cpu.trim().is_empty() || info.cpu.eq_ignore_ascii_case("unknown") { unavailable.push("CPU"); }
+    if info.ram.eq_ignore_ascii_case("RAM: unavailable") { unavailable.push("physical memory"); }
+    if info.gpus.is_empty() { unavailable.push("graphics adapter"); }
+    if info.display.eq_ignore_ascii_case("unknown") { unavailable.push("display mode"); }
+    if info.plan.eq_ignore_ascii_case("unknown") { unavailable.push("active power plan"); }
+    if info.commit.trim().is_empty() { unavailable.push("commit usage"); }
+    if info.pagefile.trim().is_empty() { unavailable.push("pagefile configuration"); }
+    if unavailable.is_empty() {
+        ("Hardware inventory refreshed; primary system, display, graphics and memory fields were reported.".into(), true)
+    } else {
+        (format!("Hardware inventory is partial; unavailable: {}. Other reported fields remain available.", unavailable.join(", ")), false)
+    }
 }
 
 // ---------------- Crash / Freeze Center ----------------
