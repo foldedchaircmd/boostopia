@@ -1764,7 +1764,7 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
             post(Job::Cmds(vec![Cmd::ForgetConflicts]));
             Ok("Conflict records update submitted.".into())
         }
-        "journal.undoAll" => {
+        "journal.undo-all" => {
             if st().jv.active == 0 { return Ok("Nothing needs to be undone.".into()); }
             st().busy = st().busy.saturating_add(1);
             post(Job::Cmds(vec![Cmd::UndoAll]));
