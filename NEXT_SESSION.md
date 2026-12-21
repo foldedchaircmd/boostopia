@@ -1,7 +1,7 @@
 # Boostopia — next session (Milestone 0: reconnect the Redline Web UI)
 
 **Current branch:** `dev/redline-integrated-foundation`  
-**Current verified application source commit:** `933c9bf414fe70ef8a33d5f8ddf53bc0c0368193`  
+**Current application source commit:** `14950b84132021980f27b1ce2f727a9770bc1950`  
 **Product UI:** the supplied Redline Phantom v7.4 WebView in `web/index.html` is authoritative. Do not replace it with native GDI or build a parallel UI.
 
 ## Verified CI evidence
@@ -17,6 +17,7 @@ The CI pipeline has passed on the referenced session branch. Gate 0 is **not clo
 - [x] Run Linux library tests: **203 passed, 0 failed** (GitHub Actions run #50806461140).
 - [x] Run the locked Windows gnullvm check, optimized release build, PE32+ AMD64 inspection and portable package; all passed in run #50806461140.
 - [x] Verify the package SHA256SUMS manifest; all packaged-file hashes passed.
+- [x] Verify canonical-state snapshot build: [GitHub Actions run #50810401367](https://github.com/foldedchaircmd/boostopia/actions/runs/50810401367) — 203 tests passed; Windows check/build/package all passed.
 - [ ] Smoke-test packaged application on native Windows: launch, bridge acknowledgement/rejection, Game Library actions, status results, telemetry and game detection. **Still unverified.**
 - [ ] Add final worker-result correlation IDs; accepted acknowledgement must remain distinct from succeeded/failed completion.
 - [ ] Extend state provenance with per-metric observation times and per-feature capability/availability reason codes.
@@ -24,9 +25,10 @@ The CI pipeline has passed on the referenced session branch. Gate 0 is **not clo
 - [ ] Audit all preview/demo/local-only UI controls; do not represent browser-only state as an applied Windows setting.
 
 ## Verified Windows build artifact
-- Workflow run: https://github.com/foldedchaircmd/boostopia/actions/runs/50806461140
-- Package: `Boostopia-933c9bf4-windows-x64-gnullvm.zip`
-- SHA-256: `90cc7da203098cb93a4c7bc10fc85d0971d65c9d3aa50319f96da4e4bf128a3f`
+- Workflow run: https://github.com/foldedchaircmd/boostopia/actions/runs/50810401367
+- Application source commit: `14950b84132021980f27b1ce2f727a9770bc1950`
+- Package: `Boostopia-14950b84-windows-x64-gnullvm.zip`
+- SHA-256: `1809d1fbc0886aa90e95302994f7a764ee7ffe0ae64df654db91ef3b2cc77a98`
 - `BUILD_INFO.txt` explicitly states the executable was cross-built on GitHub-hosted Linux and native Windows runtime remains unverified.
 
 ## Next implementation slice

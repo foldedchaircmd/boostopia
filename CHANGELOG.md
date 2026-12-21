@@ -5,6 +5,8 @@
 - The snapshot combines current status, live telemetry, compact Game Library selection/count, detected-game state, active boost-session state, startup preference and application metadata. Full Game Library payloads/covers remain on their existing channel to avoid retransmitting large images on every telemetry tick.
 - Native state is replayed after the Web UI ready handshake. Redline retains the newest sequence, ignores out-of-order snapshots and reapplies state after SPA page rendering.
 - The existing footer source line now distinguishes connecting, live and stale bridge state. Missing metric values remain unavailable through the existing metric receiver.
+- **CI verified:** GitHub Actions run [#50810401367](https://github.com/foldedchaircmd/boostopia/actions/runs/50810401367) completed successfully on 2026-12-21 for commit `14950b84132021980f27b1ce2f727a9770bc1950`: 203 Linux library tests passed; Windows gnullvm check, optimized release build, PE32+ AMD64 inspection and portable package upload all passed.
+- **Artifact verified:** `Boostopia-14950b84-windows-x64-gnullvm.zip`; internal package SHA-256 `1809d1fbc0886aa90e95302994f7a764ee7ffe0ae64df654db91ef3b2cc77a98`; every packaged-file entry in `SHA256SUMS.txt` verified.
 - **Still open:** request-correlated worker completion outcomes, per-feature capability/availability and per-metric provenance, plus native Windows runtime acceptance.
 
 ## 2026-12-21 — Milestone 0 partial: WebView request acknowledgements
