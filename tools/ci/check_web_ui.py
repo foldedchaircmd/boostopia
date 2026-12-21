@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Syntax-check every inline JavaScript block in the bundled Redline Web UI."""
+"""Syntax-check Redline scripts and ensure UI commands exist in the native allowlist."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ import shutil
 import subprocess
 import tempfile
 
-
 ROOT = Path(__file__).resolve().parents[2]
 HTML = ROOT / "web" / "index.html"
 
@@ -18,30 +17,27 @@ HTML = ROOT / "web" / "index.html"
 class ScriptCollector(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=False)
-        self._script_type: str | None = None
-        self._parts: list[str] = []
+        self.script_type: str | None = None
+        self.parts: list[str] = []
         self.scripts: list[tuple[str, str]] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag.lower() != "script" or self._script_type is not None:
-            return
-        attributes = dict(attrs)
-        self._script_type = (attributes.get("type") or "").strip().lower()
-        self._parts = []
+        if tag.lower() == "script" and self.script_type is None:
+            self.script_type = (dict(attrs).get("type") or "").strip().lower()
+            self.parts = []
 
     def handle_data(self, data: str) -> None:
-        if self._script_type is not None:
-            self._parts.append(data)
+        if self.script_type is not None:
+            self.parts.append(data)
 
     def handle_endtag(self, tag: str) -> None:
-        if tag.lower() != "script" or self._script_type is None:
-            return
-        script_type = self._script_type
-        source = "".join(self._parts)
-        if script_type not in {"application/json", "application/ld+json"} and source.strip():
-            self.scripts.append((script_type or "text/javascript", source))
-        self._script_type = None
-        self._parts = []
+        if tag.lower() == "script" and self.script_type is not None:
+            kind = self.script_type
+            source = "".join(self.parts)
+            if kind not in {"application/json", "application/ld+json"} and source.strip():
+                self.scripts.append((kind or "text/javascript", source))
+            self.script_type = None
+            self.parts = []
 
 
 def main() -> int:
@@ -55,12 +51,11 @@ def main() -> int:
     parser = ScriptCollector()
     parser.feed(source)
     parser.close()
-
     if len(parser.scripts) < 2:
         raise SystemExit(f"Expected at least two inline JavaScript blocks; found {len(parser.scripts)}.")
 
     with tempfile.TemporaryDirectory(prefix="boostopia-web-check-") as temp_dir:
-        for index, (script_type, script) in enumerate(parser.scripts, start=1):
+        for index, (kind, script) in enumerate(parser.scripts, start=1):
             path = Path(temp_dir) / f"inline-{index}.js"
             path.write_text(script, encoding="utf-8")
             result = subprocess.run(
@@ -70,19 +65,19 @@ def main() -> int:
                 text=True,
             )
             if result.returncode:
-                print(f"JavaScript block {index} ({script_type}) failed syntax validation:")
+                print(f"JavaScript block {index} ({kind}) failed syntax validation:")
                 print(result.stdout)
                 print(result.stderr)
                 return result.returncode
 
-    required = [
+    required = (
         "boostopia:v1:req|",
         "receiveResponse",
         "receiveNativeEvent",
         "app.connect",
         "settings.set-option",
         "games.set-flag",
-    ]
+    )
     missing = [marker for marker in required if marker not in source]
     if missing:
         raise SystemExit("Web UI/native bridge markers missing: " + ", ".join(missing))
@@ -95,21 +90,36 @@ def main() -> int:
     if route_start < 0:
         raise SystemExit("Could not find the native Web UI command router.")
     route_body = native_source[route_start:]
-    route_end = route_body.find("\\n    }\\n}")
+    route_end = route_body.find(chr(10) + "    }" + chr(10) + "}")
     if route_end < 0:
         raise SystemExit("Could not find the end of the native Web UI command router.")
     route_body = route_body[:route_end]
-    native_commands = set(re.findall(r'"([a-z][a-z0-9.-]*)"\\s*(?:\\||=>)', route_body))
 
+    native_commands: set[str] = set()
+    allowed = set("abcdefghijklmnopqrstuvwxyz0123456789.-")
+    for line in route_body.splitlines():
+        if "=>" not in line:
+            continue
+        left = line.split("=>", 1)[0]
+        for part in left.split("|"):
+            command = part.strip().strip('"')
+            if command and all(char in allowed for char in command):
+                native_commands.add(command)
+
+    command_pattern = r"""([a-z][a-z0-9]*[.-][a-z0-9.-]*)"""
     ui_commands = set(re.findall(
-        r"""nativeRequest\\(\\s*['"]([a-z][a-z0-9.-]*)['"]""", source
+        r"""nativeRequest[(] *['"]""" + command_pattern + r"""['"]""",
+        source,
     ))
     ui_commands.update(re.findall(
-        r"""['"][^'"]+['"]\\s*:\\s*['"]([a-z][a-z0-9.-]*)['"]""", source
+        r"""['"][^'"]+['"] *: *['"]""" + command_pattern + r"""['"]""",
+        source,
     ))
     ui_commands.update(re.findall(
-        r"""data-native-command=['"]([a-z][a-z0-9.-]*)['"]""", source
+        r"""data-native-command=['"]""" + command_pattern + r"""['"]""",
+        source,
     ))
+
     missing_routes = sorted(ui_commands - native_commands)
     if missing_routes:
         raise SystemExit(
