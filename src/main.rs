@@ -962,9 +962,10 @@ fn on_result(r: Res) {
         Res::Events(v, note) => { s.busy = s.busy.saturating_sub(1); s.events = v; s.events_note = note; s.events_loaded = true; webui::sync_native_event("events", &web_events_json()); }
         Res::Sys(i) => { s.sys = Some(i); s.sys_loading = false; webui::sync_native_event("hardware", &web_hardware_json()); }
         Res::Incident { findings, path, events } => {
-            let first = findings.first().map(|f| f.title).unwrap_or("No clear cause");
-            balloon("Lag analysed", first);
+            let first = findings.first().map(|f| f.title.clone()).unwrap_or_else(|| "No clear cause".into());
+            balloon("Lag analysed", &first);
             if !events.is_empty() { log(&format!("incident events: {}", events.join("; "))); }
+            webui::sync_native_event("incident", &web_incident_json(&findings, &path, &events));
             s.incident = Some((findings, path));
             say(format!("Lag analysed: {}", first));
         }
@@ -1464,6 +1465,19 @@ fn web_hardware_json() -> String {
     )
 }
 
+fn web_incident_json(findings: &[diag::Finding], path: &str, events: &[String]) -> String {
+    let rows = findings.iter().map(|finding| format!(
+        "{{\"title\":{},\"evidence\":{},\"interpretation\":{}}}",
+        json_string(&finding.title), json_string(&finding.evidence), json_string(&finding.hint)
+    )).collect::<Vec<_>>().join(",");
+    let related = events.iter().map(|event| json_string(event)).collect::<Vec<_>>().join(",");
+    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    format!(
+        "{{\"available\":true,\"file\":{},\"findings\":[{}],\"events\":[{}]}}",
+        json_string(file), rows, related
+    )
+}
+
 fn web_clean_json() -> String {
     let state = st();
     let categories = boostopia::core::cleanup::CATS.iter().map(|category| {
@@ -1683,6 +1697,11 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
         "diagnostics.loadCrashes" => { handle_web_action("load-crashes"); Ok("Crash records requested.".into()) }
         "diagnostics.openDumps" => { handle_web_action("open-dumps"); Ok("Crash dump folder requested.".into()) }
         "diagnostics.openIncidents" => { handle_web_action("open-incident-folder"); Ok("Incident folder requested.".into()) }
+        "diagnostics.openLatestIncident" => {
+            if st().incident.is_none() { return Err("No analysed incident report is available yet.".into()); }
+            dispatch(Act::BbReport);
+            Ok("Latest incident report opened.".into())
+        }
         "diagnostics.exportReport" => { dispatch(Act::Export); Ok("Diagnostic report requested.".into()) }
         "hardware.refresh" => { handle_web_action("refresh-hardware"); Ok("Hardware inventory refresh requested.".into()) }
         "hardware.openCheck" => {
