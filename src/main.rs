@@ -215,6 +215,29 @@ fn find_game(ps: &[Proc]) -> Option<(u32, String, usize, u64)> {
     }
     None
 }
+fn remove_game(index: usize, ask_in_native_host: bool) -> Result<(), String> {
+    let state = st();
+    let Some(game) = state.games.get(index).cloned() else {
+        return Err("That game is no longer in the library.".into());
+    };
+    if ask_in_native_host && !confirm(&format!("Remove {} from your games?", game.display())) {
+        return Ok(());
+    }
+    let key = gamegrid::key(&game);
+    let id = gamegrid::id_of(&game);
+    state.games.remove(index);
+    state.sel_game = gamegrid::after_remove(state.sel_game.take(), &key);
+    clear_artwork_cache_entry(id);
+    state.steam_artwork_paths.remove(&id);
+    for extension in ["bmp", "png", "jpg", "jpeg"] {
+        let cover_path = format!("{}\\artwork\\{:016x}.{}", win::data_dir(), id, extension);
+        let _ = fs::remove_file(cover_path);
+    }
+    save_games();
+    webui::sync_games_force();
+    Ok(())
+}
+
 fn persist_restore_holds() {
     let encoded = restore::encode_holds(&st().restore_holds);
     st().kv.set("restore_holds", &encoded);
@@ -700,21 +723,7 @@ fn dispatch(a: Act) {
                 }
             }
         },
-        Act::RemoveGame(i) => {
-            if i < s.games.len() && confirm(&format!("Remove {} from your games?", s.games[i].display())) {
-                let k = gamegrid::key(&s.games[i]);
-                let id = gamegrid::id_of(&s.games[i]);
-                s.games.remove(i);
-                s.sel_game = gamegrid::after_remove(s.sel_game.take(), &k);
-                clear_artwork_cache_entry(id);
-                s.steam_artwork_paths.remove(&id);
-                for ext in ["bmp", "png", "jpg", "jpeg"] {
-                    let cover_path = format!("{}\\artwork\\{:016x}.{}", win::data_dir(), id, ext);
-                    let _ = fs::remove_file(cover_path);
-                }
-                save_games();
-            }
-        }
+        Act::RemoveGame(i) => { let _ = remove_game(i, true); }
         Act::GameFlag(i, k) => {
             let Some(g) = s.games.get_mut(i) else { return };
             match k { 0 => g.auto = !g.auto, 1 => g.high_perf = !g.high_perf, 2 => g.above_normal = !g.above_normal, 3 => g.lower_bg = !g.lower_bg, _ => {
@@ -1583,9 +1592,8 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
         "games.remove" => {
             let id = game_id(&request)?;
             let index = gamegrid::find_by_id(&st().games, id).ok_or("That game is no longer in the library.")?;
-            dispatch(Act::RemoveGame(index));
-            webui::sync_games();
-            Ok("Game removal confirmation requested.".into())
+            remove_game(index, false)?;
+            Ok("Game removed from the local library.".into())
         }
         "games.setCover" => {
             let id = game_id(&request)?;
@@ -1711,8 +1719,18 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
                 Ok("This setting is already off.".into())
             }
         }
-        "journal.forgetConflicts" => { dispatch(Act::ForgetConflicts); Ok("Forget-conflicts confirmation requested.".into()) }
-        "journal.undoAll" => { dispatch(Act::UndoAll); Ok("Undo-all operation requested.".into()) }
+        "journal.forgetConflicts" => {
+            if st().jv.conflicts == 0 { return Ok("There are no conflicts to forget.".into()); }
+            st().busy = st().busy.saturating_add(1);
+            post(Job::Cmds(vec![Cmd::ForgetConflicts]));
+            Ok("Conflict records update submitted.".into())
+        }
+        "journal.undoAll" => {
+            if st().jv.active == 0 { return Ok("Nothing needs to be undone.".into()); }
+            st().busy = st().busy.saturating_add(1);
+            post(Job::Cmds(vec![Cmd::UndoAll]));
+            Ok("Journal restoration submitted.".into())
+        }
         "maintenance.scan" => { handle_web_action("disk-cleanup-scan"); Ok("Cleanup preview requested.".into()) }
         "maintenance.setCategory" => {
             let id = param(&request, "id")?;
