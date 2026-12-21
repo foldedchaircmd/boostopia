@@ -1,3 +1,16 @@
+## Redline Web UI integration foundation — 2026-12-21
+
+- Corrected the development base to the exact user-supplied Windows package source commit fb96edb25ae9d67c6f381ea560614c5d2f4a685b, which combines the stable provenance base with Redline Phantom v7.4 and WebView2. The Web UI is now the canonical feature interface; the native executable is the host and Windows service layer.
+- Closed the earlier native-UI-only PR #5 as superseded (branch preserved) and created draft PR #6 from dev/webui-integrated-foundation to stable-version.
+- Added a bounded, validated, versioned WebView request envelope in src/core/web_protocol.rs, request/response correlation, native allowlisted routing and compatibility for existing legacy messages during migration.
+- Added Web UI Promise requests and native response/event synchronization.
+- Migrated game, session, startup, hotkey, preference, maintenance, tweak, journal and diagnostic actions to typed Web UI commands.
+- Added native-authoritative Journal, tweak catalogue, Startup, Windows event, Hardware and cleanup-preview snapshots.
+- Replaced Startup, Hardware, Journal and Crash Center placeholder pages with native-backed data. Maintenance category preview/selection and cleanup confirmation are connected to the native worker.
+- Connected Live Session / Black Box status to current process telemetry. Saved game-session preferences are persisted by the native host and do not claim the corresponding Windows change is already active.
+- Added Web UI integration architecture and roadmap documentation. Added a CI Node.js syntax check for all inline JavaScript blocks.
+- **Validation:** Linux unit tests and Windows cross-build for the current integrated branch are pending on its latest commit. Physical Windows runtime validation remains pending. Do not infer host/WebView success from a cross-build.
+
 # Changelog
 
 ## V12.1.4.1 - Build pipeline fixes (2026-12-18) - NO APP SOURCE CHANGES; PIPELINE STILL NOT RUN IN GITHUB ACTIONS
