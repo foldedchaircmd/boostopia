@@ -106,18 +106,19 @@ def main() -> int:
             if command and all(char in allowed for char in command):
                 native_commands.add(command)
 
+    javascript_source = "\\n".join(script for _, script in parser.scripts)
     command_pattern = r"""([a-z][a-z0-9]*[.-][a-z0-9.-]*)"""
     ui_commands = set(re.findall(
         r"""nativeRequest[(] *['"]""" + command_pattern + r"""['"]""",
-        source,
+        javascript_source,
     ))
     ui_commands.update(re.findall(
         r"""['"][^'"]+['"] *: *['"]""" + command_pattern + r"""['"]""",
-        source,
+        javascript_source,
     ))
     ui_commands.update(re.findall(
         r"""data-native-command=['"]""" + command_pattern + r"""['"]""",
-        source,
+        javascript_source,
     ))
 
     missing_routes = sorted(ui_commands - native_commands)
