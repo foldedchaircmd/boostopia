@@ -145,7 +145,7 @@ pub fn from_sample_with(s: &Sample, game: Option<(u32, u64)>, why: &Provenance) 
         Some(x) => Metric::present(id, x, Scope::System, src, t),
         None => Metric::missing(id, why, Scope::System, src, Some(t)),
     };
-    v.push(sysm(CpuTotalPct, s.cpu.map(f64::from), Source::Win32("GetSystemTimes"), MissingReason::NotYetSampled));
+    v.push(opt(CpuTotalPct, s.cpu.map(f64::from), Scope::System, Source::Win32("GetSystemTimes"), t));
     v.push(opt(CpuMaxCorePct, s.max_core.map(f64::from), Scope::System, Source::Pdh("Processor(*)\\% Processor Time"), t));
     v.push(sysm(MemAvailBytes, s.avail_mb.map(|x| x as f64 * 1048576.0), Source::Win32("GlobalMemoryStatusEx"), MissingReason::SensorFailed));
     v.push(sysm(CommitPct, s.commit_pct.map(f64::from), Source::Win32("GetPerformanceInfo"), MissingReason::SensorFailed));
@@ -186,6 +186,7 @@ pub fn from_sample_with(s: &Sample, game: Option<(u32, u64)>, why: &Provenance) 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Extras {
     pub mem_total: Option<u64>, pub mem_load_pct: Option<u32>, pub commit_used: Option<u64>, pub commit_limit: Option<u64>,
+    pub process_count: Option<u32>, pub thread_count: Option<u32>,
     /// (observed_ms on the session clock, free, standby, modified) in bytes. None = not read during this session.
     pub lists: Option<(u64, u64, u64, u64)>,
 }
@@ -199,6 +200,8 @@ pub fn extras_metrics(x: &Extras, t: u64) -> Vec<Metric> {
     put(MemLoadPct, x.mem_load_pct.map(f64::from), Source::Win32("GlobalMemoryStatusEx"));
     put(CommitUsedBytes, x.commit_used.map(|b| b as f64), Source::Win32("GetPerformanceInfo"));
     put(CommitLimitBytes, x.commit_limit.map(|b| b as f64), Source::Win32("GetPerformanceInfo"));
+    put(ProcessCount, x.process_count.map(|n| n as f64), Source::Win32("GetPerformanceInfo"));
+    put(ThreadCount, x.thread_count.map(|n| n as f64), Source::Win32("GetPerformanceInfo"));
     let src = Source::Win32("NtQuerySystemInformation(MemoryList)");
     match x.lists {
         Some((obs, free, standby, modified)) => for (id, b) in [(FreeListBytes, free), (StandbyBytes, standby), (ModifiedBytes, modified)] { v.push(Metric::present(id, b as f64, Scope::System, src, obs)); },
@@ -270,6 +273,26 @@ mod tests {
         let v = from_sample(&x, Some((1, 1)));
         for id in [ProcGpu3dPct, VolReadLatencyMs, CpuMaxCorePct] { assert_eq!(find(&v, id).value, None); assert_eq!(find(&v, id).quality(10_000), Quality::Missing); }
     }
+    #[test] fn system_metric_provenance_keeps_sensor_failure_distinct_from_priming() {
+        let mut sample = s();
+        sample.cpu = None;
+        let mut why = Provenance::default();
+        why.set(CpuTotalPct, MissingReason::SensorFailed);
+        let metrics = from_sample_with(&sample, None, &why);
+        assert_eq!(find(&metrics, CpuTotalPct).avail, Availability::Missing(MissingReason::SensorFailed));
+        let priming = from_sample(&sample, None);
+        assert_eq!(find(&priming, CpuTotalPct).avail, Availability::Missing(MissingReason::NotYetSampled));
+    }
+
+    #[test] fn extras_publish_process_and_thread_counts_with_win32_provenance() {
+        let extras = Extras { process_count: Some(123), thread_count: Some(456), ..Default::default() };
+        let metrics = extras_metrics(&extras, 10_000);
+        assert_eq!(find(&metrics, ProcessCount).value, Some(123.0));
+        assert_eq!(find(&metrics, ThreadCount).value, Some(456.0));
+        assert_eq!(find(&metrics, ProcessCount).source, Source::Win32("GetPerformanceInfo"));
+        assert_eq!(find(&metrics, ThreadCount).source, Source::Win32("GetPerformanceInfo"));
+    }
+
     #[test] fn real_zero_stays_a_value_and_failed_reads_stay_missing() {
         let mut x = s(); x.avail_mb = Some(0); x.cpu = Some(0.0); x.commit_pct = None;
         let v = from_sample(&x, None);
@@ -377,7 +400,7 @@ mod tests {
         assert!(v.iter().all(|m| m.scope != Scope::Volume { letter: '?' } && m.scope != Scope::Volume { letter: 'C' }));
     }
     #[test] fn live_context_new_counters_and_consistency() {
-        let x = Extras { mem_total: Some(16_000_000_000), mem_load_pct: Some(75), commit_used: Some(5_000_000_000), commit_limit: Some(10_000_000_000), lists: Some((9_500, 1_000_000_000, 2_000_000_000, 100_000_000)) };
+        let x = Extras { mem_total: Some(16_000_000_000), mem_load_pct: Some(75), commit_used: Some(5_000_000_000), commit_limit: Some(10_000_000_000), process_count: Some(123), thread_count: Some(456), lists: Some((9_500, 1_000_000_000, 2_000_000_000, 100_000_000)) };
         let mut smp = s(); smp.avail_mb = Some(3815); smp.commit_pct = Some(50.0);
         let ctx = from_live(&smp, Some((9, 1)), &x, Arc::new(HardwareFacts::default()));
         assert!(ctx.contradictions().is_empty(), "{:?}", ctx.contradictions());

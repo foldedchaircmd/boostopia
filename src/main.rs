@@ -23,7 +23,7 @@ use boostopia::core::kv::Kv;
 use boostopia::core::parse;
 use boostopia::core::pulse::{Extras, HardwareFacts, Provenance, VolumeFacts};
 use boostopia::core::collect::ReadStatus;
-use boostopia::core::metric::MetricId;
+use boostopia::core::metric::{MetricId, MissingReason};
 use boostopia::core::profiles::{self, Game};
 use boostopia::core::restore::{self, ProcessLiveness, RestoreHold};
 use boostopia::core::shell;
@@ -348,19 +348,24 @@ fn on_tick() {
             redraw();
         }
     }
+    // Record why this tick has no reading. A missing baseline is priming, while a failed API call is a sensor failure.
+    let mut pulse_why = Provenance::default();
     // CPU needs a successful read AND a baseline; otherwise it is unavailable this tick (never a made-up 0 %, never last tick's value).
     s.cpu = None;
-    if let Some(t) = sys_times() {
-        if let Some(p) = s.last_sys {
-            let (di, dk, du) = (t.0.wrapping_sub(p.0), t.1.wrapping_sub(p.1), t.2.wrapping_sub(p.2));
-            if dk + du > 0 { s.cpu = Some((((dk + du).saturating_sub(di)) as f32 * 100.0 / (dk + du) as f32).clamp(0.0, 100.0)); }
+    match sys_times() {
+        Some(t) => {
+            if let Some(p) = s.last_sys {
+                let (di, dk, du) = (t.0.wrapping_sub(p.0), t.1.wrapping_sub(p.1), t.2.wrapping_sub(p.2));
+                if dk + du > 0 { s.cpu = Some((((dk + du).saturating_sub(di)) as f32 * 100.0 / (dk + du) as f32).clamp(0.0, 100.0)); }
+            }
+            s.last_sys = Some(t);
         }
-        s.last_sys = Some(t);
+        None => pulse_why.set(MetricId::CpuTotalPct, MissingReason::SensorFailed),
     }
     // Memory / commit: a failed read invalidates the previous value instead of leaving it to look current.
     match mem_status() {
         Some(m) => { s.ram_total = m.total as f64 / 1073741824.0; s.avail_mb = Some(m.avail / 1048576); s.ram_used = m.total.saturating_sub(m.avail) as f64 / 1073741824.0; s.ram_pct = m.load; s.mem_raw = Some((m.total, m.load)); }
-        None => { s.avail_mb = None; s.mem_raw = None; }
+        None => { s.avail_mb = None; s.mem_raw = None; pulse_why.set(MetricId::MemAvailBytes, MissingReason::SensorFailed); }
     }
     match perf_info() {
         Some(p) => { s.commit = Some((p.commit as f64 / 1073741824.0, p.limit as f64 / 1073741824.0)); s.commit_raw = Some((p.commit, p.limit)); s.page_size = p.page; s.process_count = Some(p.procs); s.thread_count = Some(p.threads); }
@@ -399,7 +404,7 @@ fn on_tick() {
     if s.boosted {
         match proc_alive(s.gpid) { Alive::No => { boost_stop("game closed"); } _ => { if !same_process(s.gpid, s.gcreated, &s.gpath) && matches!(proc_alive(s.gpid), Alive::No) { boost_stop("game closed"); } } }
     }
-    if s.boosted { sample_game(); }
+    if s.boosted { sample_game(&pulse_why); } else { pulse_idle_snapshot(&pulse_why); }
     // auto-clean policy (idle pdh for hard faults when needed)
     if s.ac.enabled {
         if s.ac.need_hardfaults && s.pdh_idle.is_none() && !s.boosted { s.pdh_idle = Pdh::open(None); }
@@ -434,7 +439,7 @@ fn heuristic() {
         s.heur = Some((pid, path));
     }
 }
-fn sample_game() {
+fn sample_game(system_why: &Provenance) {
     let s = st();
     let now = now_ms();
     if let Some(p) = s.pdh.as_ref() { p.collect(); }
@@ -468,7 +473,7 @@ fn sample_game() {
     let rd = |f: &dyn Fn(&Pdh) -> Result<f64, ReadStatus>| -> Result<f64, ReadStatus> { match pdh { Some(p) => f(p), None => Err(ReadStatus::NotOpened) } };
     let (r_core, r_pr, r_dl, r_dq, r_dw) = (rd(&|p| p.max_core_st()), rd(&|p| p.value_st(p.page_reads)), rd(&|p| p.dvalue_st(p.disk_lat)), rd(&|p| p.dvalue_st(p.disk_q)), rd(&|p| p.dvalue_st(p.disk_wlat)));
     let (r_gpu, r_dpc, r_int) = (rd(&|p| p.gpu_3d_st(gpid)), rd(&|p| p.value_st(p.dpc)), rd(&|p| p.value_st(p.intr)));
-    let mut why = Provenance::default();
+    let mut why = system_why.clone();
     for (id, r) in [(MetricId::CpuMaxCorePct, &r_core), (MetricId::PageReadsPerSec, &r_pr), (MetricId::VolReadLatencyMs, &r_dl), (MetricId::VolQueueLength, &r_dq), (MetricId::VolWriteLatencyMs, &r_dw),
                     (MetricId::ProcGpu3dPct, &r_gpu), (MetricId::DpcTimePct, &r_dpc), (MetricId::InterruptTimePct, &r_int)] { why.note(id, r); }
     let mark = s.mark_next; s.mark_next = false;
@@ -482,7 +487,7 @@ fn sample_game() {
         disk_write_ms: r_dw.ok().map(|v| (v * 1000.0) as f32), vol: if pdh.map_or(false, |p| p.drive_verified() == Some(true)) { s.gdrive } else { None },
     };
     s.ring.push(smp);
-    pulse_snapshot(&smp, &why);
+    pulse_snapshot(&smp, &why, Some((s.gpid, s.gcreated)));
     s.sess_n += 1;
     if s.sess_n % s.sess_stride == 0 { s.sess.push(smp); if s.sess.len() > 7200 { s.sess = s.sess.iter().step_by(2).copied().collect(); s.sess_stride *= 2; } }
     if opt(O_RECORD) && !s.sess_path.is_empty() { s.sess_buf.push_str(&smp.csv()); s.sess_buf.push('\n'); if s.sess_n % 30 == 0 { flush_session(); } }
@@ -490,6 +495,39 @@ fn sample_game() {
     if s.tick % 5 == 0 { s.browsers_open = procs().iter().any(|p| BROWSERS.contains(&p.name.to_lowercase().as_str())); }
     if let (false, Some(a)) = (s.warned, s.avail_mb) { if a < 700 { s.warned = true; balloon("Memory is very low", &format!("Only {} MB available while playing. Close a browser or check Black Box.", a)); } }
 }
+/// Captures system telemetry even when no game is active, so WebView provenance does not go blank between sessions.
+fn pulse_idle_snapshot(why: &Provenance) {
+    let s = st();
+    let now = now_ms();
+    let smp = Sample {
+        t_ms: now.saturating_sub(s.started_ms),
+        cpu: s.cpu,
+        max_core: None,
+        game_cpu: None,
+        avail_mb: s.avail_mb,
+        commit_pct: s.commit.map(|c| (c.0 * 100.0 / c.1.max(0.1)) as f32),
+        game_ws_mb: None,
+        game_priv_mb: None,
+        page_reads: None,
+        disk_lat_ms: None,
+        disk_queue: None,
+        gpu_util: None,
+        game_io_kbs: None,
+        top_other_cpu: None,
+        fg: false,
+        mark: false,
+        dpc_pct: None,
+        int_pct: None,
+        disk_write_ms: None,
+        vol: None,
+    };
+    let mut idle_why = why.clone();
+    for id in [MetricId::CpuMaxCorePct, MetricId::PageReadsPerSec, MetricId::DpcTimePct, MetricId::InterruptTimePct] {
+        idle_why.set(id, MissingReason::CounterNotOpened);
+    }
+    pulse_snapshot(&smp, &idle_why, None);
+}
+
 /// V12.1 Pulse hardware facts (slow-changing). Unknown stays None; OS/CPU strings are not read here (registry work on the UI thread).
 fn pulse_hw(drive: Option<char>) -> HardwareFacts {
     let s = st();
@@ -499,14 +537,14 @@ fn pulse_hw(drive: Option<char>) -> HardwareFacts {
 const PULSE_HIST: usize = 30;
 /// Builds the canonical context for this tick from the live readers (Sample + same-tick Mem/Perf + Lists) and keeps a bounded history.
 /// Observation only: nothing here decides or changes anything. Contradictions are logged (max 5 lines per session) for field verification.
-fn pulse_snapshot(smp: &Sample, why: &Provenance) {
+fn pulse_snapshot(smp: &Sample, why: &Provenance, game: Option<(u32, u64)>) {
     let s = st();
     let lists = match (s.lists, s.lists_ms.and_then(|t| t.checked_sub(s.started_ms))) {
         (Some(l), Some(t)) => Some((t, l.free_mb << 20, l.standby_mb << 20, l.modified_mb << 20)),
         _ => None,
     };
-    let x = Extras { mem_total: s.mem_raw.map(|m| m.0), mem_load_pct: s.mem_raw.map(|m| m.1), commit_used: s.commit_raw.map(|c| c.0), commit_limit: s.commit_raw.map(|c| c.1), lists };
-    let ctx = boostopia::core::pulse::from_live_with(smp, Some((s.gpid, s.gcreated)), &x, why, s.pulse_hw.clone());
+    let x = Extras { mem_total: s.mem_raw.map(|m| m.0), mem_load_pct: s.mem_raw.map(|m| m.1), commit_used: s.commit_raw.map(|c| c.0), commit_limit: s.commit_raw.map(|c| c.1), process_count: s.process_count, thread_count: s.thread_count, lists };
+    let ctx = boostopia::core::pulse::from_live_with(smp, game, &x, why, s.pulse_hw.clone());
     let c = ctx.contradictions();
     if !c.is_empty() && s.pulse_logged < 5 { s.pulse_logged += 1; log(&format!("pulse: data-quality contradiction at {} s: {:?}", smp.t_ms / 1000, c)); }
     if s.pulse.len() >= PULSE_HIST { s.pulse.pop_front(); }
@@ -949,7 +987,7 @@ fn on_result_inner(r: Res) {
                 say("All discovered games are already saved in your Game Library.");
             }
         },
-        Res::Clean(v) => { s.clean = v; s.clean_busy = false; }
+        Res::Clean(v) => { s.clean = v; s.clean_busy = false; s.clean_loaded = true; }
         Res::CleanDone(m) => { s.clean_busy = false; s.clean_msg = m; }
         Res::Startup(v) => { s.startup = v; s.startup_loaded = true; }
         Res::Events(v, note) => { s.busy = s.busy.saturating_sub(1); s.events = v; s.events_note = note; s.events_loaded = true; }
@@ -1272,6 +1310,74 @@ unsafe extern "system" fn wndproc(hw: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
 
 
 
+fn metric_provenance_entry(
+    metric: Option<&boostopia::core::metric::Metric>,
+    now_session_ms: u64,
+    wall_now_ms: u128,
+) -> String {
+    let Some(metric) = metric else {
+        return "{\"availability\":\"unreported\",\"reason\":\"NoSnapshot\",\"missingReason\":null,\"source\":null,\"unit\":null,\"freshness\":\"Untimed\",\"quality\":\"Missing\",\"observedAtUnixMs\":null,\"ageMs\":null,\"maxAgeMs\":0}".into();
+    };
+    use boostopia::core::metric::{Availability, Unusable};
+    let (availability, missing_reason) = match metric.avail {
+        Availability::Present => ("present", "null".to_string()),
+        Availability::Missing(reason) => ("missing", json_string(&format!("{:?}", reason))),
+    };
+    let reason = match metric.why_unusable(now_session_ms) {
+        Some(Unusable::Missing(missing)) => json_string(&format!("Missing:{:?}", missing)),
+        Some(Unusable::Stale) => json_string("Stale"),
+        Some(Unusable::Invalid) => json_string("Invalid"),
+        None => "null".into(),
+    };
+    let age_ms = metric.observed_ms.and_then(|observed| now_session_ms.checked_sub(observed));
+    let age_json = age_ms.map(|age| age.to_string()).unwrap_or_else(|| "null".into());
+    let observed_unix_json = age_ms
+        .and_then(|age| wall_now_ms.checked_sub(age as u128))
+        .map(|observed| observed.to_string())
+        .unwrap_or_else(|| "null".into());
+    format!(
+        "{{\"availability\":{},\"reason\":{},\"missingReason\":{},\"source\":{},\"unit\":{},\"freshness\":{},\"quality\":{},\"observedAtUnixMs\":{},\"ageMs\":{},\"maxAgeMs\":{}}}",
+        json_string(availability),
+        reason,
+        missing_reason,
+        json_string(&format!("{:?}", metric.source)),
+        json_string(&format!("{:?}", metric.unit)),
+        json_string(&format!("{:?}", metric.freshness(now_session_ms))),
+        json_string(&format!("{:?}", metric.quality(now_session_ms))),
+        observed_unix_json,
+        age_json,
+        metric.max_age_ms
+    )
+}
+
+/// Serializes the newest Pulse context. Metric observed times use a session-relative
+/// monotonic clock internally; age is mapped to Unix time only at the WebView boundary.
+fn web_metric_provenance_json(state: &St) -> String {
+    let now_session_ms = now_ms().saturating_sub(state.started_ms);
+    let wall_now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+    let context = state.pulse.back();
+    let get = |id: MetricId| {
+        metric_provenance_entry(
+            context.and_then(|snapshot| snapshot.metrics.iter().find(|metric| metric.id == id)),
+            now_session_ms,
+            wall_now_ms,
+        )
+    };
+    use MetricId::*;
+    format!(
+        "{{\"cpuPercent\":{},\"maxCorePercent\":{},\"memoryAvailableBytes\":{},\"memoryTotalBytes\":{},\"memoryLoadPercent\":{},\"commitPercent\":{},\"commitUsedBytes\":{},\"commitLimitBytes\":{},\"processCount\":{},\"threadCount\":{},\"freeListBytes\":{},\"standbyBytes\":{},\"modifiedBytes\":{},\"pageReadsPerSec\":{},\"dpcTimePercent\":{},\"interruptTimePercent\":{},\"gameCpuPercent\":{},\"gameWorkingSetBytes\":{},\"gamePrivateBytes\":{},\"gameIoKbPerSec\":{},\"gameGpuPercent\":{},\"gameForeground\":{},\"diskReadLatencyMs\":{},\"diskWriteLatencyMs\":{},\"diskQueueLength\":{}}}",
+        get(CpuTotalPct), get(CpuMaxCorePct), get(MemAvailBytes), get(MemTotalBytes), get(MemLoadPct),
+        get(CommitPct), get(CommitUsedBytes), get(CommitLimitBytes), get(ProcessCount), get(ThreadCount),
+        get(FreeListBytes), get(StandbyBytes), get(ModifiedBytes), get(PageReadsPerSec), get(DpcTimePct),
+        get(InterruptTimePct), get(ProcCpuPct), get(ProcWorkingSetBytes), get(ProcPrivateBytes),
+        get(ProcIoKbPerSec), get(ProcGpu3dPct), get(ProcIsForeground), get(VolReadLatencyMs),
+        get(VolWriteLatencyMs), get(VolQueueLength)
+    )
+}
+
 fn web_metrics_json() -> String {
     let s = st();
     let memory_percent = if s.avail_mb.is_some() { Some(s.ram_pct as f64) } else { None };
@@ -1283,8 +1389,9 @@ fn web_metrics_json() -> String {
     let commit_sub = s.commit.map(|(used, limit)| format!("{:.1} / {:.1} GB used", used, limit))
         .unwrap_or_else(|| "Windows commit reading unavailable".into());
     let game = s.detected_game.as_ref();
+    let provenance = web_metric_provenance_json(s);
     format!(
-        "{{\"memoryValue\":{},\"memorySub\":{},\"memoryPercent\":{},\"cpuValue\":{},\"cpuSub\":{},\"cpuPercent\":{},\"commitValue\":{},\"commitSub\":{},\"commitPercent\":{},\"processCount\":{},\"threadCount\":{},\"gameRunning\":{},\"gameName\":{},\"gamePid\":{},\"boosted\":{}}}",
+        "{{\"memoryValue\":{},\"memorySub\":{},\"memoryPercent\":{},\"cpuValue\":{},\"cpuSub\":{},\"cpuPercent\":{},\"commitValue\":{},\"commitSub\":{},\"commitPercent\":{},\"processCount\":{},\"threadCount\":{},\"gameRunning\":{},\"gameName\":{},\"gamePid\":{},\"boosted\":{},\"provenance\":{}}}",
         json_string(&memory_percent.map(|v| format!("{:.0}%", v)).unwrap_or_else(|| "n/a".into())),
         json_string(&memory_sub),
         memory_percent.map(|v| format!("{:.1}", v)).unwrap_or_else(|| "null".into()),
@@ -1299,13 +1406,59 @@ fn web_metrics_json() -> String {
         if game.is_some() { "true" } else { "false" },
         json_string(game.map(|g| g.0.as_str()).unwrap_or("")),
         game.map(|g| g.1.to_string()).unwrap_or_else(|| "null".into()),
-        if s.boosted { "true" } else { "false" }
+        if s.boosted { "true" } else { "false" },
+        provenance
     )
 }
 
 /// Compact canonical application snapshot for the Redline Web UI.
 /// The detailed Game Library remains on its existing channel so cover images are not
 /// retransmitted on every telemetry tick.
+fn web_capabilities_json(state: &St) -> String {
+    let (event_state, event_reason) = if !state.events_loaded {
+        ("not_loaded", Some("not_loaded_yet"))
+    } else if !state.events_note.is_empty() {
+        ("partial", Some("event_log_source_unavailable"))
+    } else {
+        ("ready", None)
+    };
+    let (hardware_state, hardware_reason) = if state.sys_loading {
+        ("loading", Some("query_running"))
+    } else if state.sys.is_some() {
+        ("ready", None)
+    } else {
+        ("not_loaded", Some("not_loaded_yet"))
+    };
+    let (cleanup_state, cleanup_reason) = if state.clean_busy {
+        ("loading", Some("query_running"))
+    } else if state.clean_loaded {
+        ("ready", None)
+    } else {
+        ("not_loaded", Some("not_loaded_yet"))
+    };
+    let event_reason = event_reason.map(json_string).unwrap_or_else(|| "null".into());
+    let hardware_reason = hardware_reason.map(json_string).unwrap_or_else(|| "null".into());
+    let cleanup_reason = cleanup_reason.map(json_string).unwrap_or_else(|| "null".into());
+    format!(
+        "{{\"gameLibrary\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"gameDetection\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"boostSession\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"blackBox\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"privilegedOperations\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"startupInventory\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"eventLogInventory\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"hardwareInventory\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"cleanupPreview\":{{\"supported\":true,\"state\":{},\"reason\":{}}}}}",
+        json_string(if state.games.is_empty() { "empty" } else { "ready" }),
+        if state.games.is_empty() { json_string("no_saved_game_profiles") } else { "null".into() },
+        json_string(if state.detected_game.is_some() { "detected" } else { "idle" }),
+        if state.detected_game.is_some() { "null".into() } else if state.games.is_empty() { json_string("no_registered_games") } else { json_string("no_registered_game_process") },
+        json_string(if state.boosted { "active" } else { "idle" }),
+        if state.boosted { "null".into() } else { json_string("no_active_game_session") },
+        json_string(if state.boosted { "recording" } else { "idle" }),
+        if state.boosted { "null".into() } else { json_string("no_active_game_session") },
+        json_string(if state.elevated { "available" } else { "restricted" }),
+        if state.elevated { "null".into() } else { json_string("administrator_privileges_required") },
+        json_string(if state.startup_loaded { "ready" } else { "not_loaded" }),
+        if state.startup_loaded { "null".into() } else { json_string("not_loaded_yet") },
+        json_string(event_state), event_reason,
+        json_string(hardware_state), hardware_reason,
+        json_string(cleanup_state), cleanup_reason
+    )
+}
+
 fn web_state_json() -> String {
     let metrics = web_metrics_json();
     let s = st();
@@ -1316,8 +1469,9 @@ fn web_state_json() -> String {
     let selected_game_id = selected_game_id.as_deref().map(json_string).unwrap_or_else(|| "null".into());
     let detected = s.detected_game.as_ref();
     let session_active = s.boosted;
+    let capabilities = web_capabilities_json(s);
     format!(
-        "{{\"status\":{},\"metrics\":{},\"library\":{{\"count\":{},\"selectedGameId\":{}}},\"gameDetection\":{{\"detected\":{},\"name\":{},\"pid\":{}}},\"session\":{{\"active\":{},\"state\":{},\"gameName\":{},\"pid\":{}}},\"startup\":{{\"known\":true,\"enabled\":{}}},\"application\":{{\"version\":{},\"elevated\":{},\"closing\":{}}}}}",
+        "{{\"status\":{},\"metrics\":{},\"library\":{{\"count\":{},\"selectedGameId\":{}}},\"gameDetection\":{{\"detected\":{},\"name\":{},\"pid\":{}}},\"session\":{{\"active\":{},\"state\":{},\"gameName\":{},\"pid\":{}}},\"startup\":{{\"known\":true,\"enabled\":{}}},\"application\":{{\"version\":{},\"elevated\":{},\"closing\":{}}},\"capabilities\":{}}}",
         json_string(&s.msg),
         metrics,
         s.games.len(),
@@ -1332,7 +1486,8 @@ fn web_state_json() -> String {
         if s.kv.bool_or("launch_at_login", false) { "true" } else { "false" },
         json_string(env!("CARGO_PKG_VERSION")),
         if s.elevated { "true" } else { "false" },
-        if s.closing != 0 { "true" } else { "false" }
+        if s.closing != 0 { "true" } else { "false" },
+        capabilities
     )
 }
 

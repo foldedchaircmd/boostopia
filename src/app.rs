@@ -110,7 +110,7 @@ pub struct St {
     // auto-clean
     pub ac: Cfg, pub acs: AcState, pub ac_hist: Vec<AcRecord>, pub ac_running: bool, pub excl: Vec<String>,
     // cleanup
-    pub clean: Vec<(String, u64, u64)>, pub clean_sel: Vec<String>, pub clean_busy: bool, pub clean_msg: String,
+    pub clean: Vec<(String, u64, u64)>, pub clean_sel: Vec<String>, pub clean_busy: bool, pub clean_loaded: bool, pub clean_msg: String,
     // journal / tweaks / startup / events / system
     pub tw: Vec<TwView>, pub jv: JView, pub busy: u32,
     pub startup: Vec<StartItem>, pub startup_loaded: bool,
@@ -148,7 +148,7 @@ impl St {
             ring: Ring::new(90), pdh: None, pdh_idle: None, prev_gcpu: None, prev_io: None, mark_at: None, mark_next: false, incident: None, sess: vec![], sess_stride: 1, sess_n: 0,
             sess_path: String::new(), sess_buf: String::new(), top_other: None, prev_cpu_map: HashMap::new(), prev_cpu_ms: 0, frames: [None, None], frame_err: String::new(), sessions_txt: vec![],
             ac: Cfg::default(), acs: AcState::default(), ac_hist: vec![], ac_running: false, excl: vec![],
-            clean: vec![], clean_sel: vec!["utemp".into(), "dumps".into(), "thumbs".into()], clean_busy: false, clean_msg: String::new(),
+            clean: vec![], clean_sel: vec!["utemp".into(), "dumps".into(), "thumbs".into()], clean_busy: false, clean_loaded: false, clean_msg: String::new(),
             tw: vec![], jv: JView::default(), busy: 0, startup: vec![], startup_loaded: false, events: vec![], events_note: String::new(), events_loaded: false, sys: None, sys_loading: false,
             pz_path: String::new(), pz_cur: String::new(), pz_gb: 6, pz_checked: false, pz_note: String::new(), welcome: false, closing: 0,
         }

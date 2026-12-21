@@ -1361,6 +1361,17 @@ function updateNativeFreshness(){
 function applyLatestNativeState(){
  if(!latestNativeState||!latestNativeState.state)return;
  const state=latestNativeState.state;
+ window.__boostopiaCapabilities=state.capabilities&&typeof state.capabilities==='object'?state.capabilities:{};
+ const caps=window.__boostopiaCapabilities;
+ document.documentElement.dataset.capabilityGameLibrary=String(caps.gameLibrary?.state||'unreported');
+ document.documentElement.dataset.capabilityGameDetection=String(caps.gameDetection?.state||'unreported');
+ document.documentElement.dataset.capabilityBoostSession=String(caps.boostSession?.state||'unreported');
+ document.documentElement.dataset.capabilityBlackBox=String(caps.blackBox?.state||'unreported');
+ document.documentElement.dataset.capabilityPrivilegedOperations=String(caps.privilegedOperations?.state||'unreported');
+ document.documentElement.dataset.capabilityStartupInventory=String(caps.startupInventory?.state||'unreported');
+ document.documentElement.dataset.capabilityEventLogInventory=String(caps.eventLogInventory?.state||'unreported');
+ document.documentElement.dataset.capabilityHardwareInventory=String(caps.hardwareInventory?.state||'unreported');
+ document.documentElement.dataset.capabilityCleanupPreview=String(caps.cleanupPreview?.state||'unreported');
  if(state.metrics&&typeof window.boostopiaNative.receiveMetrics==='function'){
   window.boostopiaNative.receiveMetrics(state.metrics);
  }
