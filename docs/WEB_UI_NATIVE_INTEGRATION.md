@@ -62,17 +62,17 @@ Legacy plain-string actions remain temporarily supported so the existing page ca
 
 ### Current allowlisted command families
 
-- `app.connect`, `app.getSnapshot`
-- `session.boostNow`, `session.restore`, `session.markLag`, `session.closeBrowsers`
-- `games.scan`, `games.addExecutable`, `games.pickRunning`, `games.select`, `games.launch`, `games.remove`, `games.setCover`, `games.openFolder`, `games.setFlag`
-- `startup.load`, `startup.openSettings`, `startup.toggle`, `startup.setEnabled`
-- `settings.setOption`, `settings.setHotkey`
-- `diagnostics.loadCrashes`, `diagnostics.openDumps`, `diagnostics.openIncidents`, `diagnostics.exportReport`
-- `hardware.refresh`, `hardware.openCheck`
-- `journal.refresh`, `journal.undoAll`, `journal.forgetConflicts`
-- `tweaks.refresh`, `tweaks.apply`, `tweaks.applyRecommended`
-- `maintenance.scan`, `maintenance.purgeStandby`, `maintenance.setCategory`, `maintenance.runCleanup`, `maintenance.setAutoClean`
-- `tools.projectZomboid`
+- `app.connect`, `app.get-snapshot`
+- `session.boost-now`, `session.restore`, `session.mark-lag`, `session.close-browsers`
+- `games.scan`, `games.add-executable`, `games.pick-running`, `games.select`, `games.launch`, `games.remove`, `games.set-cover`, `games.open-folder`, `games.set-flag`
+- `startup.load`, `startup.open-settings`, `startup.toggle`, `startup.set-enabled`
+- `settings.set-option`, `settings.set-hotkey`
+- `diagnostics.load-crashes`, `diagnostics.open-dumps`, `diagnostics.open-incidents`, `diagnostics.open-latest-incident`, `diagnostics.export-report`
+- `hardware.refresh`, `hardware.open-check`
+- `journal.refresh`, `journal.undo-all`, `journal.forget-conflicts`
+- `tweaks.refresh`, `tweaks.apply`, `tweaks.apply-recommended`
+- `maintenance.scan`, `maintenance.purge-standby`, `maintenance.set-category`, `maintenance.run-cleanup`, `maintenance.set-auto-clean`
+- `tools.project-zomboid`, `tools.set-pz-heap`, `tools.apply-pz-heap`, `tools.restore-pz-heap`
 
 Unknown commands are rejected. Browser-provided IDs and parameters are validated again in native code. Never accept arbitrary shell commands, registry paths, file paths or executable names from the Web UI.
 
