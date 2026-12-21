@@ -1449,12 +1449,19 @@ fn web_hardware_json() -> String {
 
 fn web_clean_json() -> String {
     let state = st();
-    let rows = state.clean.iter().map(|(id, bytes, files)| format!(
-        "{{\"id\":{},\"bytes\":{},\"files\":{}}}", json_string(id), bytes, files
-    )).collect::<Vec<_>>().join(",");
+    let categories = boostopia::core::cleanup::CATS.iter().map(|category| {
+        let preview = state.clean.iter().find(|row| row.0 == category.id);
+        format!(
+            "{{\"id\":{},\"name\":{},\"note\":{},\"adminRequired\":{},\"optIn\":{},\"selected\":{},\"bytes\":{},\"files\":{}}}",
+            json_string(category.id), json_string(category.name), json_string(category.note),
+            category.admin, category.opt_in, state.clean_sel.iter().any(|id| id == category.id),
+            preview.map(|row| row.1.to_string()).unwrap_or_else(|| "null".into()),
+            preview.map(|row| row.2.to_string()).unwrap_or_else(|| "null".into())
+        )
+    }).collect::<Vec<_>>().join(",");
     format!(
-        "{{\"loading\":{},\"message\":{},\"count\":{},\"items\":[{}]}}",
-        state.clean_busy, json_string(&state.clean_msg), state.clean.len(), rows
+        "{{\"loading\":{},\"message\":{},\"count\":{},\"autoCleanEnabled\":{},\"categories\":[{}]}}",
+        state.clean_busy, json_string(&state.clean_msg), state.clean.len(), state.ac.enabled, categories
     )
 }
 
@@ -1662,7 +1669,14 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
         "diagnostics.openIncidents" => { handle_web_action("open-incident-folder"); Ok("Incident folder requested.".into()) }
         "diagnostics.exportReport" => { dispatch(Act::Export); Ok("Diagnostic report requested.".into()) }
         "hardware.refresh" => { handle_web_action("refresh-hardware"); Ok("Hardware inventory refresh requested.".into()) }
+        "hardware.openCheck" => {
+            let index = param(&request, "index")?.parse::<usize>().map_err(|_| "Invalid hardware setting index.")?;
+            if st().sys.as_ref().and_then(|info| info.checks.get(index)).is_none() { return Err("That Windows setting is no longer available.".into()); }
+            dispatch(Act::OpenCheck(index));
+            Ok("Windows settings page requested.".into())
+        }
         "journal.refresh" | "tweaks.refresh" => { post(Job::Refresh); Ok("Native state refresh requested.".into()) }
+        "tweaks.applyRecommended" => { dispatch(Act::ApplyRec); Ok("Recommended journaled tweaks confirmation requested.".into()) }
         "tweaks.apply" => {
             let id = param(&request, "id")?;
             let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
@@ -1688,6 +1702,23 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
         "journal.forgetConflicts" => { dispatch(Act::ForgetConflicts); Ok("Forget-conflicts confirmation requested.".into()) }
         "journal.undoAll" => { dispatch(Act::UndoAll); Ok("Undo-all operation requested.".into()) }
         "maintenance.scan" => { handle_web_action("disk-cleanup-scan"); Ok("Cleanup preview requested.".into()) }
+        "maintenance.setCategory" => {
+            let id = param(&request, "id")?;
+            let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
+            let index = boostopia::core::cleanup::CATS.iter().position(|category| category.id == id)
+                .ok_or("Unsupported cleanup category.")?;
+            let selected = st().clean_sel.iter().any(|category| category == id);
+            if selected != enabled { dispatch(Act::CleanSel(index)); }
+            webui::sync_native_event("clean", &web_clean_json());
+            Ok("Cleanup category selection saved.".into())
+        }
+        "maintenance.runCleanup" => { dispatch(Act::CleanGo); Ok("Cleanup confirmation requested.".into()) }
+        "maintenance.setAutoClean" => {
+            let enabled = parse_bool(param(&request, "enabled")?, "enabled")?;
+            if st().ac.enabled != enabled { dispatch(Act::AcToggle(0)); }
+            webui::sync_native_event("clean", &web_clean_json());
+            Ok("Auto-Clean preference saved.".into())
+        }
         "maintenance.purgeStandby" => { handle_web_action("standby-list-cleanup"); Ok("Standby cleanup requested.".into()) }
         "tools.projectZomboid" => { handle_web_action("pz-heap-assistant"); Ok("Project Zomboid assistant opened.".into()) }
         _ => Err(format!("Unsupported Web UI command: {}", request.command)),
