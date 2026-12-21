@@ -1032,10 +1032,45 @@ function saveTweakStates(){try{localStorage.setItem('boostopia.tweak-preview.v1'
 function resetTweakStates(){tweakStates={};try{localStorage.removeItem('boostopia.tweak-preview.v1')}catch{}}
 const prefDefaults=[['o_record',true,'Record session CSV while gaming','One sample per second while a game runs. Local only; bounded history.'],['o_hotkey',true,'Ctrl + Alt + B marks a lag moment','Global shortcut. Disable it if another application uses the same binding.'],['o_notify',true,'Tray notifications','Session start, lag marker and cleanup results.'],['o_traymin',false,'Close button minimizes to tray','Off means close triggers orderly shutdown and restoration.']];
 function tweakRow(d,i){const checked=tweakStates[d[0]]??d[1];return `<div class="control-row"><div class="control-copy"><strong>${d[2]}</strong><small>${d[3]} <span style="color:${d[4]==='EXPERIMENTAL'?'var(--warning)':'var(--muted)'}">· ${d[4]}</span></small></div><button class="switch" role="switch" aria-checked="${checked}" data-tweak="${d[0]}" data-title="${escapeHtml(d[2])}" data-detail="${escapeHtml(d[3])}" data-risk="${d[4]}" aria-label="${d[2]}"></button></div>`}
-function tweaks(){return `${pageHead('tweaks')}<div class="notice">CONNECTED TO WINDOWS: these saved Boostopia preferences control the next game boost session. System changes are applied only when a game session starts, recorded by the native Change Journal, and restored when the session ends. A preference being enabled does not mean Windows is currently changed.</div><div class="preview-layout"><div><div class="section-row" style="margin-top:10px"><h2 class="section-title">Gaming experiments</h2><span class="section-meta">OPT-IN / REVERSIBLE</span></div><div class="control-list">${tweakDefaults.map(tweakRow).join('')}</div><div class="section-row"><h2 class="section-title">Application behavior</h2><span class="section-meta">PREFERENCES</span></div><div class="control-list">${prefDefaults.map((d,i)=>tweakRow([d[0],d[1],d[2],d[3],'PREFERENCE'])).join('')}</div></div><aside class="preview-panel" id="tweakPreview"><div class="mini-label">FOCUS PREVIEW / OPTION 01</div><h3>High-performance power plan</h3><p>A/B experiment. The previous plan is restored after the game session if it has not been changed externally.</p><p style="margin-top:13px;font-family:Consolas,monospace;font-size:9px" id="tweakPreviewState">DEFAULT STATE / OFF</p></aside></div><div class="lower-split"><section class="info-block"><h3>Before applying</h3><p>Each option needs an explanation of its scope, privilege requirements, expected behavior and restoration rules.</p></section><section class="info-block"><h3>Restoration</h3><p>Conflicting external changes must be left untouched and reported rather than overwritten.</p><button class="text-link" data-page="journal">OPEN RESTORATION JOURNAL →</button></section></div>`}
+function tweaks(){
+ const native=nativeState.tweaks,items=native?.items||[];
+ const rows=items.map(item=>{
+  const status=item.owned?'MANAGED BY BOOSTOPIA':item.already?'ALREADY ENABLED OUTSIDE BOOSTOPIA':'OFF';
+  const action=item.owned
+   ? "<button class='btn outline' data-native-tweak='"+escapeHtml(item.id)+"' data-enabled='false'>UNDO</button>"
+   : item.already
+    ? "<button class='btn outline' disabled>ALREADY SET</button>"
+    : "<button class='btn' data-native-tweak='"+escapeHtml(item.id)+"' data-enabled='true'>APPLY</button>";
+  return "<div class='control-row'><div class='control-copy'><strong>"+escapeHtml(item.name)+"</strong><small>"+escapeHtml(item.description)+(item.adminRequired?' · Administrator required':'')+(item.rebootRequired?' · Reboot required':'')+"<br>"+escapeHtml(item.section)+" · "+status+(item.conflicts?' · '+item.conflicts+' conflict(s)':'')+"</small></div>"+action+"</div>";
+ }).join('');
+ return pageHead('tweaks')+
+  "<div class='notice'>CONNECTED TO WINDOWS: per-game preferences below control the next game boost session. The Windows tweak catalogue is a separate, explicit operation: every change is recorded in the native Change Journal and is restored only when safe.</div>"+
+  "<div class='preview-layout'><div><div class='section-row' style='margin-top:10px'><h2 class='section-title'>Gaming experiments</h2><span class='section-meta'>SESSION PREFERENCES</span></div><div class='control-list'>"+tweakDefaults.map(tweakRow).join('')+"</div><div class='section-row'><h2 class='section-title'>Application behavior</h2><span class='section-meta'>PERSISTED PREFERENCES</span></div><div class='control-list'>"+prefDefaults.map((d,i)=>tweakRow([d[0],d[1],d[2],d[3],'PREFERENCE'])).join('')+"</div></div><aside class='preview-panel' id='tweakPreview'><div class='mini-label'>FOCUS PREVIEW / OPTION 01</div><h3>High-performance power plan</h3><p>A/B experiment. The previous plan is restored after the game session if it has not been changed externally.</p><p style='margin-top:13px;font-family:Consolas,monospace;font-size:9px' id='tweakPreviewState'>SETTINGS SYNCED FROM WINDOWS</p></aside></div>"+
+  "<div class='section-row'><h2 class='section-title'>Windows tweak catalogue</h2><span class='section-meta'>"+(native?items.length+' NATIVE CONTROLS':'CONNECTING')+"</span></div>"+
+  (native?.items?rows||"<div class='empty-state'><div><h3>No Windows tweaks available</h3></div></div>":"<div class='empty-state'><div><h3>Loading native tweak states</h3><p>The Windows worker supplies ownership, existing state and conflicts.</p></div></div>")+
+  "<div class='file-import'><button class='btn primary' data-native-command='tweaks.applyRecommended'>APPLY RECOMMENDED</button><button class='btn outline' data-native-command='tweaks.refresh'>REFRESH STATUS</button><button class='btn outline' data-page='journal'>OPEN CHANGE JOURNAL</button></div>"+
+  "<div class='notice'>Already-enabled values that Boostopia does not own are left untouched. Conflicting external changes are never overwritten during restoration.</div>";
+}
+
 let imported={A:null,B:null};
 function benchmarks(){let a=imported.A,b=imported.B;return `${pageHead('benchmarks')}<div class="overview-grid"><section class="session-panel" style="min-height:160px"><div class="session-topline"><span class="live-dot"></span> BLACK BOX / GAME-AWARE CAPTURE</div><h2 class="session-title" style="font-size:35px">Capture armed</h2><p class="session-note">The source application maintains a 90-sample rolling buffer during a game session. No live samples exist while idle.</p></section><section class="control-panel"><div class="mini-label">CURRENT SESSION</div><h3>No active game</h3><p>Incident capture becomes available when a listed game launches.</p><button class="btn primary" data-demo="Mark lag">MARK LAG</button></section></div><div class="section-row"><h2 class="section-title">Frame-time comparison</h2><span class="section-meta">LOCAL CSV IMPORT / PRIVATE</span></div><div class="data-row header"><span>CAPTURE</span><span>FRAMES</span><span>AVG FPS</span><span>P95 MS</span><span>1% LOW</span></div>${['A','B'].map(k=>`<div class="data-row"><strong>Capture ${k} · ${a&&k==='A'?escapeHtml(a.name):b&&k==='B'?escapeHtml(b.name):'No file imported'}</strong><span>${(k==='A'?a:b)?.frames??'—'}</span><span>${(k==='A'?a:b)?.avg??'—'}</span><span>${(k==='A'?a:b)?.p95??'—'}</span><span>${(k==='A'?a:b)?.low??'—'}</span></div>`).join('')}<div class="file-import"><button class="btn primary" data-import="A">IMPORT CAPTURE A</button><button class="btn" data-import="B">IMPORT CAPTURE B</button><input class="hidden-file" type="file" id="csvA" accept=".csv,text/csv"><input class="hidden-file" type="file" id="csvB" accept=".csv,text/csv"><button class="btn outline" data-demo="Open incident folder">INCIDENT FOLDER</button></div><div class="lower-split"><section class="info-block"><h3>Incident evidence</h3><p>Diagnosis requires sustained evidence, adequate sensor coverage and the correct measurement scope. Missing counters must never be presented as zero.</p></section><section class="info-block"><h3>Comparison status</h3><p id="compareStatus">Import two compatible PresentMon CSV files to compare frame-time distributions. Data stays in this browser tab and is not uploaded.</p></section></div>`}
-function maintenance(){return `${pageHead('maintenance')}<div class="section-row" style="margin-top:0"><h2 class="section-title">Maintenance tools</h2><span class="section-meta">PREVIEW / NO SYSTEM ACTIONS</span></div><div class="control-list"><div class="control-row"><div class="control-copy"><strong>Smart Auto-Clean</strong><small>Game-aware cleanup using conservative memory-pressure rules. Disabled by default in the source configuration.</small></div><button class="switch" role="switch" aria-checked="false" data-switch="autoclean" aria-label="Smart Auto Clean"></button></div><div class="control-row"><div class="control-copy"><strong>Disk cleanup scan</strong><small>Preview temporary files and bounded cleanup categories before a user confirms deletion.</small></div><button class="btn" data-demo="Disk cleanup scan">SCAN</button></div><div class="control-row"><div class="control-copy"><strong>Standby list cleanup</strong><small>Not a guaranteed FPS improvement. Should be a measured, opt-in action with clear reporting.</small></div><button class="btn outline" data-demo="Standby list cleanup">REVIEW</button></div><div class="control-row"><div class="control-copy"><strong>Project Zomboid heap assistant</strong><small>Only changes the -Xmx token after backup and journal recording; use a conservative memory ceiling.</small></div><button class="btn outline" data-demo="Project Zomboid heap assistant">OPEN</button></div></div><div class="notice">Boostopia must never disable security services, delete arbitrary user files, or promise guaranteed frame-rate gains from cache or memory cleanup.</div>`}
+function maintenance(){
+ const state=nativeState.clean,categories=state?.categories||[];
+ const rows=categories.map(item=>{
+  const bytes=item.bytes===null?'Not scanned':formatNativeBytes(item.bytes);
+  const files=item.files===null?'—':String(item.files);
+  return "<div class='control-row'><div class='control-copy'><strong>"+escapeHtml(item.name)+"</strong><small>"+escapeHtml(item.note)+" · "+bytes+" · "+files+" file(s)"+(item.adminRequired?' · Administrator required':'')+(item.optIn?' · Additional opt-in category':'')+"</small></div><button class='switch' role='switch' aria-checked='"+String(!!item.selected)+"' data-clean-category='"+escapeHtml(item.id)+"' aria-label='Select "+escapeHtml(item.name)+"'></button></div>";
+ }).join('');
+ return pageHead('maintenance')+
+  "<div class='section-row' style='margin-top:0'><h2 class='section-title'>Maintenance tools</h2><span class='section-meta'>NATIVE WINDOWS SERVICES</span></div>"+
+  "<div class='control-list'><div class='control-row'><div class='control-copy'><strong>Smart Auto-Clean</strong><small>Game-aware memory-pressure policy. Only settings stored by the native service are shown here.</small></div><button class='switch' role='switch' aria-checked='"+String(!!state?.autoCleanEnabled)+"' data-switch='autoclean' aria-label='Smart Auto Clean'></button></div></div>"+
+  "<div class='section-row'><h2 class='section-title'>Disk cleanup preview</h2><span class='section-meta'>"+(state?.loading?'SCANNING':state?.count?state.count+' CATEGORIES':'NOT SCANNED')+"</span></div>"+
+  (categories.length?"<div class='control-list'>"+rows+"</div>":"<div class='empty-state'><div class='empty-mark'>"+svg('folder')+"</div><div><h3>Cleanup preview not loaded</h3><p>Scan first. Boostopia only reports bounded, eligible files before a separate deletion confirmation.</p></div></div>")+
+  "<div class='file-import'><button class='btn primary' data-demo='Disk cleanup scan'>SCAN CLEANUP CATEGORIES</button><button class='btn outline' data-native-command='maintenance.runCleanup' "+(!categories.some(item=>item.selected&&item.bytes>0)?'disabled':'')+">REVIEW AND DELETE SELECTED</button><button class='btn outline' data-demo='Standby list cleanup'>PURGE STANDBY LIST</button><button class='btn outline' data-demo='Project Zomboid heap assistant'>PROJECT ZOMBOID ASSISTANT</button></div>"+
+  (state?.message?"<div class='notice'>"+escapeHtml(state.message)+"</div>":"")+
+  "<div class='notice'>Recycle Bin, shader caches and browser caches are opt-in. Files in use are skipped. The native worker performs bounded cleanup; Boostopia never disables security services or deletes arbitrary user files.</div>";
+}
+
 function startup(){
  const state=nativeState.startup,items=state?.items||[];
  const content=!state||!state.loaded
@@ -1210,6 +1245,34 @@ function wireGameActions(root){
 }
 function wirePage(){
   pageContent.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>{focusMemory=document.activeElement;closeDrawer();renderPage(b.dataset.page)}));
+  pageContent.querySelectorAll('[data-native-command]').forEach(b=>b.addEventListener('click',()=>{
+    if(b.disabled)return;
+    const command=b.dataset.nativeCommand;
+    const run=()=>nativeRequest(command).then(message=>toastMsg(message)).catch(()=>{});
+    if(command==='tweaks.applyRecommended'){
+      if(window.confirm('Apply the recommended Windows tweaks? Every change is recorded in the Change Journal and may require administrator permission.'))run();
+    }else if(command==='journal.undoAll'){
+      if(window.confirm('Undo every change Boostopia owns? External changes are left untouched.'))run();
+    }else if(command==='journal.forgetConflicts'){
+      if(window.confirm('Forget the conflict records? Current Windows values will not be changed.'))run();
+    }else if(command==='maintenance.runCleanup'){
+      if(window.confirm('Delete the eligible files in the selected categories? Files in use are skipped.'))run();
+    }else run();
+  }));
+  pageContent.querySelectorAll('[data-startup-item]').forEach(b=>b.addEventListener('click',()=>{
+    nativeRequest('startup.toggle',{index:Number(b.dataset.startupItem)}).then(toastMsg).catch(()=>{});
+  }));
+  pageContent.querySelectorAll('[data-hardware-check]').forEach(b=>b.addEventListener('click',()=>{
+    nativeRequest('hardware.openCheck',{index:Number(b.dataset.hardwareCheck)}).then(toastMsg).catch(()=>{});
+  }));
+  pageContent.querySelectorAll('[data-native-tweak]').forEach(b=>b.addEventListener('click',()=>{
+    nativeRequest('tweaks.apply',{id:b.dataset.nativeTweak,enabled:b.dataset.enabled==='true'}).then(toastMsg).catch(()=>{});
+  }));
+  pageContent.querySelectorAll('[data-clean-category]').forEach(b=>b.addEventListener('click',()=>{
+    const next=b.getAttribute('aria-checked')!=='true',id=b.dataset.cleanCategory;
+    b.setAttribute('aria-checked',String(next));
+    nativeRequest('maintenance.setCategory',{id,enabled:next}).then(toastMsg).catch(()=>b.setAttribute('aria-checked',String(!next)));
+  }));
   pageContent.querySelectorAll('[data-demo]').forEach(b=>b.addEventListener('click',()=>{
     sfx('press');
     const action=b.dataset.demo,command=commandForDemo(action);
@@ -1229,6 +1292,11 @@ function wirePage(){
     if(b.hasAttribute('data-tweak')){
       const key=b.dataset.tweak,previous=!val;
       nativeRequest('settings.setOption',{key,enabled:val}).then(message=>{tweakStates[key]=val;showTweakPreview(b);toastMsg(message);}).catch(()=>{b.setAttribute('aria-checked',String(previous));});
+      return
+    }
+    if(b.dataset.switch==='autoclean'){
+      const previous=!val;
+      nativeRequest('maintenance.setAutoClean',{enabled:val}).then(toastMsg).catch(()=>b.setAttribute('aria-checked',String(previous)));
       return
     }
     toastMsg('Preview state changed. No Windows setting was modified.');
