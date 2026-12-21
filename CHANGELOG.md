@@ -5,6 +5,8 @@
 - A clean empty store scan is described as “no store-managed games found in available sources”, not as proof that no games are installed; custom or unsupported libraries may still exist.
 - Hardware inventory now reports which primary fields were unavailable (OS, CPU, physical memory, GPU, display, power plan, commit or pagefile) and marks the request partial instead of returning an unqualified success when those fields are missing.
 - **Still open:** source-level availability for startup inventory and cleanup preview, structured outcomes for other diagnostic jobs, cancellation/timeouts, per-feature capability/provenance, preview/demo audit and native Windows acceptance.
+- **CI verified:** run [#50823249088](https://github.com/foldedchaircmd/boostopia/actions/runs/50823249088) passed for `227f91c8d67766c5c4390f4ebbc33cee66f6df1d`: 203 Linux tests passed; Windows check, release build, PE inspection and package upload all passed.
+- **Artifact verified:** `Boostopia-227f91c8-windows-x64-gnullvm.zip`, SHA-256 `5d3583de7a6ffbcc785eeaec2589ed81059a6d3df800123003e95222208a01bc`; all five payload files passed the internal SHA-256 manifest.
 
 ## 2026-12-21 — Milestone 0 partial: request-level worker aggregation
 - Added a per-request tracker for successfully queued jobs, in-flight work, result messages and failures. Dispatch remains open until the native action handler finishes enqueueing, preventing a fast first worker result from completing a multi-job action prematurely.
