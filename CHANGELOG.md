@@ -13,7 +13,7 @@
 - Removed the old localStorage-only tweak-preview state. The Tweaks page reset now restores native global/session options while preserving Global Auto-Boost and per-game profile values.
 - Added Web UI confirmations before applying/undoing individual native tweaks, enabling per-game crash dumps, purging standby memory, or changing/restoring the Project Zomboid heap. Saved game-session preferences are persisted by the native host and do not claim the corresponding Windows change is already active.
 - Added Web UI integration architecture and roadmap documentation. Added a CI Node.js syntax check for all inline JavaScript blocks.
-- **Validation:** CI run 50710717017 passed on `aa5017302bbd67f933a75a7ffaf678ac05dda784`: Linux tests, Web UI syntax/bridge checks, Windows target check, release build, PE inspection and package upload. Later source changes are being checked on the current branch head; physical Windows runtime validation remains pending.
+- **Validation:** CI run 50710717017 passed on `aa5017302bbd67f933a75a7ffaf678ac05dda784`: 206 Linux library tests, Web UI syntax/bridge checks, Windows target check, release build, PE inspection and package upload. Subsequent source changes added native Global Auto-Boost and final default alignment; CI for the newest branch head is pending. Physical Windows runtime validation remains pending.
 
 # Changelog
 
