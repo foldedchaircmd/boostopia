@@ -896,7 +896,11 @@ fn on_result(r: Res) {
             if m.contains("Crash dumps on for ") || m.contains("Crash dumps off:") || m.contains("Crash dumps were not enabled by Boostopia.") {
                 if let Some(pending)=s.kv.get("pending_dump").map(String::from) {
                     if let Some((exe,on))=pending.rsplit_once('|') {
-                        if let Some(game)=s.games.iter_mut().find(|g|g.exe().eq_ignore_ascii_case(exe)) { game.dumps=on=="1"; save_games(); }
+                        if let Some(game)=s.games.iter_mut().find(|g|g.exe().eq_ignore_ascii_case(exe)) {
+                            game.dumps=on=="1";
+                            save_games();
+                            webui::sync_games_force();
+                        }
                     }
                     set("pending_dump","");
                 }
