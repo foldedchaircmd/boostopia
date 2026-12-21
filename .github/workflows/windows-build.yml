@@ -6,7 +6,7 @@ name: windows-build
 on:
   workflow_dispatch:
   push:
-    branches: [main, session2-provenance]
+    branches: [main, session2-provenance, dev/redline-integrated-foundation]
   pull_request:
 
 permissions:
