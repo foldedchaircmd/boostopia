@@ -45,6 +45,7 @@ jobs:
             tools/ci/install-llvm-mingw.sh \
             tools/ci/package_windows.py \
             tools/ci/test_package_windows.py \
+            tools/ci/check_web_ui.py \
             tools/toolchain.env
           do
             test -f "$f" || {
@@ -62,6 +63,8 @@ jobs:
           python3 -m py_compile \
             tools/ci/package_windows.py \
             tools/ci/test_package_windows.py
+          python3 -m py_compile tools/ci/check_web_ui.py
+          python3 tools/ci/check_web_ui.py
 
           python3 -m unittest discover \
             -s tools/ci \
