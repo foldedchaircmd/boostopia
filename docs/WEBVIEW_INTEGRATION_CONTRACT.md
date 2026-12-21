@@ -1,0 +1,114 @@
+# Boostopia WebView Integration Contract
+
+**Purpose:** prevent future feature work from becoming detached from the actual Redline Phantom v7.4 product UI.
+
+## Authoritative starting point
+
+- Repository: `foldedchaircmd/boostopia`
+- Source commit supplied in the user's working Windows package: `fb96edb25ae9d67c6f381ea560614c5d2f4a685b`
+- Bundled interface: `web/index.html` (Redline Phantom v7.4, approximately 600 KB)
+- WebView host: `src/webui.rs`
+- Native action/state owner: `src/main.rs`
+- Serialized background worker: `src/worker.rs`
+- Existing reversible-operation journal and process identity logic must be reused.
+
+The uploaded package's `BUILD_INFO.txt` identifies the above source commit. The development branch `dev/redline-integrated-foundation` is based directly on that commit. The native-only `stable-version` branch and the previous `dev/evidence-foundation` experiment are not the feature foundation for this work.
+
+## Product/UI invariants
+
+1. The supplied Redline HTML/CSS/JS is the product interface and visual source of truth. Preserve its layout, typography, colors, transitions, artwork, startup animation and interaction design. Do not recreate the UI in native GDI, replace it with a new design, or partially reproduce it.
+2. Every user-visible feature must be implemented end-to-end: Web UI control/view, native command handling, worker/OS implementation where required, persisted state where appropriate, result/error feedback, and tests.
+3. No fake telemetry, decorative toggles, localStorage-only settings represented as system controls, preview-only actions represented as successful operations, or toast messages claiming success before native confirmation.
+4. The UI must show actual backend state. A setting is not enabled because the browser toggled its own `aria-checked`; the native state snapshot is authoritative.
+5. The UI must not poll Windows directly. Rust owns collection and sends snapshots/events to the WebView.
+6. Keep all existing data local. No accounts, telemetry upload, anonymous sharing, background network dependency or hidden auto-update service.
+7. Missing, unsupported or stale measurements must remain explicitly unavailable/unknown, with source, unit, timestamp and reason where available.
+8. All Windows/process mutations must use the existing serialized worker and journal-before-mutation, exact pre-state capture, PID + creation-time + path validation, post-write verification, conflict-safe restoration and crash recovery. Never create a parallel mutation path.
+9. No CPU/GPU temperature metrics. Do not claim memory-channel topology from DIMM slot labels. Never promise generic FPS gains.
+
+## Current WebView bridge observed at the supplied commit
+
+### Browser to native
+
+- WebView2 receives string messages in `src/webui.rs` and forwards them to `handle_web_action` in `src/main.rs`.
+- Existing action families include `get-games`, `get-startup`, `select:<id>`, `launch:<id>`, `remove:<id>`, `game-folder:<id>`, `game-cover:<id>`, `game-flag:<id>:<flag>`, startup/hotkey commands, game scans, hardware refresh, crash records and maintenance actions.
+- `data-demo` buttons send human-readable strings. Unsupported actions are only logged by native code; the browser currently displays a generic "Sent to Boostopia" toast regardless of whether the action was accepted.
+- Game detail buttons have explicit `data-game-action` routing and stable game IDs.
+- The five Game Experiments switches (`o_power`, `o_search`, `o_bg`, `o_prio`, `o_focus`) currently write only to `localStorage` as preview state. They do not invoke a native Windows operation. The browser explicitly says "No Windows setting was modified." They must not be treated as functional tuning controls until fully connected.
+
+### Native to browser
+
+- `webui::sync_metrics` calls `window.boostopiaNative.receiveMetrics(snapshot)`.
+- `webui::sync_games` calls `receiveGames(snapshot)`.
+- `sync_status` and `sync_startup` provide status/startup updates.
+- `on_tick` computes system memory/CPU/commit/process/thread metrics and registered-game detection; it sends a metrics snapshot on the adaptive UI tick.
+- Game detection intentionally distinguishes "registered game detected" from "Auto-boost is enabled"; do not collapse these into one state.
+- The Web UI currently accepts live metric fields and updates DOM nodes with `data-live-value`, `data-live-sub`, `data-live-percent` and `data-live-bar`.
+
+## Known integration debt to address before adding more features
+
+1. **No command acknowledgement contract.** A browser toast currently means only "message posted", not "native action accepted", "worker started", or "operation succeeded". Introduce explicit request IDs and accepted/running/succeeded/failed outcomes. Long-running actions must report final worker results.
+2. **Stringly typed commands.** Replace ad-hoc labels as the long-term contract with a versioned command envelope and typed payloads. During migration, retain a compatibility adapter for existing actions and do not break current game-library commands.
+3. **No canonical state snapshot.** Add a versioned native-to-WebView snapshot that contains application status, live system metrics, detected/running game, selected game, library state, active session/boost state, and per-feature capability/availability. Keep domain-specific snapshots where useful, but define one source of truth and explicit timestamps.
+4. **No stale-data indicator.** Each telemetry snapshot needs an observation timestamp/sequence; UI should visibly distinguish live, stale, unavailable and unsupported data.
+5. **Page re-entry can lose current state.** Retain the latest native snapshot and replay it after page initialization/navigation and when the relevant page is rendered, not only when a new timer tick happens.
+6. **Preview labels and local-only toggles.** Audit every `data-demo`, `data-tweak`, `data-pref`, `data-switch` and `data-game-action`. Separate cosmetic preferences from Windows settings. Do not silently turn preview state into OS mutations.
+7. **Error reporting is incomplete.** Log bridge receive, validation, dispatch, worker completion and UI delivery with correlation IDs. Never silently ignore unsupported or malformed actions.
+8. **WebView thread ownership.** Keep WebView2 COM/controller operations on the owning STA/UI thread. Worker threads must post owned messages to the UI thread; never call WebView2 from arbitrary worker threads.
+
+## Required implementation pattern for every feature
+
+1. **Data model:** typed Rust structs/enums, explicit units/scope/source/quality/timestamp/missing reason, schema version where persisted.
+2. **Backend:** read-only collection or journaled operation in the correct worker. Add timeout/cancellation for slow collectors.
+3. **Bridge:** versioned request/event type, validation, request ID, explicit response and state update.
+4. **Web UI:** add the control/card/chart/detail to the existing Redline page; bind to the native snapshot; loading/empty/error/stale states included; preserve the current design language.
+5. **Persistence:** migrations and backward compatibility for existing settings, games and CSV data.
+6. **Tests:** pure model/serialization tests, bridge command tests, fixtures, failure/timeout/restore tests and UI contract tests.
+7. **Acceptance:** verify on Windows that the exact UI control invokes the native operation, native state changes, UI reflects the confirmed result, failure is visible, and restoration/restart behavior is correct.
+
+A feature is not complete when only the Rust code or only the HTML has been added.
+
+## Recommended first work slice: reconnect and verify the existing UI
+
+Before adding F02/F25 or any other research feature:
+
+- Build a complete inventory of every browser-to-native command and every native-to-browser event.
+- Add bridge acknowledgement/error results so the UI cannot report success on message-post alone.
+- Define and send a canonical, timestamped state snapshot; cache/replay it across page navigation.
+- Confirm metrics update cadence, registered-game detection, selected-game state, library changes and worker completion on the existing UI.
+- Audit and visibly label every preview-only control. Keep them preview-only until its backend and restoration behavior exist.
+- Add a bridge diagnostics page/panel in the existing Redline design (connection state, last snapshot, last action, pending request, last error); no secrets or external telemetry.
+- Add integration tests for the actual action strings and payload shapes used by `web/index.html`.
+
+Only after this reconnection slice passes native Windows testing should F02 + F25 (run fingerprint and open evidence format) be implemented, with their views integrated into the Web UI from the same PR.
+
+## Feature roadmap integration requirements
+
+The research roadmap F01–F30 remains the product roadmap, with its existing safety decisions:
+- Build F02 + F25 before F01.
+- F20 Event 41 classifier correction and fixture tests are an early correctness task.
+- F08/F10/F11/F12 are read-only facts/advisors; show source, observation time, capability versus enabled/running state and unknown values correctly.
+- F05/F04/F06/F21/F22 add import, timeline, crash packet and reliability history views in the existing Web UI.
+- F01 Experiment Harness must be a complete Web UI workflow with baseline/test setup, progress, restore state and evidence-backed verdict.
+- F15 is the first tuning candidate only after the Harness; use exact pre-state and restoration. Never apply process tuning to the foreground game or Boostopia/WebView2.
+- F27/F29 can proceed as UI-led parallel work; F28 follows durable evidence.
+- F17 service-blocking Update Guard is rejected; replace with read-only update activity notice and user-controlled Windows links.
+- F18 fullscreen optimization flag remains deferred pending supported mechanism and real testing.
+- F26 signed tuning recipes remain a moonshot, not near-term work.
+- Keep local-first/offline, no anonymous sharing, no temperatures and no unsupported performance promises.
+
+Every roadmap item must name the Redline page/component where it appears, the native snapshot/command it consumes, the worker or model that implements it, and its Windows acceptance tests.
+
+## Definition of done
+
+A feature may be marked complete only when:
+- its Redline UI exists in `web/index.html`;
+- its browser command/event is defined and validated;
+- its Rust state/model and backend implementation exist;
+- its UI displays confirmed backend state, including unavailable/error/stale states;
+- persistence/migration and rollback behavior are tested where relevant;
+- CI passes;
+- the exact package is smoke-tested on Windows;
+- the active handoff records the exact commit, artifact, CI and native test result.
+
+Cross-compilation alone is not native acceptance.
