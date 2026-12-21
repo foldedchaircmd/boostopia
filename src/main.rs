@@ -901,7 +901,7 @@ fn on_result(r: Res) {
                     set("pending_dump","");
                 }
             }
-            webui::sync_status(&m); say(m);
+            webui::sync_status(&m); webui::sync_native_event("pz", &web_pz_json()); say(m);
         }
         Res::Popup(m) => {
             s.busy = s.busy.saturating_sub(1);
@@ -1465,6 +1465,18 @@ fn web_hardware_json() -> String {
     )
 }
 
+fn web_pz_json() -> String {
+    let state = st();
+    let found = !state.pz_path.is_empty();
+    let file = state.pz_path.rsplit(['\\\\', '/']).next().unwrap_or(&state.pz_path);
+    let max_gb = boostopia::core::parse::pz_heap_max_gb(state.ram_total);
+    format!(
+        "{{\"checked\":{},\"found\":{},\"file\":{},\"current\":{},\"targetGb\":{},\"maxGb\":{},\"note\":{}}}",
+        state.pz_checked, found, json_string(if found { file } else { "" }),
+        json_string(&state.pz_cur), state.pz_gb, max_gb, json_string(&state.pz_note)
+    )
+}
+
 fn web_incident_json(findings: &[diag::Finding], path: &str, events: &[String]) -> String {
     let rows = findings.iter().map(|finding| format!(
         "{{\"title\":{},\"evidence\":{},\"interpretation\":{}}}",
@@ -1790,7 +1802,32 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
             Ok("Auto-Clean preference saved.".into())
         }
         "maintenance.purgeStandby" => { handle_web_action("standby-list-cleanup"); Ok("Standby cleanup requested.".into()) }
-        "tools.projectZomboid" => { handle_web_action("pz-heap-assistant"); Ok("Project Zomboid assistant opened.".into()) }
+        "tools.projectZomboid" => {
+            dispatch(Act::PzFind);
+            webui::sync_native_event("pz", &web_pz_json());
+            Ok("Project Zomboid configuration scan requested.".into())
+        }
+        "tools.setPzHeap" => {
+            let gb = param(&request, "gb")?.parse::<u32>().map_err(|_| "Invalid heap size.")?;
+            if st().pz_path.is_empty() { return Err("Find the Project Zomboid configuration file first.".into()); }
+            let max_gb = boostopia::core::parse::pz_heap_max_gb(st().ram_total);
+            if gb < 1 || gb > max_gb { return Err(format!("Heap size must be between 1 and {} GB for the reported RAM capacity.", max_gb)); }
+            st().pz_gb = gb;
+            webui::sync_native_event("pz", &web_pz_json());
+            Ok("Heap target updated.".into())
+        }
+        "tools.applyPzHeap" => {
+            if st().pz_path.is_empty() { return Err("Find the Project Zomboid configuration file first.".into()); }
+            dispatch(Act::PzApply);
+            webui::sync_native_event("pz", &web_pz_json());
+            Ok("Heap change submitted with backup and journal.".into())
+        }
+        "tools.restorePzHeap" => {
+            if st().pz_path.is_empty() { return Err("Find the Project Zomboid configuration file first.".into()); }
+            dispatch(Act::PzRestore);
+            webui::sync_native_event("pz", &web_pz_json());
+            Ok("Heap restore submitted.".into())
+        }
         _ => Err(format!("Unsupported Web UI command: {}", request.command)),
     }
 }
