@@ -123,7 +123,7 @@ fn record_request_result(context: &RequestContext, result: &Res) {
         Res::Exported(path) => Some((format!("Report saved: {}", path), true)),
         Res::Frames { res: Ok((_, name)), .. } => Some((format!("Frame-time import completed: {}.", name), true)),
         Res::Frames { res: Err(error), .. } => Some((format!("Frame-time import failed: {}", error), false)),
-        Res::ShutdownDone { remaining, .. } => Some((format!("Shutdown restore finished; {} journal entr(ies) remain.", remaining), remaining == 0)),
+        Res::ShutdownDone { remaining, .. } => Some((format!("Shutdown restore finished; {} journal entr(ies) remain.", remaining), *remaining == 0)),
         _ => None,
     };
     if let Some((message, succeeded)) = outcome { context.tracker.record(&message, succeeded); }
