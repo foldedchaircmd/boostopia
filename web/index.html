@@ -1035,11 +1035,11 @@ function tweakRow(d,i){const checked=tweakStates[d[0]]??d[1];return `<div class=
 function tweaks(){
  const native=nativeState.tweaks,items=native?.items||[];
  const rows=items.map(item=>{
-  const status=item.owned?'MANAGED BY BOOSTOPIA':item.already?'ALREADY ENABLED OUTSIDE BOOSTOPIA':'OFF';
+  const status=item.owned?'MANAGED BY BOOSTOPIA':item.already?'TARGET STATE PRESENT OUTSIDE BOOSTOPIA':'OFF';
   const action=item.owned
    ? "<button class='btn outline' data-native-tweak='"+escapeHtml(item.id)+"' data-enabled='false'>UNDO</button>"
    : item.already
-    ? "<button class='btn outline' disabled>ALREADY SET</button>"
+    ? "<button class='btn outline' disabled>TARGET PRESENT</button>"
     : "<button class='btn' data-native-tweak='"+escapeHtml(item.id)+"' data-enabled='true'>APPLY</button>";
   return "<div class='control-row'><div class='control-copy'><strong>"+escapeHtml(item.name)+"</strong><small>"+escapeHtml(item.description)+(item.adminRequired?' · Administrator required':'')+(item.rebootRequired?' · Reboot required':'')+"<br>"+escapeHtml(item.section)+" · "+status+(item.conflicts?' · '+item.conflicts+' conflict(s)':'')+"</small></div>"+action+"</div>";
  }).join('');
@@ -1076,7 +1076,7 @@ function startup(){
  const content=!state||!state.loaded
   ? "<div class='empty-state'><div class='empty-mark'>"+svg('clock')+"</div><div><h3>Startup inventory not loaded</h3><p>Request the Windows startup inventory to review enabled and disabled startup entries.</p></div></div>"
   : items.length
-   ? "<div class='control-list'>"+items.map((item,index)=>"<div class='control-row'><div class='control-copy'><strong>"+escapeHtml(item.name)+"</strong><small>"+escapeHtml(item.place)+" · "+escapeHtml(item.executable||'Executable unavailable')+(item.adminRequired?' · Administrator required':'')+(item.owned?' · Managed by Boostopia':'')+"</small></div><span class='section-meta'>"+(item.enabled?'ENABLED':'DISABLED')+"</span><button class='btn outline' data-startup-item='"+index+"'>"+(item.enabled?'DISABLE':'ENABLE')+"</button></div>").join('')+"</div>"
+   ? "<div class='control-list'>"+items.map((item,index)=>"<div class='control-row'><div class='control-copy'><strong>"+escapeHtml(item.name)+"</strong><small>"+escapeHtml(item.place)+" · "+escapeHtml(item.executable||'Executable unavailable')+(item.adminRequired?' · Administrator required':'')+(item.owned?' · Managed by Boostopia':'')+"</small></div><span class='section-meta'>"+(item.enabled?'ENABLED':'DISABLED')+"</span><button class='btn outline' data-startup-item='"+escapeHtml(item.key)+"'>"+(item.enabled?'DISABLE':'ENABLE')+"</button></div>").join('')+"</div>"
    : "<div class='empty-state'><div class='empty-mark'>"+svg('check')+"</div><div><h3>No startup entries found</h3><p>Windows did not return any supported startup entries.</p></div></div>";
  return pageHead('startup')+
   "<div class='section-row'><h2 class='section-title'>Windows startup inventory</h2><span class='section-meta'>"+(state?.loaded?'LOADED · '+items.length+' ITEMS':'NOT LOADED')+"</span></div>"+
@@ -1240,6 +1240,7 @@ function wireGameActions(root){
      return;
    }
    const command=commands[action];if(!command)return;
+   if(action==='remove'&&!window.confirm('Remove '+(game?.name||'this game')+' from your local Game Library? The installed game files will not be deleted.'))return;
    nativeRequest(command,{id}).then(message=>toastMsg(message)).catch(()=>{});
   }));
 }
@@ -1260,7 +1261,7 @@ function wirePage(){
     }else run();
   }));
   pageContent.querySelectorAll('[data-startup-item]').forEach(b=>b.addEventListener('click',()=>{
-    nativeRequest('startup.toggle',{index:Number(b.dataset.startupItem)}).then(toastMsg).catch(()=>{});
+    nativeRequest('startup.toggle',{key:b.dataset.startupItem}).then(toastMsg).catch(()=>{});
   }));
   pageContent.querySelectorAll('[data-hardware-check]').forEach(b=>b.addEventListener('click',()=>{
     nativeRequest('hardware.openCheck',{index:Number(b.dataset.hardwareCheck)}).then(toastMsg).catch(()=>{});
