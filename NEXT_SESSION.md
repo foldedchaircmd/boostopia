@@ -1,10 +1,11 @@
 # Boostopia — next session (Milestone 0: reconnect the Redline Web UI)
 
 **Current branch:** `dev/redline-integrated-foundation`  
-**Current application source commit:** `227f91c8d67766c5c4390f4ebbc33cee66f6df1d`  
+**Current application source commit:** `a663a230969ec6285830a58f33b97fc5ece385e5`  
 **Product UI:** the supplied Redline Phantom v7.4 WebView in `web/index.html` is authoritative. Do not replace it with native GDI or build a parallel UI.
 
 ## Verified CI evidence
+GitHub Actions run [#50825663213](https://github.com/foldedchaircmd/boostopia/actions/runs/50825663213) completed successfully on 21 Dec 2026 for application source commit `a663a230969ec6285830a58f33b97fc5ece385e5`: 205 Linux tests passed; Windows gnullvm check, optimized release build, PE32+ AMD64 inspection, package and upload all passed.
 GitHub Actions run [#50823249088](https://github.com/foldedchaircmd/boostopia/actions/runs/50823249088) completed successfully for application source commit `227f91c8d67766c5c4390f4ebbc33cee66f6df1d`: 203 Linux tests passed; the Windows gnullvm check, optimized release build, PE32+ AMD64 inspection and package upload all passed.
 GitHub Actions run [#50816085801](https://github.com/foldedchaircmd/boostopia/actions/runs/50816085801) completed successfully on 21 Dec 2026 for application source commit `fe7f19be58c6a30e8e29e6e7e8600f53208c0ce1`: 203 Linux tests passed; Windows gnullvm check, optimized release build, PE32+ AMD64 inspection, package and upload all passed.
 GitHub Actions run [#50814687113](https://github.com/foldedchaircmd/boostopia/actions/runs/50814687113) completed successfully on 21 Dec 2026 for application source commit `af164cb5fa5e7aaba84bc6c9f65bcdacf755cd2c`: 203 Linux tests passed; Windows gnullvm check, optimized release build, PE32+ AMD64 inspection, package and upload all passed.
@@ -26,22 +27,22 @@ The CI pipeline has passed on the referenced session branch. Gate 0 is **not clo
 - [x] Add explicit outcomes for Boost Start/Stop, Auto-Clean, event-log queries and report export; surface partial failures and report/history write errors.
 - [x] Aggregate top-level and nested worker jobs per request; wait for dispatch to finish and the pending count to drain before terminal completion. Queue rejection and shutdown skips report failure.
 - [x] Add explicit partial outcomes for store-library scanning and hardware inventory, including inaccessible source counts and unavailable primary fields.
-- [ ] Add source-level availability for startup inventory and cleanup preview, structured outcomes for remaining diagnostics, and worker cancellation/timeouts.
-- [ ] Extend state provenance with per-metric observation times and per-feature capability/availability reason codes.
+- [ ] Add source-level availability for startup inventory and cleanup preview, extend capability reasons to remaining controls/diagnostics, and add worker cancellation/timeouts.
+- [x] Add per-metric source, observation time, age, freshness, quality and missing-reason provenance to the canonical metrics snapshot; include initial feature capability/state/reason records in canonical state.
 - [x] Define schema-v1 timestamped/sequence-numbered canonical state snapshots and replay after Web UI initialization; retain latest state across SPA navigation and reapply after page rendering.
 - [ ] Audit all preview/demo/local-only UI controls; do not represent browser-only state as an applied Windows setting.
 
 ## Verified Windows build artifact
-- Workflow run: https://github.com/foldedchaircmd/boostopia/actions/runs/50823249088
-- Application source commit: `227f91c8d67766c5c4390f4ebbc33cee66f6df1d`
-- Package: `Boostopia-227f91c8-windows-x64-gnullvm.zip`
-- SHA-256: `5d3583de7a6ffbcc785eeaec2589ed81059a6d3df800123003e95222208a01bc`
+- Workflow run: https://github.com/foldedchaircmd/boostopia/actions/runs/50825663213
+- Application source commit: `a663a230969ec6285830a58f33b97fc5ece385e5`
+- Package: `Boostopia-a663a230-windows-x64-gnullvm.zip`
+- SHA-256: `458fa6cfc9c6dd84d77d1393d4a6c7b6e96f2ce30f3307004f205a7ae13abd3f`
 - Internal `SHA256SUMS.txt` manifest: all five payload files verified.
 - `BUILD_INFO.txt` explicitly states the executable was cross-built on GitHub-hosted Linux and native Windows runtime remains unverified.
 - `BUILD_INFO.txt` explicitly states the executable was cross-built on GitHub-hosted Linux and native Windows runtime remains unverified.
 
 ## Next implementation slice
-Continue Milestone 0 by adding source-level availability for startup inventory and cleanup preview, then add per-feature capability/availability reason codes and per-metric observation provenance. Audit preview/demo/local-only controls. Preserve existing game IDs, page IDs, worker serialization, process identity checks, journal-before-mutation and restore behavior. Audit preview/demo/local-only controls after the bridge lifecycle work. Preserve existing game IDs, page IDs, worker serialization, process identity checks, journal-before-mutation and restore behavior.
+Continue Milestone 0 by adding source-level availability for startup inventory and cleanup preview, extending capability reasons to remaining controls/diagnostics, and adding worker cancellation/timeouts. Audit preview/demo/local-only controls and perform the native Windows UI/bridge smoke test. Preserve existing game IDs, page IDs, worker serialization, process identity checks, journal-before-mutation and restore behavior. Audit preview/demo/local-only controls after the bridge lifecycle work. Preserve existing game IDs, page IDs, worker serialization, process identity checks, journal-before-mutation and restore behavior.
 
 ---- Previous handoff ----
 # Boostopia — next session (after V12.1 Pulse Wiring)

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-21 — Milestone 0 partial: metric provenance and feature capability snapshots
+- Redline's canonical metrics payload now includes per-metric availability, missing reason, source, unit, freshness, quality, observation time, age and max age for CPU, memory, commit, process/thread counts, memory-list, game-process, and PDH readings.
+- System Pulse contexts are captured during idle monitoring as well as active game sessions. This keeps the latest system provenance available in the Overview even when no game is being boosted; process-scoped metrics remain NotApplicable outside a game session.
+- Added explicit Pulse provenance tests for CPU sensor failure versus first-sample priming and for process/thread count values and their Win32 source.
+- Added initial canonical feature capability/state/reason records for Game Library, game detection, boost, Black Box, privileged operations, startup, event logs, hardware inventory and cleanup preview. Redline retains these records and their states on the document root.
+- **CI verified:** run [#50825663213](https://github.com/foldedchaircmd/boostopia/actions/runs/50825663213) passed for `a663a230969ec6285830a58f33b97fc5ece385e5`: 205 Linux tests passed; Windows gnullvm check, optimized release build, PE32+ AMD64 inspection and package upload all passed.
+- **Artifact verified:** `Boostopia-a663a230-windows-x64-gnullvm.zip`, SHA-256 `458fa6cfc9c6dd84d77d1393d4a6c7b6e96f2ce30f3307004f205a7ae13abd3f`; all five payload files passed the internal `SHA256SUMS.txt` manifest. Native Windows runtime remains unverified.
+- **Still open:** source-level availability for startup inventory and cleanup preview, structured outcomes for remaining diagnostics, worker cancellation/timeouts, preview/demo audit, and native Windows acceptance.
+
 ## 2026-12-21 — Milestone 0 partial: read-only scan and hardware availability outcomes
 - Game Library discovery now records inaccessible Steam libraries, directory-entry failures, unreadable/malformed Steam manifests and unreadable Epic manifests. Redline receives an explicit success/partial-failure outcome alongside the unchanged Game Library result payload.
 - A clean empty store scan is described as “no store-managed games found in available sources”, not as proof that no games are installed; custom or unsupported libraries may still exist.
