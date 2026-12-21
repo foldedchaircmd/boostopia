@@ -7,9 +7,13 @@
 - Migrated game, session, startup, hotkey, preference, maintenance, tweak, journal and diagnostic actions to typed Web UI commands.
 - Added native-authoritative Journal, tweak catalogue, Startup, Windows event, Hardware and cleanup-preview snapshots.
 - Replaced Startup, Hardware, Journal and Crash Center placeholder pages with native-backed data. Maintenance category preview/selection and cleanup confirmation are connected to the native worker.
-- Connected Live Session / Black Box status to current process telemetry. Saved game-session preferences are persisted by the native host and do not claim the corresponding Windows change is already active.
+- Connected Live Session / Black Box status to current process telemetry.
+- Exposed per-game High Performance, Above Normal priority and lower-background priority alongside Auto-Boost and crash-dump settings in the Redline Game Library.
+- Added the Global Auto-Boost control to Redline Overview, with state and updates coming from native persisted settings.
+- Removed the old localStorage-only tweak-preview state. The Tweaks page reset now restores native global/session options while preserving Global Auto-Boost and per-game profile values.
+- Added Web UI confirmations before applying/undoing individual native tweaks, enabling per-game crash dumps, purging standby memory, or changing/restoring the Project Zomboid heap. Saved game-session preferences are persisted by the native host and do not claim the corresponding Windows change is already active.
 - Added Web UI integration architecture and roadmap documentation. Added a CI Node.js syntax check for all inline JavaScript blocks.
-- **Validation:** Linux unit tests and Windows cross-build for the current integrated branch are pending on its latest commit. Physical Windows runtime validation remains pending. Do not infer host/WebView success from a cross-build.
+- **Validation:** CI run 50710717017 passed on `aa5017302bbd67f933a75a7ffaf678ac05dda784`: Linux tests, Web UI syntax/bridge checks, Windows target check, release build, PE inspection and package upload. Later source changes are being checked on the current branch head; physical Windows runtime validation remains pending.
 
 # Changelog
 
