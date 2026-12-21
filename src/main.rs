@@ -1669,11 +1669,21 @@ pub fn handle_web_request(request: boostopia::core::web_protocol::Request) -> Re
             let index = exec::TWEAKS.iter().position(|tweak| tweak.id == id)
                 .ok_or("Unsupported native tweak.")?;
             let current = st().tw.get(index).copied().unwrap_or_default();
-            let is_on = current.owned || current.already;
-            if is_on != enabled {
+            if enabled {
+                if !current.owned && !current.already {
+                    dispatch(Act::Tw(index));
+                    Ok("Journaled tweak operation requested.".into())
+                } else {
+                    Ok(if current.owned { "Boostopia already owns this applied change." } else { "This setting is already enabled outside Boostopia; it was left untouched." }.into())
+                }
+            } else if current.owned {
                 dispatch(Act::Tw(index));
+                Ok("Journaled restoration requested.".into())
+            } else if current.already {
+                Err("This setting is already enabled but is not owned by Boostopia. It was left untouched to avoid overwriting an external change.".into())
+            } else {
+                Ok("This setting is already off.".into())
             }
-            Ok("Journaled tweak operation requested.".into())
         }
         "journal.forgetConflicts" => { dispatch(Act::ForgetConflicts); Ok("Forget-conflicts confirmation requested.".into()) }
         "journal.undoAll" => { dispatch(Act::UndoAll); Ok("Undo-all operation requested.".into()) }
