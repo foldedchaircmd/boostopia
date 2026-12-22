@@ -1,10 +1,11 @@
 # Boostopia — next session (Milestone 0: reconnect the Redline Web UI)
 
 **Current branch:** `dev/redline-integrated-foundation`  
-**Current application source commit:** `249c38884a82d785b62003d90c766db0b18258a7`  
+**Current application source commit:** `835488523d5d8d89f67c9ae5363ebf249f041d4f`  
 **Product UI:** the supplied Redline Phantom v7.4 WebView in `web/index.html` is authoritative. Do not replace it with native GDI or build a parallel UI.
 
 ## Verified CI evidence
+GitHub Actions run [#50974791583](https://github.com/foldedchaircmd/boostopia/actions/runs/50974791583) completed successfully on 22 Dec 2026 for application source commit `835488523d5d8d89f67c9ae5363ebf249f041d4f`: required-file/script-syntax checks and 207 Linux tests passed; Windows gnullvm check, optimized release build, PE32+ AMD64 inspection and portable package upload all passed. The package's outer SHA-256 and all five internal payload hashes were verified.
 GitHub Actions run [#50969248457](https://github.com/foldedchaircmd/boostopia/actions/runs/50969248457) completed successfully on 22 Dec 2026 for application source commit `249c38884a82d785b62003d90c766db0b18258a7`: 207 Linux tests passed; Windows gnullvm check, optimized release build, PE32+ AMD64 inspection and portable package upload all passed. The generated package's five-file `SHA256SUMS.txt` manifest was downloaded and fully verified.
 GitHub Actions run [#50967700646](https://github.com/foldedchaircmd/boostopia/actions/runs/50967700646) completed successfully on 22 Dec 2026 for application source commit `43b1b160cf7827d38e8d17df3cccbca00bd740af`: 207 Linux tests passed; Windows gnullvm check, optimized release build, PE32+ AMD64 inspection and portable package upload all passed.
 GitHub Actions run [#50825663213](https://github.com/foldedchaircmd/boostopia/actions/runs/50825663213) completed successfully on 21 Dec 2026 for application source commit `a663a230969ec6285830a58f33b97fc5ece385e5`: 205 Linux tests passed; Windows gnullvm check, optimized release build, PE32+ AMD64 inspection, package and upload all passed.
@@ -31,22 +32,24 @@ The CI pipeline has passed on the referenced session branch. Gate 0 is **not clo
 - [x] Add explicit partial outcomes for store-library scanning and hardware inventory, including inaccessible source counts and unavailable primary fields.
 - [x] Add source-level availability for startup inventory and cleanup preview: registry open/enumeration errors, Startup-folder access and item errors, cleanup-root/read errors, bounded scan truncation and Recycle Bin query failure now flow through structured reports into canonical capability states `ready` / `partial` / `not_loaded`. Diagnostic detail is retained on the canonical capability snapshot and Redline document root.
 - [x] Render Startup Inventory items and Cleanup Preview category/size/file results in their existing Redline pages from canonical native state; partial-source diagnostics are visible. Startup item switches dispatch to the existing worker/journal command and refresh from returned native inventory.
+- [x] Connect cleanup-category selection and Delete Selected to validated native actions. The native delete path retains the existing confirmation, journal/worker execution, post-clean refresh and warning when the preview was partial.
+- [x] Make the Windows-startup preference switch authoritative: it no longer changes or persists its local state before the native registry operation reports the resulting value. Remove misleading preview suffixes from actual Boost/Mark Lag actions and label the power-down sequence as a preview.
 - [ ] Extend source-level capability reasons to remaining controls/diagnostics and add worker cancellation/timeouts.
 - [x] Add per-metric source, observation time, age, freshness, quality and missing-reason provenance to the canonical metrics snapshot; include initial feature capability/state/reason records in canonical state.
 - [x] Define schema-v1 timestamped/sequence-numbered canonical state snapshots and replay after Web UI initialization; retain latest state across SPA navigation and reapply after page rendering.
-- [ ] Finish auditing all `data-demo`, `data-tweak`, `data-pref`, `data-switch` and `data-game-action` controls. The Maintenance page now labels its Auto-Clean switch as local preview only, identifies Disk Cleanup as read-only, and requires confirmation before the immediate Standby List purge; remaining pages/actions still need a complete end-to-end audit.
+- [ ] Finish auditing all `data-demo`, `data-tweak`, `data-pref`, `data-switch` and `data-game-action` controls. Startup registration and startup-entry switches now wait for native state; cleanup selection/deletion and Boost/Mark Lag route to native handlers. Remaining pages/actions still need a complete end-to-end audit.
 - [ ] Review the size/cadence cost of serializing Startup Inventory and Cleanup Preview arrays within each canonical snapshot; move larger details to change-deduplicated native channels if profiling shows material WebView overhead.
 
 ## Verified Windows build artifact
-- Workflow run: https://github.com/foldedchaircmd/boostopia/actions/runs/50969248457
-- Application source commit: `249c38884a82d785b62003d90c766db0b18258a7`
-- Package: `Boostopia-249c3888-portable-windows-x64.zip`
-- SHA-256: `9adeff26b182096b540c8388fa29a59e999d77c76ada7c6bde5566f6146ea98f`
+- Workflow run: https://github.com/foldedchaircmd/boostopia/actions/runs/50974791583
+- Application source commit: `835488523d5d8d89f67c9ae5363ebf249f041d4f`
+- Package: `Boostopia-83548852-portable-windows-x64.zip`
+- SHA-256: `54eb57246db9f1f506eba38f708fb77365d6a0ac53d90ec29c79ecdaccc704c1`
 - Internal `SHA256SUMS.txt` manifest: all five payload files verified.
 - `BUILD_INFO.txt` confirms PE32+ AMD64 for the executable and bundled WebView2 loader. It explicitly states the package was cross-built on GitHub-hosted Linux; native Windows runtime remains unverified.
 
 ## Next implementation slice
-Continue Milestone 0 with a complete preview/demo/local-only control audit across the remaining pages and commands, then extend capability reasons to other diagnostics and add bounded worker cancellation/timeouts. Review canonical-state payload overhead for the new Startup/Cleanup arrays. Native Windows smoke testing remains a required gate: launch the packaged build, verify the WebView2 bridge, Startup and Cleanup read results, startup toggles, request lifecycle, UI status, Standby List confirmation and restore behavior. Preserve existing game IDs, page IDs, worker serialization, process identity checks, journal-before-mutation and restore behavior.
+Continue Milestone 0 with the remaining control audit across Benchmarks, Game Library, Crash Center, settings and all local preview controls. Extend capability reasons to other diagnostics, add bounded worker cancellation/timeouts, and measure canonical-state payload/cadence overhead now that Startup/Cleanup details are present. Native Windows smoke testing remains a required gate: launch the packaged build, verify WebView2 bridge actions, startup registration and entry toggles, cleanup scan/category selection/deletion, request lifecycle and failure feedback, and restoration behavior. Preserve existing game IDs, page IDs, worker serialization, process identity checks, journal-before-mutation and restore behavior.
 
 ---- Previous handoff ----
 # Boostopia — next session (after V12.1 Pulse Wiring)
