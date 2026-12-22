@@ -815,7 +815,7 @@ fn dispatch(a: Act) {
             s.clean_busy = true; post(Job::Cmds(vec![Cmd::Clean { cats: s.clean_sel.clone() }]));
         }
         Act::TrimNow => { run_ac(manual_plan(Standby::Off, true, false), true); say("Trimming background apps…"); }
-        Act::PurgeNow => { run_ac(manual_plan(Standby::Full, false, false), true); say("Purging the standby list…"); }
+        Act::PurgeNow => { if confirm("Purge the Windows standby list now? This is an immediate system action and may briefly cause stutter while Windows rebuilds its cache. It does not guarantee higher FPS.") { run_ac(manual_plan(Standby::Full, false, false), true); say("Purging the standby list…"); } }
         Act::Tw(i) => { let on = !s.tw.get(i).map(|v| v.owned).unwrap_or(false); s.busy += 1; post(Job::Cmds(vec![Cmd::Tweak { id: TWEAKS[i].id.into(), on }])); }
         Act::ApplyRec => {
             let cmds: Vec<Cmd> = TWEAKS.iter().enumerate().filter(|(i, t)| t.rec && !s.tw.get(*i).map(|v| v.owned || v.already).unwrap_or(false)).map(|(_, t)| Cmd::Tweak { id: t.id.into(), on: true }).collect();
@@ -824,8 +824,8 @@ fn dispatch(a: Act) {
         }
         Act::UndoAll => { if s.jv.active == 0 { say("Nothing to undo."); return; } if confirm("Undo every change Boostopia made? Values you changed yourself since are left alone.") { s.busy += 1; post(Job::Cmds(vec![Cmd::UndoAll])); } }
         Act::ForgetConflicts => { if confirm("Forget the conflicting entries? Boostopia will stop tracking them (your current values stay).") { post(Job::Cmds(vec![Cmd::ForgetConflicts])); } }
-        Act::StartupLoad => { s.startup_loaded = false; post(Job::StartupList); }
-        Act::StartupToggle(i) => { if let Some(it) = s.startup.get(i) { post(Job::Cmds(vec![Cmd::Startup { key: it.key.clone() }])); } }
+        Act::StartupLoad => { s.startup_loaded = false; s.startup_loading = true; post(Job::StartupList); }
+        Act::StartupToggle(i) => { if let Some(it) = s.startup.get(i) { s.startup_loading = true; post(Job::Cmds(vec![Cmd::Startup { key: it.key.clone() }])); } }
         Act::StartupSettings => { shell_open("ms-settings:startupapps", None); }
         Act::EventsLoad => { s.busy += 1; s.events_loaded = false; post(Job::Events { sessions: session_windows() }); }
         Act::OpenDumps => { shell_open("C:\\Windows\\Minidump", None); let d = format!("{}\\dumps", data_dir()); let _ = fs::create_dir_all(&d); shell_open(&d, None); }
@@ -990,8 +990,8 @@ fn on_result_inner(r: Res) {
         Res::Clean(v) => { s.clean = v; s.clean_busy = false; s.clean_loaded = true; s.clean_note.clear(); }
         Res::CleanPreview(report) => { let note = report.note(); s.clean = report.items; s.clean_busy = false; s.clean_loaded = true; s.clean_note = note; }
         Res::CleanDone(m) => { s.clean_busy = false; s.clean_msg = m; }
-        Res::Startup(v) => { s.startup = v; s.startup_loaded = true; s.startup_note.clear(); }
-        Res::StartupInventory(report) => { let note = report.note(); s.startup = report.items; s.startup_loaded = true; s.startup_note = note; }
+        Res::Startup(v) => { s.startup = v; s.startup_loaded = true; s.startup_loading = false; s.startup_note.clear(); }
+        Res::StartupInventory(report) => { let note = report.note(); s.startup = report.items; s.startup_loaded = true; s.startup_loading = false; s.startup_note = note; }
         Res::Events(v, note) => { s.busy = s.busy.saturating_sub(1); s.events = v; s.events_note = note; s.events_loaded = true; }
         Res::Sys(i) => { s.sys = Some(i); s.sys_loading = false; }
         Res::Incident { findings, path, events } => {
@@ -1431,7 +1431,9 @@ fn web_capabilities_json(state: &St) -> String {
     } else {
         ("not_loaded", Some("not_loaded_yet"))
     };
-    let (startup_state, startup_reason) = if !state.startup_loaded {
+    let (startup_state, startup_reason) = if state.startup_loading {
+        ("loading", Some("query_running"))
+    } else if !state.startup_loaded {
         ("not_loaded", Some("not_loaded_yet"))
     } else if !state.startup_note.is_empty() {
         ("partial", Some("startup_source_unavailable"))
@@ -1472,9 +1474,41 @@ fn web_capabilities_json(state: &St) -> String {
     )
 }
 
+fn web_startup_inventory_json(state: &St) -> String {
+    let items = state.startup.iter().map(|item| format!(
+        "{{\"key\":{},\"name\":{},\"command\":{},\"place\":{},\"enabled\":{},\"owned\":{},\"requiresAdmin\":{},\"exe\":{}}}",
+        json_string(&item.key), json_string(&item.name), json_string(&item.cmd),
+        json_string(&item.place), if item.enabled { "true" } else { "false" },
+        if item.owned { "true" } else { "false" },
+        if item.admin { "true" } else { "false" }, json_string(&item.exe)
+    )).collect::<Vec<_>>().join(",");
+    format!(
+        "{{\"loaded\":{},\"loading\":{},\"note\":{},\"items\":[{}]}}",
+        if state.startup_loaded { "true" } else { "false" },
+        if state.startup_loading { "true" } else { "false" },
+        json_string(&state.startup_note), items
+    )
+}
+
+fn web_cleanup_preview_json(state: &St) -> String {
+    let categories = state.clean.iter().map(|(id, bytes, files)| format!(
+        "{{\"id\":{},\"bytes\":{},\"files\":{},\"selected\":{}}}",
+        json_string(id), bytes, files,
+        if state.clean_sel.iter().any(|selected| selected == id) { "true" } else { "false" }
+    )).collect::<Vec<_>>().join(",");
+    format!(
+        "{{\"loaded\":{},\"loading\":{},\"note\":{},\"categories\":[{}]}}",
+        if state.clean_loaded { "true" } else { "false" },
+        if state.clean_busy { "true" } else { "false" },
+        json_string(&state.clean_note), categories
+    )
+}
+
 fn web_state_json() -> String {
     let metrics = web_metrics_json();
     let s = st();
+    let startup_inventory = web_startup_inventory_json(s);
+    let cleanup_preview = web_cleanup_preview_json(s);
     let selected_game_id = s.sel_game.as_deref().and_then(|key| {
         s.games.iter().find(|game| gamegrid::key(game).as_str() == key)
             .map(|game| format!("{:016x}", gamegrid::id_of(game)))
@@ -1484,7 +1518,7 @@ fn web_state_json() -> String {
     let session_active = s.boosted;
     let capabilities = web_capabilities_json(s);
     format!(
-        "{{\"status\":{},\"metrics\":{},\"library\":{{\"count\":{},\"selectedGameId\":{}}},\"gameDetection\":{{\"detected\":{},\"name\":{},\"pid\":{}}},\"session\":{{\"active\":{},\"state\":{},\"gameName\":{},\"pid\":{}}},\"startup\":{{\"known\":true,\"enabled\":{}}},\"application\":{{\"version\":{},\"elevated\":{},\"closing\":{}}},\"capabilities\":{}}}",
+        "{{\"status\":{},\"metrics\":{},\"library\":{{\"count\":{},\"selectedGameId\":{}}},\"gameDetection\":{{\"detected\":{},\"name\":{},\"pid\":{}}},\"session\":{{\"active\":{},\"state\":{},\"gameName\":{},\"pid\":{}}},\"startup\":{{\"known\":true,\"enabled\":{}}},\"startupInventory\":{},\"cleanupPreview\":{},\"application\":{{\"version\":{},\"elevated\":{},\"closing\":{}}},\"capabilities\":{}}}",
         json_string(&s.msg),
         metrics,
         s.games.len(),
@@ -1497,6 +1531,8 @@ fn web_state_json() -> String {
         json_string(if session_active { &s.gname } else { "" }),
         if session_active { s.gpid.to_string() } else { "null".into() },
         if s.kv.bool_or("launch_at_login", false) { "true" } else { "false" },
+        startup_inventory,
+        cleanup_preview,
         json_string(env!("CARGO_PKG_VERSION")),
         if s.elevated { "true" } else { "false" },
         if s.closing != 0 { "true" } else { "false" },
@@ -1626,6 +1662,12 @@ fn validate_web_action(action: &str) -> Result<(), &'static str> {
                 Ok(())
             }
         }
+        _ if action.starts_with("startup-toggle:") => {
+            match action["startup-toggle:".len()..].parse::<usize>() {
+                Ok(index) if index < st().startup.len() => Ok(()),
+                _ => Err("Startup item is no longer available. Refresh the inventory and try again."),
+            }
+        }
         _ if action.starts_with("select:") => validate_web_game_id(&action["select:".len()..]).map(|_| ()),
         _ if action.starts_with("game-cover:") => validate_web_game_id(&action["game-cover:".len()..]).map(|_| ()),
         _ if action.starts_with("game-folder:") => validate_web_game_id(&action["game-folder:".len()..]).map(|_| ()),
@@ -1695,6 +1737,10 @@ fn handle_web_action(action: &str, request_id: Option<&str>) {
             set(&format!("{}_vk", prefix), &vk.to_string());
             hotkey();
             say(format!("{} shortcut updated.", if kind == "mark" { "Mark lag" } else { "Open Boostopia" }));
+        }
+        _ if action.starts_with("startup-toggle:") => {
+            let index = action["startup-toggle:".len()..].parse::<usize>().unwrap_or(usize::MAX);
+            dispatch(Act::StartupToggle(index));
         }
         _ if action.starts_with("select:") => {
             let id = u64::from_str_radix(&action["select:".len()..], 16).unwrap_or(0);
