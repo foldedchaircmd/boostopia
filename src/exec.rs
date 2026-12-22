@@ -435,15 +435,58 @@ pub fn helper_main(req: &str) -> i32 {
 
 // ---------------- disk cleanup ----------------
 pub fn env_lookup(k: &str) -> Option<String> { win::known(k) }
-pub fn clean_preview() -> Vec<(String, u64, u64)> {
-    let now = std::time::SystemTime::now();
-    cleanup::CATS.iter().map(|c| {
-        if c.id == "bin" { let (b, n) = recycle_bin().unwrap_or((0, 0)); return (c.id.to_string(), b, n); }
-        let mut t = cleanup::Tally::default();
-        for r in cleanup::roots(c, &env_lookup) { let x = cleanup::walk(&r, c.min_age_h, false, 200_000, now); t.files += x.files; t.bytes += x.bytes; }
-        (c.id.to_string(), t.bytes, t.files)
-    }).collect()
+#[derive(Clone, Debug, Default)]
+pub struct CleanPreviewReport {
+    pub items: Vec<(String, u64, u64)>,
+    pub unavailable_roots: u64,
+    pub read_errors: u64,
+    pub truncated_categories: u64,
+    pub recycle_bin_unavailable: bool,
 }
+impl CleanPreviewReport {
+    pub fn is_complete(&self) -> bool {
+        self.unavailable_roots == 0 && self.read_errors == 0 && self.truncated_categories == 0 && !self.recycle_bin_unavailable
+    }
+    pub fn note(&self) -> String {
+        let mut parts = Vec::new();
+        if self.unavailable_roots > 0 { parts.push(format!("{} cleanup root(s) unavailable", self.unavailable_roots)); }
+        if self.read_errors > 0 { parts.push(format!("{} read/enumeration error(s)", self.read_errors)); }
+        if self.truncated_categories > 0 { parts.push(format!("{} category scan(s) reached the file limit", self.truncated_categories)); }
+        if self.recycle_bin_unavailable { parts.push("Recycle Bin size could not be queried".into()); }
+        parts.join("; ")
+    }
+}
+pub fn clean_preview_report() -> CleanPreviewReport {
+    let now = std::time::SystemTime::now();
+    let mut report = CleanPreviewReport { recycle_bin_unavailable: false, ..Default::default() };
+    for category in cleanup::CATS {
+        if category.id == "bin" {
+            match recycle_bin() {
+                Some((bytes, files)) => report.items.push((category.id.to_string(), bytes, files)),
+                None => { report.recycle_bin_unavailable = true; report.items.push((category.id.to_string(), 0, 0)); }
+            }
+            continue;
+        }
+        let resolved = cleanup::roots_report(category, &env_lookup);
+        report.unavailable_roots += resolved.unavailable_roots;
+        report.read_errors += resolved.read_errors;
+        let mut tally = cleanup::Tally::default();
+        for root in resolved.roots {
+            let current = cleanup::walk(&root, category.min_age_h, false, 200_000, now);
+            tally.files += current.files;
+            tally.bytes += current.bytes;
+            tally.unavailable_roots += current.unavailable_roots;
+            tally.read_errors += current.read_errors;
+            tally.truncated |= current.truncated;
+        }
+        report.unavailable_roots += tally.unavailable_roots;
+        report.read_errors += tally.read_errors;
+        if tally.truncated { report.truncated_categories += 1; }
+        report.items.push((category.id.to_string(), tally.bytes, tally.files));
+    }
+    report
+}
+pub fn clean_preview() -> Vec<(String, u64, u64)> { clean_preview_report().items }
 pub fn clean(cats: &[String]) -> Result<String, String> {
     let now = std::time::SystemTime::now();
     let (mut freed, mut files, mut failed) = (0u64, 0u64, 0u64);
@@ -484,32 +527,72 @@ fn exe_of(cmd: &str) -> String {
     let p = if c.starts_with('"') { p.to_string() } else if c.to_lowercase().contains(".exe") { format!("{}.exe", p) } else { p.to_string() };
     p.rsplit('\\').next().unwrap_or(&p).to_lowercase()
 }
-pub fn startup_items(j: &Journal) -> Vec<StartItem> {
-    let mut v = vec![];
+#[derive(Clone, Debug, Default)]
+pub struct StartupInventoryReport {
+    pub items: Vec<StartItem>,
+    pub unavailable_sources: Vec<String>,
+    pub enumeration_errors: u64,
+    pub truncated_sources: u64,
+}
+impl StartupInventoryReport {
+    pub fn is_complete(&self) -> bool {
+        self.unavailable_sources.is_empty() && self.enumeration_errors == 0 && self.truncated_sources == 0
+    }
+    pub fn note(&self) -> String {
+        let mut parts = Vec::new();
+        if !self.unavailable_sources.is_empty() { parts.push(format!("unavailable: {}", self.unavailable_sources.join(", "))); }
+        if self.enumeration_errors > 0 { parts.push(format!("{} enumeration error(s)", self.enumeration_errors)); }
+        if self.truncated_sources > 0 { parts.push(format!("{} registry source(s) exceeded the 512-value limit", self.truncated_sources)); }
+        parts.join("; ")
+    }
+}
+fn startup_enabled(hklm: bool, path: &str, name: &str, report: &mut StartupInventoryReport) -> bool {
+    match reg_read(hklm, path, name) {
+        Ok(value) => approved_enabled(&value),
+        Err(_) => { report.enumeration_errors += 1; true }
+    }
+}
+pub fn startup_inventory_report(j: &Journal) -> StartupInventoryReport {
+    let mut report = StartupInventoryReport::default();
     for (scope, hklm, path, place) in [("HKCU", false, RUN, "Your Run key"), ("HKLM", true, RUN, "All users Run key"), ("HKLM32", true, RUN32, "All users Run key (32-bit)")] {
         let (ah, ap) = approved_path(scope);
-        for (name, val) in reg_values(hklm, path) {
-            let cmd = val.as_text().unwrap_or_default();
+        let values = match win::reg_values_report(hklm, path) {
+            Ok(values) => values,
+            Err(error) => { report.unavailable_sources.push(format!("{} (registry error {})", place, error)); continue; }
+        };
+        report.enumeration_errors += values.enumeration_errors;
+        if values.truncated { report.truncated_sources += 1; }
+        for (name, value) in values.values {
+            let cmd = value.as_text().unwrap_or_default();
             if name.is_empty() { continue; }
             let key = format!("{}|{}", scope, name);
-            v.push(StartItem { enabled: approved_enabled(&reg_read(ah, &ap, &name).unwrap_or(RegVal::Absent)), owned: j.has_group(&format!("startup:{}", key)), admin: hklm, exe: exe_of(&cmd), key, name, cmd, place: place.into() });
+            let enabled = startup_enabled(ah, &ap, &name, &mut report);
+            report.items.push(StartItem { enabled, owned: j.has_group(&format!("startup:{}", key)), admin: hklm, exe: exe_of(&cmd), key, name, cmd, place: place.into() });
         }
     }
     for (scope, var, sub, place) in [("User", "APPDATA", "Microsoft\\Windows\\Start Menu\\Programs\\Startup", "Your Startup folder"), ("Common", "ProgramData", "Microsoft\\Windows\\Start Menu\\Programs\\StartUp", "All users Startup folder")] {
-        let Some(base) = known(var) else { continue };
+        let Some(base) = known(var) else {
+            report.unavailable_sources.push(format!("{} ({} environment variable unavailable)", place, var));
+            continue;
+        };
         let dir = format!("{}\\{}", base, sub);
         let (ah, ap) = approved_path(scope);
-        if let Ok(rd) = fs::read_dir(&dir) {
-            for e in rd.flatten() {
+        match fs::read_dir(&dir) {
+            Ok(entries) => for entry in entries {
+                let e = match entry { Ok(entry) => entry, Err(_) => { report.enumeration_errors += 1; continue; } };
                 let n = e.file_name().to_string_lossy().to_string();
                 if n.eq_ignore_ascii_case("desktop.ini") { continue; }
                 let key = format!("{}|{}", scope, n);
-                v.push(StartItem { enabled: approved_enabled(&reg_read(ah, &ap, &n).unwrap_or(RegVal::Absent)), owned: j.has_group(&format!("startup:{}", key)), admin: scope == "Common", exe: n.trim_end_matches(".lnk").to_lowercase() + ".exe", cmd: format!("{}\\{}", dir, n), key, name: n, place: place.into() });
-            }
+                let enabled = startup_enabled(ah, &ap, &n, &mut report);
+                report.items.push(StartItem { enabled, owned: j.has_group(&format!("startup:{}", key)), admin: scope == "Common", exe: n.trim_end_matches(".lnk").to_lowercase() + ".exe", cmd: format!("{}\\{}", dir, n), key, name: n, place: place.into() });
+            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+            Err(error) => report.unavailable_sources.push(format!("{} ({})", place, error)),
         }
     }
-    v
+    report
 }
+pub fn startup_items(j: &Journal) -> Vec<StartItem> { startup_inventory_report(j).items }
 fn startup_toggle(j: &mut Journal, key: &str) -> Result<String, String> {
     let (scope, name) = key.split_once('|').ok_or("bad item")?;
     let g = format!("startup:{}", key);

@@ -50,31 +50,81 @@ pub fn expand(t: &str, env: &dyn Fn(&str) -> Option<String>) -> Option<String> {
     Some(out)
 }
 
-/// Resolves a category to concrete directories/files to walk (Firefox: each profile's cache2).
-pub fn roots(c: &Cat, env: &dyn Fn(&str) -> Option<String>) -> Vec<PathBuf> {
-    let mut v = vec![];
-    for t in c.paths {
-        let Some(p) = expand(t, env) else { continue };
-        if let Some(prefix_path) = p.strip_suffix('*') {
+/// Root resolution keeps optional missing paths quiet but reports variables or directories that
+/// could not be inspected. Wildcard expansion uses the same path rules as the original walker.
+#[derive(Clone, Debug, Default)]
+pub struct RootReport {
+    pub roots: Vec<PathBuf>,
+    pub unavailable_roots: u64,
+    pub read_errors: u64,
+}
+pub fn roots_report(c: &Cat, env: &dyn Fn(&str) -> Option<String>) -> RootReport {
+    let mut report = RootReport::default();
+    for template in c.paths {
+        let Some(path) = expand(template, env) else {
+            report.unavailable_roots += 1;
+            continue;
+        };
+        if let Some(prefix_path) = path.strip_suffix('*') {
             let pp = Path::new(prefix_path);
-            let (dir, prefix) = match (pp.parent(), pp.file_name()) { (Some(d), Some(f)) => (d.to_path_buf(), f.to_string_lossy().to_lowercase()), (Some(d), None) => (d.to_path_buf(), String::new()), _ => continue };
-            // "...\\Profiles\\*" means every profile's cache2 folder; "...\\thumbcache_*" means matching files
+            let (dir, prefix) = match (pp.parent(), pp.file_name()) {
+                (Some(d), Some(f)) => (d.to_path_buf(), f.to_string_lossy().to_lowercase()),
+                (Some(d), None) => (d.to_path_buf(), String::new()),
+                _ => { report.read_errors += 1; continue; }
+            };
+            // "...\\Profiles\\*" means every profile's cache2 folder; "...\\thumbcache_*" means matching files.
             let profiles = prefix.is_empty() || prefix_path.ends_with('\\') || prefix_path.ends_with('/');
             let dir = if profiles { pp.to_path_buf() } else { dir };
-            if let Ok(rd) = fs::read_dir(&dir) {
-                for e in rd.flatten() {
-                    let n = e.file_name().to_string_lossy().to_lowercase();
-                    if profiles { if e.path().is_dir() { let c2 = e.path().join("cache2"); if c2.is_dir() { v.push(c2); } } }
-                    else if n.starts_with(&prefix) { v.push(e.path()); }
-                }
+            match fs::read_dir(&dir) {
+                Ok(entries) => for entry in entries {
+                    let entry = match entry { Ok(entry) => entry, Err(_) => { report.read_errors += 1; continue; } };
+                    let name = entry.file_name().to_string_lossy().to_lowercase();
+                    if profiles {
+                        match fs::symlink_metadata(entry.path()) {
+                            Ok(md) if md.is_dir() => {
+                                let cache = entry.path().join("cache2");
+                                match fs::symlink_metadata(&cache) {
+                                    Ok(cache_md) if cache_md.is_dir() => report.roots.push(cache),
+                                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+                                    Err(_) => report.read_errors += 1,
+                                    _ => {}
+                                }
+                            }
+                            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+                            Err(_) => report.read_errors += 1,
+                            _ => {}
+                        }
+                    } else if name.starts_with(&prefix) {
+                        report.roots.push(entry.path());
+                    }
+                },
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+                Err(_) => { report.unavailable_roots += 1; report.read_errors += 1; }
             }
-        } else if Path::new(&p).exists() { v.push(PathBuf::from(p)); }
+        } else {
+            match fs::symlink_metadata(&path) {
+                Ok(_) => report.roots.push(PathBuf::from(path)),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+                Err(_) => { report.unavailable_roots += 1; report.read_errors += 1; }
+            }
+        }
     }
-    v
+    report
+}
+pub fn roots(c: &Cat, env: &dyn Fn(&str) -> Option<String>) -> Vec<PathBuf> {
+    roots_report(c, env).roots
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Tally { pub files: u64, pub bytes: u64, pub failed: u64, pub failed_bytes: u64 }
+pub struct Tally {
+    pub files: u64,
+    pub bytes: u64,
+    pub failed: u64,
+    pub failed_bytes: u64,
+    pub unavailable_roots: u64,
+    pub read_errors: u64,
+    pub truncated: bool,
+}
 
 fn old_enough(md: &fs::Metadata, min_age_h: u64, now: SystemTime) -> bool {
     if min_age_h == 0 { return true; }
@@ -92,23 +142,36 @@ fn is_link(md: &fs::Metadata) -> bool {
 /// Directories left empty are removed (never the root itself). Links/junctions are not followed.
 pub fn walk(root: &Path, min_age_h: u64, delete: bool, max_files: u64, now: SystemTime) -> Tally {
     let mut t = Tally::default();
-    let Ok(rmd) = fs::symlink_metadata(root) else { return t };
+    let rmd = match fs::symlink_metadata(root) {
+        Ok(metadata) => metadata,
+        Err(error) => {
+            if error.kind() != std::io::ErrorKind::NotFound { t.unavailable_roots += 1; t.read_errors += 1; }
+            return t;
+        }
+    };
     if is_link(&rmd) { return t; }
     if rmd.is_file() {
         if old_enough(&rmd, min_age_h, now) { t.files = 1; t.bytes = rmd.len(); if delete && fs::remove_file(root).is_err() { t.failed = 1; t.failed_bytes = rmd.len(); } }
         return t;
     }
-    let mut stack = vec![(root.to_path_buf(), false)];
+    let mut stack = vec![root.to_path_buf()];
     let mut dirs: Vec<PathBuf> = vec![];
     let mut seen = 0u64;
-    while let Some((d, _)) = stack.pop() {
-        let Ok(rd) = fs::read_dir(&d) else { continue };
-        for e in rd.flatten() {
+    while let Some(d) = stack.pop() {
+        let rd = match fs::read_dir(&d) {
+            Ok(entries) => entries,
+            Err(error) => {
+                if error.kind() != std::io::ErrorKind::NotFound { t.unavailable_roots += 1; t.read_errors += 1; }
+                continue;
+            }
+        };
+        for entry in rd {
+            let e = match entry { Ok(entry) => entry, Err(_) => { t.read_errors += 1; continue; } };
             seen += 1;
-            if seen > max_files { return t; }
-            let Ok(md) = fs::symlink_metadata(e.path()) else { continue };
+            if seen > max_files { t.truncated = true; return t; }
+            let md = match fs::symlink_metadata(e.path()) { Ok(metadata) => metadata, Err(_) => { t.read_errors += 1; continue; } };
             if is_link(&md) { continue; }
-            if md.is_dir() { stack.push((e.path(), true)); dirs.push(e.path()); continue; }
+            if md.is_dir() { stack.push(e.path()); dirs.push(e.path()); continue; }
             if !old_enough(&md, min_age_h, now) { continue; }
             t.files += 1;
             t.bytes += md.len();
@@ -147,7 +210,7 @@ mod t {
         file(&r.join("a/b/three.tmp"), 3000);
         let now = SystemTime::now();
         let prev = walk(&r, 0, false, 10_000, now);
-        assert_eq!(prev, Tally { files: 3, bytes: 6000, failed: 0, failed_bytes: 0 });
+        assert_eq!(prev, Tally { files: 3, bytes: 6000, failed: 0, failed_bytes: 0, unavailable_roots: 0, read_errors: 0, truncated: false });
         assert!(r.join("a/b/three.tmp").exists()); // preview deletes nothing
         // min age: files are brand new, so a 24 h filter keeps them all
         assert_eq!(walk(&r, 24, true, 10_000, now).files, 0);
@@ -161,6 +224,25 @@ mod t {
         assert!(!r.join("a").exists(), "empty dirs removed");
         let _ = fs::remove_dir_all(&r);
     }
+    #[test]
+    fn bounded_walk_marks_truncation() {
+        let r = tmp("bounded");
+        file(&r.join("one.tmp"), 10);
+        file(&r.join("two.tmp"), 20);
+        let tally = walk(&r, 0, false, 1, SystemTime::now());
+        assert!(tally.truncated);
+        assert_eq!(tally.files, 1);
+        let _ = fs::remove_dir_all(&r);
+    }
+
+    #[test]
+    fn absent_root_is_not_reported_as_an_access_failure() {
+        let missing = std::env::temp_dir().join(format!("boostopia-missing-{}", std::process::id()));
+        let tally = walk(&missing, 0, false, 10, SystemTime::now());
+        assert_eq!(tally.unavailable_roots, 0);
+        assert_eq!(tally.read_errors, 0);
+    }
+
     #[cfg(unix)]
     #[test]
     fn symlinks_not_followed() {

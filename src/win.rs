@@ -263,12 +263,23 @@ pub fn reg_multi(hklm: bool, path: &str, name: &str) -> Vec<String> {
         _ => vec![],
     }
 }
-/// (name, value) pairs of a key, at most 512.
-pub fn reg_values(hklm: bool, path: &str) -> Vec<(String, RegVal)> {
-    let mut v = vec![];
+/// Result of enumerating a registry key. Enumeration failures and the 512-value bound are
+/// retained so an empty result cannot silently imply that the source was readable.
+#[derive(Clone, Debug, Default)]
+pub struct RegValuesReport {
+    pub values: Vec<(String, RegVal)>,
+    pub enumeration_errors: u64,
+    pub truncated: bool,
+}
+pub fn reg_values_report(hklm: bool, path: &str) -> Result<RegValuesReport, u32> {
+    let mut report = RegValuesReport::default();
     unsafe {
         let mut k: HKEY = 0;
-        if RegOpenKeyExW(root(hklm), w(path).as_ptr(), 0, KEY_READ | WOW64_64, &mut k) != 0 { return v; }
+        let opened = RegOpenKeyExW(root(hklm), w(path).as_ptr(), 0, KEY_READ | WOW64_64, &mut k);
+        // A missing optional Run key is a valid empty source, not an access failure.
+        if opened == ERROR_FILE_NOT_FOUND || opened == ERROR_PATH_NOT_FOUND { return Ok(report); }
+        if opened != 0 { return Err(opened); }
+        let mut ended = false;
         for i in 0..512u32 {
             let mut name = [0u16; 512];
             let mut nl = 512u32;
@@ -276,14 +287,28 @@ pub fn reg_values(hklm: bool, path: &str) -> Vec<(String, RegVal)> {
             let mut dl = 8192u32;
             let mut ty = 0u32;
             let r = RegEnumValueW(k, i, name.as_mut_ptr(), &mut nl, ptr::null(), &mut ty, data.as_mut_ptr(), &mut dl);
-            if r == ERROR_NO_MORE_ITEMS { break; }
-            if r != 0 { continue; }
+            if r == ERROR_NO_MORE_ITEMS { ended = true; break; }
+            if r != 0 { report.enumeration_errors += 1; continue; }
             data.truncate(dl as usize);
-            v.push((String::from_utf16_lossy(&name[..nl as usize]), RegVal::Val { ty, data }));
+            report.values.push((String::from_utf16_lossy(&name[..nl as usize]), RegVal::Val { ty, data }));
+        }
+        if !ended {
+            let mut name = [0u16; 512];
+            let mut nl = 512u32;
+            let mut data = vec![0u8; 8192];
+            let mut dl = 8192u32;
+            let mut ty = 0u32;
+            let probe = RegEnumValueW(k, 512, name.as_mut_ptr(), &mut nl, ptr::null(), &mut ty, data.as_mut_ptr(), &mut dl);
+            if probe == 0 || probe == ERROR_MORE_DATA { report.truncated = true; }
+            else if probe != ERROR_NO_MORE_ITEMS { report.enumeration_errors += 1; }
         }
         RegCloseKey(k);
     }
-    v
+    Ok(report)
+}
+/// Backward-compatible best-effort view used by callers that do not surface inventory status.
+pub fn reg_values(hklm: bool, path: &str) -> Vec<(String, RegVal)> {
+    reg_values_report(hklm, path).map(|report| report.values).unwrap_or_default()
 }
 pub fn reg_subkeys(hklm: bool, path: &str) -> Vec<String> {
     let mut v = vec![];

@@ -112,6 +112,14 @@ fn record_request_result(context: &RequestContext, result: &Res) {
         Res::AutoClean(record) => Some((record.result.clone(), record.succeeded)),
         Res::Clean(items) => Some((format!("Cleanup scan finished: {} category row(s) returned.", items.len()), true)),
         Res::Startup(items) => Some((format!("Startup inventory loaded: {} item(s).", items.len()), true)),
+        Res::CleanPreview(report) => {
+            let note = report.note();
+            Some((if note.is_empty() { format!("Cleanup preview loaded: {} category row(s).", report.items.len()) } else { format!("Cleanup preview is partial: {}", note) }, report.is_complete()))
+        },
+        Res::StartupInventory(report) => {
+            let note = report.note();
+            Some((if note.is_empty() { format!("Startup inventory loaded: {} item(s).", report.items.len()) } else { format!("Startup inventory is partial: {}", note) }, report.is_complete()))
+        },
         Res::Events(events, note) => Some((
             if note.is_empty() { format!("Crash/event records loaded: {} item(s).", events.len()) }
             else { format!("Crash/event query completed with unavailable sources: {}", note) },
@@ -265,8 +273,10 @@ pub enum Res {
     AutoClean(AcRecord),
     Games(Vec<Cand>),
     Clean(Vec<(String, u64, u64)>),
+    CleanPreview(exec::CleanPreviewReport),
     CleanDone(String),
     Startup(Vec<StartItem>),
+    StartupInventory(exec::StartupInventoryReport),
     Events(Vec<Ev>, String),
     Sys(SysInfo),
     Incident { findings: Vec<diag::Finding>, path: String, events: Vec<String> },
@@ -335,7 +345,7 @@ fn handle(j: &mut Journal, job: Job) {
             send(Res::CommandResult { message: msg.clone(), succeeded: res.iter().all(|result| result.is_ok()) });
             if is_clean { send(Res::CleanDone(msg.clone())); post(Job::CleanPreview); }
             if task { send(Res::Task(exec::task_state())); }
-            if cmds.iter().any(|c| matches!(c, Cmd::Startup { .. })) { send(Res::Startup(exec::startup_items(j))); }
+            if cmds.iter().any(|c| matches!(c, Cmd::Startup { .. })) { send(Res::StartupInventory(exec::startup_inventory_report(j))); }
             let popup = cmds.iter().any(|c| matches!(c, Cmd::UndoAll | Cmd::RestorePoint | Cmd::Purge { .. })) || res.iter().any(|r| r.is_err());
             if popup { send(Res::Popup(msg)); } else { send(Res::Status(msg)); }
             refresh(j);
@@ -455,8 +465,8 @@ fn handle(j: &mut Journal, job: Job) {
             send(Res::OperationResult { message, succeeded: issues == 0 });
             send(Res::Games(report.games));
         },
-        Job::CleanPreview => send(Res::Clean(exec::clean_preview())),
-        Job::StartupList => send(Res::Startup(exec::startup_items(j))),
+        Job::CleanPreview => send(Res::CleanPreview(exec::clean_preview_report())),
+        Job::StartupList => send(Res::StartupInventory(exec::startup_inventory_report(j))),
         Job::Events { sessions } => {
             let (v, note) = events(&sessions);
             send(Res::OperationResult { message: if note.is_empty() { format!("Crash/event records loaded: {} item(s).", v.len()) } else { format!("Crash/event query completed with unavailable sources: {}", note) }, succeeded: note.is_empty() });

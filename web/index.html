@@ -1369,9 +1369,11 @@ function applyLatestNativeState(){
  document.documentElement.dataset.capabilityBlackBox=String(caps.blackBox?.state||'unreported');
  document.documentElement.dataset.capabilityPrivilegedOperations=String(caps.privilegedOperations?.state||'unreported');
  document.documentElement.dataset.capabilityStartupInventory=String(caps.startupInventory?.state||'unreported');
+ document.documentElement.dataset.capabilityStartupInventoryNote=String(caps.startupInventory?.detail||'');
  document.documentElement.dataset.capabilityEventLogInventory=String(caps.eventLogInventory?.state||'unreported');
  document.documentElement.dataset.capabilityHardwareInventory=String(caps.hardwareInventory?.state||'unreported');
  document.documentElement.dataset.capabilityCleanupPreview=String(caps.cleanupPreview?.state||'unreported');
+ document.documentElement.dataset.capabilityCleanupPreviewNote=String(caps.cleanupPreview?.detail||'');
  if(state.metrics&&typeof window.boostopiaNative.receiveMetrics==='function'){
   window.boostopiaNative.receiveMetrics(state.metrics);
  }

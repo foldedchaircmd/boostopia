@@ -987,9 +987,11 @@ fn on_result_inner(r: Res) {
                 say("All discovered games are already saved in your Game Library.");
             }
         },
-        Res::Clean(v) => { s.clean = v; s.clean_busy = false; s.clean_loaded = true; }
+        Res::Clean(v) => { s.clean = v; s.clean_busy = false; s.clean_loaded = true; s.clean_note.clear(); }
+        Res::CleanPreview(report) => { s.clean = report.items; s.clean_busy = false; s.clean_loaded = true; s.clean_note = report.note(); }
         Res::CleanDone(m) => { s.clean_busy = false; s.clean_msg = m; }
-        Res::Startup(v) => { s.startup = v; s.startup_loaded = true; }
+        Res::Startup(v) => { s.startup = v; s.startup_loaded = true; s.startup_note.clear(); }
+        Res::StartupInventory(report) => { s.startup = report.items; s.startup_loaded = true; s.startup_note = report.note(); }
         Res::Events(v, note) => { s.busy = s.busy.saturating_sub(1); s.events = v; s.events_note = note; s.events_loaded = true; }
         Res::Sys(i) => { s.sys = Some(i); s.sys_loading = false; }
         Res::Incident { findings, path, events } => {
@@ -1429,18 +1431,27 @@ fn web_capabilities_json(state: &St) -> String {
     } else {
         ("not_loaded", Some("not_loaded_yet"))
     };
+    let (startup_state, startup_reason) = if !state.startup_loaded {
+        ("not_loaded", Some("not_loaded_yet"))
+    } else if !state.startup_note.is_empty() {
+        ("partial", Some("startup_source_unavailable"))
+    } else {
+        ("ready", None)
+    };
     let (cleanup_state, cleanup_reason) = if state.clean_busy {
         ("loading", Some("query_running"))
-    } else if state.clean_loaded {
-        ("ready", None)
-    } else {
+    } else if !state.clean_loaded {
         ("not_loaded", Some("not_loaded_yet"))
+    } else if !state.clean_note.is_empty() {
+        ("partial", Some("cleanup_source_unavailable"))
+    } else {
+        ("ready", None)
     };
     let event_reason = event_reason.map(json_string).unwrap_or_else(|| "null".into());
     let hardware_reason = hardware_reason.map(json_string).unwrap_or_else(|| "null".into());
     let cleanup_reason = cleanup_reason.map(json_string).unwrap_or_else(|| "null".into());
     format!(
-        "{{\"gameLibrary\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"gameDetection\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"boostSession\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"blackBox\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"privilegedOperations\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"startupInventory\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"eventLogInventory\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"hardwareInventory\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"cleanupPreview\":{{\"supported\":true,\"state\":{},\"reason\":{}}}}}",
+        "{{\"gameLibrary\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"gameDetection\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"boostSession\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"blackBox\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"privilegedOperations\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"startupInventory\":{{\"supported\":true,\"state\":{},\"reason\":{},\"detail\":{}}},\"eventLogInventory\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"hardwareInventory\":{{\"supported\":true,\"state\":{},\"reason\":{}}},\"cleanupPreview\":{{\"supported\":true,\"state\":{},\"reason\":{},\"detail\":{}}}}}",
         json_string(if state.games.is_empty() { "empty" } else { "ready" }),
         if state.games.is_empty() { json_string("no_saved_game_profiles") } else { "null".into() },
         json_string(if state.detected_game.is_some() { "detected" } else { "idle" }),
@@ -1451,11 +1462,13 @@ fn web_capabilities_json(state: &St) -> String {
         if state.boosted { "null".into() } else { json_string("no_active_game_session") },
         json_string(if state.elevated { "available" } else { "restricted" }),
         if state.elevated { "null".into() } else { json_string("administrator_privileges_required") },
-        json_string(if state.startup_loaded { "ready" } else { "not_loaded" }),
-        if state.startup_loaded { "null".into() } else { json_string("not_loaded_yet") },
+        json_string(startup_state),
+        startup_reason.map(json_string).unwrap_or_else(|| "null".into()),
+        json_string(&state.startup_note),
         json_string(event_state), event_reason,
         json_string(hardware_state), hardware_reason,
-        json_string(cleanup_state), cleanup_reason
+        json_string(cleanup_state), cleanup_reason,
+        json_string(&state.clean_note)
     )
 }
 
