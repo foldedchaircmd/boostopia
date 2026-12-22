@@ -988,10 +988,10 @@ fn on_result_inner(r: Res) {
             }
         },
         Res::Clean(v) => { s.clean = v; s.clean_busy = false; s.clean_loaded = true; s.clean_note.clear(); }
-        Res::CleanPreview(report) => { s.clean = report.items; s.clean_busy = false; s.clean_loaded = true; s.clean_note = report.note(); }
+        Res::CleanPreview(report) => { let note = report.note(); s.clean = report.items; s.clean_busy = false; s.clean_loaded = true; s.clean_note = note; }
         Res::CleanDone(m) => { s.clean_busy = false; s.clean_msg = m; }
         Res::Startup(v) => { s.startup = v; s.startup_loaded = true; s.startup_note.clear(); }
-        Res::StartupInventory(report) => { s.startup = report.items; s.startup_loaded = true; s.startup_note = report.note(); }
+        Res::StartupInventory(report) => { let note = report.note(); s.startup = report.items; s.startup_loaded = true; s.startup_note = note; }
         Res::Events(v, note) => { s.busy = s.busy.saturating_sub(1); s.events = v; s.events_note = note; s.events_loaded = true; }
         Res::Sys(i) => { s.sys = Some(i); s.sys_loading = false; }
         Res::Incident { findings, path, events } => {
