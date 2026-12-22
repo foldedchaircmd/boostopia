@@ -1,3 +1,12 @@
+## 2026-12-22 — Milestone 0 partial: startup and cleanup source availability
+- Startup Inventory now distinguishes valid empty registry/folder sources from unavailable or inaccessible sources. Registry opening and enumeration errors, values beyond the 512-entry bound, Startup-folder read/entry failures, and StartupApproved state-read errors are retained as structured diagnostics.
+- Cleanup Preview now reports unavailable cleanup roots, directory/entry/metadata read errors, category scans that reach the 200,000-entry bound, and Recycle Bin size-query failures. Missing optional paths remain valid empty sources rather than false access failures.
+- The serialized worker returns typed startup/cleanup reports. Request lifecycle completion is failed when a report is incomplete; the canonical feature capability snapshot reports `ready`, `partial`, `loading`, or `not_loaded` with a reason and diagnostic detail. Redline retains the state/detail on the document root; the visual note treatment remains a follow-up.
+- Added cleanup walker regression tests for bound truncation and optional missing roots.
+- **CI verified:** run [#50967700646](https://github.com/foldedchaircmd/boostopia/actions/runs/50967700646) passed for `43b1b160cf7827d38e8d17df3cccbca00bd740af`: 207 Linux tests passed; Windows gnullvm check, optimized release build, PE32+ AMD64 inspection, package and upload all passed.
+- **Artifact verified:** `Boostopia-43b1b160-windows-x64-gnullvm.zip`, SHA-256 `71efcd7e41b5143e12bdc22f31488954fd952d77f6710bfeb715b710115e3f9c`; all five packaged-file entries passed the internal `SHA256SUMS.txt` manifest.
+- **Still open:** visible diagnostic notes in Startup/Cleanup views, preview/demo/local-only control audit, structured outcomes for remaining diagnostics, worker cancellation/timeouts and native Windows runtime acceptance.
+
 # Changelog
 
 ## 2026-12-21 — Milestone 0 partial: metric provenance and feature capability snapshots
