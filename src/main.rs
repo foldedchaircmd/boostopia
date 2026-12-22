@@ -806,12 +806,17 @@ fn dispatch(a: Act) {
         Act::AcAddExcl => unsafe { let apps = running_apps(); let names: Vec<String> = apps.iter().map(|a| a.1.to_lowercase()).collect(); if let Some(i) = menu(&names) { if !s.excl.contains(&names[i]) { s.excl.push(names[i].clone()); save_ac(); } } },
         Act::AcRemoveExcl(i) => { if i < s.excl.len() { s.excl.remove(i); save_ac(); } }
         Act::CleanScan => { s.clean_busy = true; post(Job::CleanPreview); }
-        Act::CleanSel(i) => { let id = boostopia::core::cleanup::CATS[i].id.to_string(); if let Some(p) = s.clean_sel.iter().position(|x| *x == id) { s.clean_sel.remove(p); } else { s.clean_sel.push(id); } set("clean_sel", &s.clean_sel.join("|")); }
+        Act::CleanSel(i) => { if i >= boostopia::core::cleanup::CATS.len() { return; } let id = boostopia::core::cleanup::CATS[i].id.to_string(); if let Some(p) = s.clean_sel.iter().position(|x| *x == id) { s.clean_sel.remove(p); } else { s.clean_sel.push(id); } set("clean_sel", &s.clean_sel.join("|")); webui::sync_state(); }
         Act::CleanGo => {
             if s.clean_sel.is_empty() { say("Pick at least one category."); return; }
             if s.clean.is_empty() { say("Scan sizes first so you can see what will be deleted."); return; }
             let total: u64 = s.clean.iter().filter(|c| s.clean_sel.contains(&c.0)).map(|c| c.1).sum();
-            if !confirm(&format!("Permanently delete {} from the selected categories? Files in use are skipped.", boostopia::core::cleanup::fmt_bytes(total))) { return; }
+            let partial_warning = if s.clean_note.is_empty() {
+                "The latest scan completed for the sources it found.".to_string()
+            } else {
+                format!("WARNING: the latest scan was partial. Unreadable sources may contain more files. Only items found in readable sources can be safely targeted. Details: {}", s.clean_note)
+            };
+            if !confirm(&format!("Permanently delete up to {} from the selected categories? Files in use are skipped.\n\n{}", boostopia::core::cleanup::fmt_bytes(total), partial_warning)) { return; }
             s.clean_busy = true; post(Job::Cmds(vec![Cmd::Clean { cats: s.clean_sel.clone() }]));
         }
         Act::TrimNow => { run_ac(manual_plan(Standby::Off, true, false), true); say("Trimming background apps…"); }
@@ -1491,11 +1496,18 @@ fn web_startup_inventory_json(state: &St) -> String {
 }
 
 fn web_cleanup_preview_json(state: &St) -> String {
-    let categories = state.clean.iter().map(|(id, bytes, files)| format!(
-        "{{\"id\":{},\"bytes\":{},\"files\":{},\"selected\":{}}}",
-        json_string(id), bytes, files,
-        if state.clean_sel.iter().any(|selected| selected == id) { "true" } else { "false" }
-    )).collect::<Vec<_>>().join(",");
+    let categories = state.clean.iter().filter_map(|(id, bytes, files)| {
+        let (index, category) = boostopia::core::cleanup::CATS.iter().enumerate()
+            .find(|(_, category)| category.id == id)?;
+        Some(format!(
+            "{{\"index\":{},\"id\":{},\"name\":{},\"description\":{},\"bytes\":{},\"files\":{},\"selected\":{},\"requiresAdmin\":{},\"optional\":{}}}",
+            index, json_string(id), json_string(category.name), json_string(category.note),
+            bytes, files,
+            if state.clean_sel.iter().any(|selected| selected == id) { "true" } else { "false" },
+            if category.admin { "true" } else { "false" },
+            if category.opt_in { "true" } else { "false" }
+        ))
+    }).collect::<Vec<_>>().join(",");
     format!(
         "{{\"loaded\":{},\"loading\":{},\"note\":{},\"categories\":[{}]}}",
         if state.clean_loaded { "true" } else { "false" },
@@ -1668,6 +1680,16 @@ fn validate_web_action(action: &str) -> Result<(), &'static str> {
                 _ => Err("Startup item is no longer available. Refresh the inventory and try again."),
             }
         }
+        _ if action.starts_with("cleanup-toggle:") => {
+            match action["cleanup-toggle:".len()..].parse::<usize>() {
+                Ok(index) if index < boostopia::core::cleanup::CATS.len() => Ok(()),
+                _ => Err("Cleanup category is no longer available. Run a new preview and try again."),
+            }
+        }
+        "clean-selected" => {
+            if !st().clean_loaded || st().clean_busy { Err("Run a cleanup scan before deleting files.") }
+            else { Ok(()) }
+        }
         _ if action.starts_with("select:") => validate_web_game_id(&action["select:".len()..]).map(|_| ()),
         _ if action.starts_with("game-cover:") => validate_web_game_id(&action["game-cover:".len()..]).map(|_| ()),
         _ if action.starts_with("game-folder:") => validate_web_game_id(&action["game-folder:".len()..]).map(|_| ()),
@@ -1742,6 +1764,11 @@ fn handle_web_action(action: &str, request_id: Option<&str>) {
             let index = action["startup-toggle:".len()..].parse::<usize>().unwrap_or(usize::MAX);
             dispatch(Act::StartupToggle(index));
         }
+        _ if action.starts_with("cleanup-toggle:") => {
+            let index = action["cleanup-toggle:".len()..].parse::<usize>().unwrap_or(usize::MAX);
+            dispatch(Act::CleanSel(index));
+        }
+        "clean-selected" => dispatch(Act::CleanGo),
         _ if action.starts_with("select:") => {
             let id = u64::from_str_radix(&action["select:".len()..], 16).unwrap_or(0);
             dispatch(Act::SelGame(id));

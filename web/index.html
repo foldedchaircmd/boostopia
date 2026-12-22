@@ -631,12 +631,12 @@ button:focus:not(:focus-visible){outline:none}
       </div><div class="section-meta" style="margin-top:8px">LIVE WINDOWS TELEMETRY / REFRESHES AUTOMATICALLY</div>
       <div class="drawer-group">QUICK ACTIONS</div>
       <div class="qa-actions">
-        <button class="btn primary" data-demo="Boost Now preview">BOOST NOW</button>
-        <button class="btn" data-demo="Mark Lag preview">MARK LAG</button>
+        <button class="btn primary" data-demo="Boost Now">BOOST NOW</button>
+        <button class="btn" data-demo="Mark lag">MARK LAG</button>
         <button class="btn" data-page="benchmarks">OPEN BLACK BOX</button>
         <button class="btn outline" data-page="journal">VIEW JOURNAL</button>
       </div>
-      <div class="notice">Preview only. These controls do not modify Windows settings.</div><div class="drawer-group">POWER</div><button class="btn danger" id="quitPreviewButton" type="button">QUIT BOOSTOPIA PREVIEW</button>
+      <div class="notice">Boost and lag-marker requests run through the native Windows backend. Their result and any errors are reported in this interface.</div><div class="drawer-group">POWER</div><button class="btn danger" id="quitPreviewButton" type="button">QUIT BOOSTOPIA</button>
     </div>
   </aside>
   <section class="launch-transition" id="launchTransition" aria-hidden="true" data-season="redline">
@@ -962,23 +962,27 @@ function nativeByteLabel(value){let n=Math.max(0,Number(value)||0);if(n<1024)ret
 function maintenance(){
  const preview=window.__boostopiaCleanupPreview||{loaded:false,loading:false,note:'',categories:[]};
  const rows=Array.isArray(preview.categories)?preview.categories:[];
+ const chosen=rows.filter(row=>row.selected);
+ const selectedBytes=chosen.reduce((sum,row)=>sum+Math.max(0,Number(row.bytes)||0),0);
  const labels=rows.map(row=>{
-  const id=String(row.id||'');
-  const title=id.replace(/[_-]+/g,' ').replace(/\b\w/g,ch=>ch.toUpperCase());
   const size=nativeByteLabel(row.bytes);
-  return '<div class="control-row"><div class="control-copy"><strong>'+escapeHtml(title||'Cleanup category')+'</strong><small>'+Number(row.files||0).toLocaleString()+' eligible file(s) · '+size+' · '+(row.selected?'selected for native cleanup':'not selected')+'</small></div><strong style="font-family:Consolas,monospace">'+size+'</strong></div>';
+  const qualifiers=[row.requiresAdmin?'ADMIN REQUIRED':'USER SCOPE',row.optional?'OPTIONAL':'STANDARD'];
+  const details=escapeHtml(row.description||'');
+  return '<div class="control-row"><div class="control-copy"><strong>'+escapeHtml(row.name||row.id||'Cleanup category')+'</strong><small>'+escapeHtml(qualifiers.join(' · '))+' · '+Number(row.files||0).toLocaleString()+' eligible file(s) · '+size+'</small><small>'+details+'</small></div><button class="switch" role="switch" aria-checked="'+(row.selected?'true':'false')+'" data-clean-category-toggle="'+row.index+'" aria-label="Select '+escapeHtml(row.name||row.id||'cleanup category')+'"'+(preview.loading?' disabled':'')+'></button></div>';
  }).join('');
  const state=preview.loading?'SCANNING SOURCES':preview.loaded?(preview.note?'PARTIAL RESULT':'SCAN COMPLETE'):'NOT SCANNED';
  const note=preview.note?'<div class="notice" role="status">PARTIAL SOURCE RESULT · '+escapeHtml(preview.note)+'</div>':'';
  const listing=rows.length?'<div class="control-list">'+labels+'</div>':'<div class="empty-state"><div class="empty-mark">'+svg('shield')+'</div><div><h3>'+(preview.loading?'Scanning available cleanup sources…':preview.loaded?'No eligible files were returned from available sources.':'Cleanup preview has not been scanned.')+'</h3><p>'+(preview.loaded?'A completed empty preview does not mean inaccessible sources were inspected; review any partial-source note above.':'Run a read-only scan to see category sizes before choosing any cleanup action.')+'</p></div></div>';
+ const deleteDisabled=!preview.loaded||preview.loading||chosen.length===0;
  return pageHead('maintenance')+
   '<div class="section-row" style="margin-top:0"><h2 class="section-title">Maintenance tools</h2><span class="section-meta">NATIVE READ-ONLY SCAN / OPT-IN ACTIONS</span></div>'+
   '<div class="control-list"><div class="control-row"><div class="control-copy"><strong>Smart Auto-Clean</strong><small>Local UI preview only. This switch does not enable or change the native Auto-Clean engine.</small></div><button class="switch" role="switch" aria-checked="false" data-switch="autoclean" aria-label="Smart Auto Clean preview"></button></div>'+
   '<div class="control-row"><div class="control-copy"><strong>Disk cleanup scan</strong><small>Read-only scan of available cleanup categories. It does not delete files.</small></div><button class="btn" data-demo="Disk cleanup scan"'+(preview.loading?' disabled':'')+'>'+(preview.loading?'SCANNING…':'SCAN')+'</button></div></div>'+
   '<div class="section-row"><h2 class="section-title">Cleanup preview</h2><span class="section-meta">'+state+'</span></div>'+note+listing+
+  '<div class="file-import"><span class="section-meta">'+chosen.length+' selected · '+nativeByteLabel(selectedBytes)+' eligible estimate</span><button class="btn danger" data-demo="clean-selected"'+(deleteDisabled?' disabled':'')+'>DELETE SELECTED</button></div>'+
   '<div class="control-list" style="margin-top:14px"><div class="control-row"><div class="control-copy"><strong>Standby list cleanup</strong><small>Immediate native action. It may briefly affect performance; review the confirmation before proceeding. It does not guarantee higher FPS.</small></div><button class="btn outline" data-demo="Standby list cleanup">PURGE STANDBY LIST</button></div>'+
   '<div class="control-row"><div class="control-copy"><strong>Project Zomboid heap assistant</strong><small>Opens the game configuration lookup. Changes are only applied after explicit selection, backup and journal recording.</small></div><button class="btn outline" data-demo="Project Zomboid heap assistant">OPEN</button></div></div>'+
-  '<div class="notice">Boostopia must never disable security services, delete arbitrary user files, or promise guaranteed frame-rate gains from cache or memory cleanup.</div>';
+  '<div class="notice">Selected categories are permanently deleted after confirmation. Boostopia must never disable security services, delete arbitrary user files, or promise guaranteed frame-rate gains from cache or memory cleanup.</div>';
 }
 function startup(){
  const inventory=window.__boostopiaStartupInventory||{loaded:false,loading:false,note:'',items:[]};
@@ -1122,6 +1126,7 @@ function wirePage(){
   pageContent.querySelectorAll('[data-hotkey-capture]').forEach(b=>b.addEventListener('click',()=>{hotkeyCapture=b.dataset.hotkeyCapture;const status=qsel('#hotkeyCaptureStatus');if(status)status.textContent='Press the shortcut now (for example Ctrl + Shift + M). Escape cancels.';b.textContent='PRESS KEYS…';b.focus()}));
   const startupSwitch=pageContent.querySelector('[data-startup-toggle]');if(startupSwitch)startupSwitch.addEventListener('click',()=>{const next=startupSwitch.getAttribute('aria-checked')!=='true';startupSwitch.setAttribute('aria-checked',String(next));prefs.launchAtLogin=next;savePrefs();window.boostopiaNative?.invoke('launch-startup:'+(next?'on':'off'));toastMsg(next?'Adding Boostopia to Windows startup…':'Removing Boostopia from Windows startup…')});
   pageContent.querySelectorAll('[data-startup-entry-toggle]').forEach(b=>b.addEventListener('click',()=>{const index=Number(b.dataset.startupEntryToggle);if(!Number.isSafeInteger(index)||index<0)return;const requestId=window.boostopiaNative?.invoke('startup-toggle:'+index);if(requestId)toastMsg('Waiting for the Windows startup change and inventory refresh…');else toastMsg('Native Boostopia connection is unavailable. No startup setting was changed.')}));
+  pageContent.querySelectorAll('[data-clean-category-toggle]').forEach(b=>b.addEventListener('click',()=>{const index=Number(b.dataset.cleanCategoryToggle);if(!Number.isSafeInteger(index)||index<0)return;const requestId=window.boostopiaNative?.invoke('cleanup-toggle:'+index);if(requestId)toastMsg('Updating cleanup category selection…');else toastMsg('Native Boostopia connection is unavailable. No category selection was changed.')}));
   wireGameActions(pageContent);
   pageContent.querySelectorAll('[data-tweak]').forEach(b=>{b.addEventListener('focus',()=>showTweakPreview(b));b.addEventListener('click',()=>showTweakPreview(b))});
   pageContent.querySelectorAll('[data-motion]').forEach(b=>b.addEventListener('focus',()=>updateMotionPreview(b.dataset.motion)));
